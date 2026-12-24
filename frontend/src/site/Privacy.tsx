@@ -1,0 +1,28 @@
+import type { ReactNode } from 'react';
+import { PlainPage } from './Frame';
+
+const Part = ({ title, children }: { title: string; children: ReactNode }) => <section className="setting"><h2>{title}</h2><div>{children}</div></section>;
+/** What the code really does (backend/app/tracker and backend/app/auth). Change this page together with it. */
+export function Privacy() {
+  return <PlainPage><h1 tabIndex={-1} className="headline">Privacy and terms.</h1>
+    <p className="lead">Stock Tracker is a free project made by one person. It has no ads and no visitor tracking, and your details aren’t sold. This page says what it saves and what you can expect from it.</p>
+    <Part title="What is saved"><ul className="dots">
+      <li>Your email address, and your password in a scrambled form that nobody can read back.</li>
+      <li>The products you watch or bought, your target prices, what you paid, your message choices, and your PIN code if you add one.</li>
+      <li>Your Telegram chat number if you connect Telegram, and the messages sent to you.</li>
+      <li>When you signed in, and scrambled forms of your email and internet address. They slow down anyone who tries to guess a password.</li>
+    </ul><p>It never asks for your name, phone number, street address or payment details.</p></Part>
+    <Part title="Who else sees some of it"><ul className="dots">
+      <li><b>Bright Data</b> looks up the prices. It gets the product, and nothing about you.</li>
+      <li><b>Clair</b> and <b>Amazon Scraper API</b> check a price for your area. They get the product and the PIN code, but not who asked.</li>
+      <li><b>Telegram</b> and <b>Brevo</b> deliver the messages. Brevo gets your email address for that. Both keep their own records of what they deliver.</li>
+      <li><b>Render</b> runs the site and <b>Neon</b> holds its database. Now and then a safety copy of the database is kept on the maker’s own computer.</li>
+      <li>Product photos load straight from <b>Amazon</b> or <b>Flipkart</b>, so the shop can see that your browser asked for them.</li>
+    </ul></Part>
+    <Part title="In your browser"><p>One cookie keeps you signed in and safe from forged requests. Your browser also remembers light or dark, and how you sort your list.</p></Part>
+    <Part title="Public links"><p>If you make a public link for a product, anyone with that link sees the product, its price and its price history. Your target, PIN code, email address and other products are never on it. You can stop sharing at any time.</p></Part>
+    <Part title="Leaving"><p>Removing a product deletes its target and PIN code. You can disconnect Telegram or stop the emails in Settings.</p><p>Closing your account signs you out everywhere and stops all checks and messages for you. It doesn’t erase what was saved before.</p></Part>
+    <Part title="What to expect"><p>Prices are read a few times a day, so they can be late or wrong, and a message can fail to arrive. Always look at the price in the shop before you pay. Stock Tracker never buys anything for you.</p><p>It isn’t connected to Amazon or Flipkart. It is free, comes without a guarantee, and can change or stop. Please use it for your own shopping and don’t try to overload it.</p></Part>
+    <Part title="Questions"><p>Ask on <a href="https://github.com/SyedRehanuddin/stock-tracker/issues" target="_blank" rel="noreferrer">GitHub</a>. Everyone can read what you write there, so leave out private details.</p><p className="small">Last changed on 24 December 2026.</p></Part>
+  </PlainPage>;
+}

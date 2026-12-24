@@ -114,7 +114,7 @@ def send_link(site, email, key, origin):
         user_id, code = user.id, make_code(key, user.id, credential.password_hash)
     tell(site, user_id, email, 'Choose a new Stock Tracker password',
          ['Someone asked for a new password for your account. If it was you, open this link:',
-          f'It works once, for {LINK_MINUTES} minutes.', 'If it was not you, do nothing. Your password stays the same.'],
+          f'It works once, for {LINK_MINUTES} minutes.', 'If it wasn’t you, do nothing. Your password stays the same.'],
          ('Choose a new password', f'{origin}/#/reset/{code}'))
 
 
@@ -123,7 +123,7 @@ def forgot(data: RecoveryRequest, request: Request, site: Service = Depends(serv
     keys = site.keys()
     channels = Channels(email=mail.ready(keys), telegram='TELEGRAM_BOT_TOKEN' in keys)
     if not channels.email and not channels.telegram:
-        raise AuthFailure(503, 'This site cannot send links yet.')
+        raise AuthFailure(503, 'Links can’t be sent right now.')
     site.auth.reserve(data.email, peer(request), 'proof_request')
     # The account is looked up after the answer, so neither its words nor its speed tell whether one exists.
     settings = request.state.browser_settings
@@ -152,7 +152,7 @@ def reset(data: NewPassword, request: Request, site: Service = Depends(service))
     later = getattr(request.app.state, 'later', WORKERS.submit)
     later(quietly, tell, site, user_id, email, 'Your Stock Tracker password was changed',
           ['Your password was just changed, and every browser was signed out.',
-           'If it was not you, use "Forgot password?" on the sign-in page now.'])
+           'If it wasn’t you, use "Forgot password?" on the sign-in page now.'])
     response = Response(status_code=204)
     clear_cookies(response)
     return response

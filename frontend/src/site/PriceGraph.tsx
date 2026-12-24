@@ -23,7 +23,7 @@ export function PriceGraph({ points, target, name, sample = false }: { points: P
   const priced = shown.filter(point => point.price !== null) as (Point & { price: number })[];
   const changes = useMemo(() => points.filter((point, index) => index === 0 || point.price !== points[index - 1].price).reverse(), [points]);
   if (points.length > 1 && !points.some(point => point.price !== null)) return <div className="graph-empty"><p>It was sold out at all {points.length} checks so far. The graph starts when there is a price.</p></div>;
-  if (points.length < 2) return <div className="graph-empty"><p>{points.length ? 'One check so far.' : 'No checks yet.'} The graph starts with the second one, about six hours later.</p></div>;
+  if (points.length < 2) return <div className="graph-empty"><p>{points.length ? 'One check so far.' : 'No checks yet.'} The graph starts with the second one, later today or tomorrow.</p></div>;
   if (!priced.length) return <div className="graph-empty"><p>It was sold out all this time.</p><button className="button button-line" onClick={() => setDays(0)}>Show all checks</button></div>;
 
   const longest = Math.max(...priced.map(point => inr(point.price).length), target === null ? 0 : inr(target).length);

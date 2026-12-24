@@ -26,6 +26,7 @@ from .tracking_reads.routes import router as tracking_read_router
 from .tracking_preferences.routes import router as tracking_preference_router
 from .tracker.routes import router as tracker_router
 from .tracker.bot import router as bot_router
+from .tracker.bought import router as bought_router
 from .tracker.choice_routes import router as choices_router
 from .tracker.email_routes import router as email_router
 from .tracker.sharing import router as sharing_router
@@ -61,6 +62,7 @@ def create_app(*, database_settings=None, auth_settings=None, watchlist_settings
     application.include_router(router)
     application.include_router(watchlist_router)
     application.include_router(tracker_router)
+    application.include_router(bought_router)
     application.include_router(bot_router)
     application.include_router(email_router)
     application.include_router(choices_router)

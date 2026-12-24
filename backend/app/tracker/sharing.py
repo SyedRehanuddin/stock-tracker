@@ -20,7 +20,7 @@ from ..auth.dependencies import require_token
 from ..auth.service import AuthFailure
 from ..database.models import AccountStatus, User
 from ..database.session import build_session_factory, session_scope
-from . import cards, poster
+from . import cards, poster, shops, showcase
 from .models import TrackerItem, TrackerShare, TrackerWatch
 from .routes import Details, PricePoint, ProductView, Service, all_details, owned, price_points, service, views
 
@@ -61,6 +61,8 @@ def find(session, code):
 def read(session, item):
     points, details = price_points(session, item), all_details(session, item)
     details.delivery, details.options = [], []  # Delivery depends on the place, and other versions are for members.
+    if details.more:
+        details.more.versions = []
     known = [point.price for point in points if point.price is not None]
     return Shared(points=points, details=details, product=SharedProduct(asin=item.asin, name=item.name,
         image_url=item.image_url, price=item.price, list_price=item.list_price, available=item.available,
@@ -73,8 +75,21 @@ def shared(code: str, tracker: Service = Depends(service)):
     with tracker.scope() as session:
         item = find(session, code)
         if item is None:
-            raise AuthFailure(404, 'This link does not work any more.')
+            raise AuthFailure(404, 'This link no longer works.')
         return read(session, item)
+
+
+@router.get('/demo', response_model=list[Shared])
+def demo(tracker: Service = Depends(service)):
+    """What the site itself saved for the demo products, for anyone. Empty until the first check."""
+    return showcase.answer(tracker.state, lambda: _demo(tracker))
+
+
+def _demo(tracker):
+    with tracker.scope() as session:
+        items = {item.asin: item for item in session.scalars(select(TrackerItem).where(
+            TrackerItem.asin.in_(showcase.PRODUCTS), TrackerItem.checked_at.is_not(None)))}
+        return [read(session, items[asin]) for asin in showcase.PRODUCTS if asin in items]
 
 
 @router.post('/products/{watch_id}/share', response_model=ProductView)
@@ -112,6 +127,10 @@ def headline(product):
     return cards.inr(product.price) if product.available and product.price is not None else 'Sold out'
 
 
+def place(code):
+    return 'Flipkart' if shops.is_flipkart(code) else 'Amazon.in'
+
+
 def tags(found, address):
     """What LinkedIn, WhatsApp and others read. They keep a copy for days, so the price carries its date."""
     product, day = found.product, found.product.checked_at and poster.day(found.product.checked_at)
@@ -120,7 +139,7 @@ def tags(found, address):
     words = verdict(product, found.details.good_price)[1]
     if product.lowest is not None and product.lowest != product.highest:
         words += f' Between {cards.inr(product.lowest)} and {cards.inr(product.highest)} so far.'
-    words += ' See the price history on Amazon.in, checked about every six hours.'
+    words += f' See the price history on {place(product.asin)}, checked two to four times a day.'
     picture = f'{address}.png?v={int(product.checked_at.timestamp()) if product.checked_at else 0}'
     pairs = [('name', 'description', words), ('name', 'robots', 'noindex'), ('property', 'og:type', 'website'),
              ('property', 'og:site_name', 'Stock Tracker'), ('property', 'og:title', title), ('property', 'og:description', words),
@@ -147,7 +166,7 @@ def pages(index, engine, origin):
             return Response(status_code=404)
         return Response(poster.draw(cards.short_name(found.product.name, found.product.asin), headline(found.product),
             *verdict(found.product, found.details.good_price), found.product.checked_at,
-            tuple((point.checked_at, point.price) for point in found.points)), media_type='image/png')
+            tuple((point.checked_at, point.price) for point in found.points), place(found.product.asin)), media_type='image/png')
 
     def page(code: str):
         status, head = 200, ''

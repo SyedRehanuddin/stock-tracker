@@ -13,7 +13,7 @@ describe('owner-read session rejection', () => {
     const session = setup(); await session.refresh();
     session.rejectRead(account.id, new AuthError('session-expired', 'Sign in again.'));
     expect(session.getSnapshot()).toMatchObject({ status: 'anonymous', account: null, checking: false });
-    expect(session.getSnapshot().notice).toMatch(/expired|revoked/);
+    expect(session.getSnapshot().notice).toMatch(/signed out/);
   });
   it('requires an explicit session check after cookie boundary rejection', async () => {
     const session = setup(); await session.refresh();

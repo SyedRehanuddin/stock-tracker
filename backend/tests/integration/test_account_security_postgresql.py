@@ -310,12 +310,13 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
         else: c.execute(update(AuthSession).where(AuthSession.user_id == w.users[0]).values(revoked_at=AuthSession.created_at))
     public = {'/health', '/api/mock-catalog', '/api/auth/register', '/api/auth/login',
               '/api/tracker/telegram/webhook',  # Telegram's own secret guards it, not a sign-in; see test_telegram_bot_postgresql.py.
+              '/api/tracker/demo',  # The same for everyone; see test_tracker_postgresql.py.
               '/api/tracker/shared/{code}'}  # Anyone with the link may read it; see test_public_pages_postgresql.py.
     paths = w.app.openapi()['paths']
     checked = set()
     for path, operations in paths.items():
         if path in public: continue
-        target = path.replace('{subscription_id}', sid).replace('{session_id}', str(uuid4())).replace('{watch_id}', str(uuid4()))
+        target = path.replace('{subscription_id}', sid).replace('{session_id}', str(uuid4())).replace('{watch_id}', str(uuid4())).replace('{purchase_id}', str(uuid4()))
         for method in operations:
             body = {}
             if method == 'patch': body = {'paused': True} if path.endswith('/tracking') or path == '/api/settings' else {'label': 'Fictional label'}
@@ -326,7 +327,7 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
             if method == 'post' and path == '/api/watchlist': body = {'product_id': 'SIM-ORBIT-MOUSE'}
             if method == 'post' and path == '/api/watchlist/amazon':
                 body = {'input': 'B0GQTSHLLR', 'country': 'in', 'pin': '700001'}
-            if path.startswith('/api/tracker/'): body = {'product': 'B0GQTSHLLR'} if path.endswith('/products') else {}
+            if path.startswith('/api/tracker/'): body = {'product': 'B0GQTSHLLR'} if path.endswith('/products') else {'paid': '100'} if '/bought' in path else {}
             result = w.call(method, target, **({'json': body} if method in {'post', 'patch'} else {}))
             # Browser-only endpoints reject bearer transport before touching
             # session state; all original personal bearer operations stay 401.
@@ -335,7 +336,7 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
             assert result.headers['cache-control'] == 'no-store'
             checked.add((method, path))
     assert ('post', '/api/watchlist/amazon') in checked
-    assert len({item for item in checked if not item[1].startswith('/api/browser/')}) == 42
+    assert len({item for item in checked if not item[1].startswith('/api/browser/')}) == 46
     assert {item for item in checked if item[1].startswith('/api/browser/')} == {
         ('get', '/api/browser/auth/csrf'), ('post', '/api/browser/auth/register'),
         ('post', '/api/browser/auth/login'), ('post', '/api/browser/auth/logout'),

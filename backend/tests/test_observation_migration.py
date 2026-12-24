@@ -33,7 +33,7 @@ def test_revision_four_adds_only_attempt_columns_checks_and_index():
     from backend.app.database import migrations as m
     buffer=StringIO();config=m.alembic_config(output_buffer=buffer)
     scripts=ScriptDirectory.from_config(config)
-    assert scripts.get_heads()==['20261224_0032'] and scripts.get_revision('20261017_0004').down_revision=='20261017_0003'
+    assert scripts.get_heads()==['20261224_0033'] and scripts.get_revision('20261017_0004').down_revision=='20261017_0003'
     command.upgrade(config,'20261017_0003:20261017_0004',sql=True)
     sql=buffer.getvalue()
     assert 'ADD COLUMN mock_sequence BIGINT' in sql and 'price_amount NUMERIC' in sql

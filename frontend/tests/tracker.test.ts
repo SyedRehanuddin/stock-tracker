@@ -34,8 +34,8 @@ describe('tracker client', () => {
     expect(calls[1].init.body).toBe('{"target":"4099"}');
   });
   it('shows the message written by the server', async () => {
-    const { tracker } = client(() => json({ detail: 'You are already tracking this product.' }, 409));
-    await expect(tracker.add('B0GQTSHLLR', {})).rejects.toMatchObject({ kind: 'conflict', message: 'You are already tracking this product.' });
+    const { tracker } = client(() => json({ detail: 'You’re already watching this product.' }, 409));
+    await expect(tracker.add('B0GQTSHLLR', {})).rejects.toMatchObject({ kind: 'conflict', message: 'You’re already watching this product.' });
     await expect(client(() => json({ detail: [{ msg: 'internal' }] }, 422)).tracker.add('x', {})).rejects.toMatchObject({ kind: 'validation', message: 'Please check what you typed.' });
     await expect(client(() => json({}, 401)).tracker.list()).rejects.toMatchObject({ kind: 'session-expired' });
   });

@@ -32,7 +32,7 @@ from .tracker.providers import http_client, load_keys
 PAGES = Path(__file__).resolve().parents[2] / 'frontend' / 'dist'
 ID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}'
 ALLOWED = [(set(methods.split()), re.compile(path)) for methods, path in (
-    ('GET HEAD', r'/(?:health|favicon\.svg|assets/[A-Za-z0-9._-]+)?'),
+    ('GET HEAD', r'/(?:health|favicon\.svg|manifest\.webmanifest|touch-icon\.png|cover\.png|icon-[a-z0-9-]{1,20}\.png|assets/[A-Za-z0-9._-]+)?'),
     ('GET', r'/api/browser/auth/csrf'),
     ('POST', r'/api/browser/auth/(?:register|login|logout)'),
     ('POST', r'/api/browser/auth/password/(?:forgot|reset)'),
@@ -45,8 +45,11 @@ ALLOWED = [(set(methods.split()), re.compile(path)) for methods, path in (
     ('PATCH DELETE', rf'/api/tracker/products/{ID}'),
     ('GET', rf'/api/tracker/products/{ID}/(?:history|details)'),
     ('POST DELETE', rf'/api/tracker/products/{ID}/share'),
+    ('POST', rf'/api/tracker/products/{ID}/bought'),
+    ('GET', r'/api/tracker/bought'),
+    ('PATCH DELETE', rf'/api/tracker/bought/{ID}'),
     ('GET', r'/api/tracker/shared/[A-Za-z0-9]{22}'),
-    ('GET', r'/api/tracker/updates'),
+    ('GET', r'/api/tracker/(?:updates|demo)'),
     ('POST', rf'/api/tracker/products/{ID}/check'),
     ('POST', r'/api/tracker/telegram/(?:link|confirm)'),
     ('DELETE', r'/api/tracker/telegram'),
@@ -148,7 +151,7 @@ def page_headers(index):
     return [(name.encode(), value.encode()) for name, value in (
         ('content-security-policy', '; '.join((
             "default-src 'self'", f"script-src 'self'{hashes}", "style-src 'self'",
-            "img-src 'self' data: https://m.media-amazon.com https://images-eu.ssl-images-amazon.com",
+            "img-src 'self' data: https://m.media-amazon.com https://images-eu.ssl-images-amazon.com https://rukminim1.flixcart.com https://rukminim2.flixcart.com",
             "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"))),
         ('strict-transport-security', 'max-age=31536000'),
         ('referrer-policy', 'same-origin'),
@@ -278,6 +281,16 @@ def switch_bot(environ, origin, key, client=http_client, wait=sleep):
     return False
 
 
+def with_preview(index, origin):
+    """The start page with what LinkedIn, WhatsApp and others show for it. They need full addresses."""
+    title, words = 'Stock Tracker: name your price', 'Pick a product and a target. A message on Telegram or by email comes when the price gets there.'
+    pairs = (('og:type', 'website'), ('og:site_name', 'Stock Tracker'), ('og:title', title), ('og:description', words),
+             ('og:url', f'{origin}/'), ('og:image', f'{origin}/cover.png'), ('og:image:width', '1200'), ('og:image:height', '630'),
+             ('og:image:alt', 'Name your price. A price line falls to its target.'))
+    tags = ''.join(f'<meta property="{key}" content="{value}">' for key, value in pairs)
+    return index.replace('</head>', tags + '<meta name="twitter:card" content="summary_large_image"></head>', 1)
+
+
 def create(environ=None, pages=PAGES):
     environ = os.environ if environ is None else environ
     key = environ.get('BROWSER_CSRF_KEY', '').encode()
@@ -301,7 +314,8 @@ def create(environ=None, pages=PAGES):
     router.add_api_route('/api/tracker/run', runs.start, methods=['POST'], status_code=202)
     router.add_api_route('/api/tracker/run', lambda: runs.last, methods=['GET'])
     index = (pages / 'index.html').read_text(encoding='utf-8')  # Also turns Windows line ends into plain ones.
-    router.add_api_route('/', lambda: Response(index, media_type='text/html'), methods=['GET', 'HEAD'])
+    home = with_preview(index, origin.rstrip('/')) if origin else index
+    router.add_api_route('/', lambda: Response(home, media_type='text/html'), methods=['GET', 'HEAD'])
     application.include_router(router)
     application.include_router(sharing.pages(index, engine, origin.rstrip('/')))
     application.mount('/', StaticFiles(directory=pages))

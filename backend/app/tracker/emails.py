@@ -12,7 +12,7 @@ import time
 from uuid import UUID
 
 from .. import mail
-from . import cards, limits
+from . import cards, limits, shops
 
 CONFIRM_HOURS = 24
 GREEN = '#1d7a3e'
@@ -52,10 +52,10 @@ def uses(user_id):
 def ask(scope, client, keys, site, user_id, email):
     """Ask whoever reads this address whether they want the alerts. Until they say yes, none are sent."""
     link = f'{site.origin}/#/email/confirm/{make_code(site.csrf_key, "confirm", user_id, email)}'
-    mail.send(scope, client, keys, email, 'Do you want price alerts here?',
+    mail.send(scope, client, keys, email, 'Do you want price alerts by email?',
         ['Someone with a Stock Tracker account asked for price alerts at this address. If it was you, open this link:',
-         f'It works for {CONFIRM_HOURS} hours.', 'If it was not you, do nothing. No alerts will come.'],
-        ('Yes, send them here', link), uses=(('alert-mail:all', limits.ALERT_MAILS_PER_DAY_ALL),))
+         f'It works for {CONFIRM_HOURS} hours.', 'If it wasn’t you, do nothing. No alerts will come.'],
+        ('Yes, send me alerts', link), uses=(('alert-mail:all', limits.ALERT_MAILS_PER_DAY_ALL),))
 
 
 def week(message, site, stop_code):
@@ -90,8 +90,8 @@ def alert(message, watch, item, lowest, seller, site, stop_code, *, late=None):
     for words, amount in rows:
         parts.append('<p style="margin:0 0 4px">' + (escape(words) if amount is None else f'{escape(words)}: <b>{amount}</b>'
                                                      if words == 'Price' else f'{escape(words)}: {amount}') + '</p>')
-    if link.startswith('https://www.amazon.in/dp/'):
-        parts.append(mail.button('Open on Amazon', link, GREEN))
+    if code := shops.code_in(link):
+        parts.append(mail.button(f'Open on {shops.shop(code)}', link, GREEN))
     small = 'You get this because you turned on price alerts by email. '
     if watch is not None:
         small += f'<a href="{site.origin}/#/products/{watch.id}">See or pause this product</a>, or '

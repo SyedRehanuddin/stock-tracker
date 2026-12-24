@@ -82,7 +82,7 @@ def test_additive_migration_and_all_previous_tables_are_preserved():
     from io import StringIO
     old, new = m.metadata_for_revision('20261028_0024'), m.metadata_for_revision(m.REVISION)
     assert len(old.tables) == 25 and sum(len(t.constraints) for t in old.tables.values()) == 247
-    assert len(new.tables) ==39 and sum(len(t.constraints) for t in new.tables.values()) == 294
+    assert len(new.tables) ==40 and sum(len(t.constraints) for t in new.tables.values()) == 298
     for name, table in old.tables.items():
         assert list(table.c.keys()) == list(new.tables[name].c.keys())
         assert {str(c.name) for c in table.constraints} == {str(c.name) for c in new.tables[name].constraints}

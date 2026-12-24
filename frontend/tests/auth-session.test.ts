@@ -29,7 +29,7 @@ describe('browser account state', () => {
     const { session } = setup([csrf(), json(account), csrf(), json({}, 401)]);
     await session.refresh(); await session.refresh();
     expect(session.getSnapshot()).toMatchObject({ status: 'anonymous', account: null });
-    expect(session.getSnapshot().notice).toMatch(/expired|revoked/);
+    expect(session.getSnapshot().notice).toMatch(/signed out/);
   });
   it('locks a mutation synchronously and reboots security after successful login', async () => {
     let resolve!: (response: Response) => void;
@@ -48,7 +48,7 @@ describe('browser account state', () => {
     const { session, paths } = setup([csrf(), json(account, 201), csrf()]);
     expect(await session.register(credentials)).toBe(true);
     expect(session.getSnapshot()).toMatchObject({ status: 'anonymous', account: null });
-    expect(session.getSnapshot().notice).toMatch(/Account created.*Sign in/);
+    expect(session.getSnapshot().notice).toMatch(/Account created.*sign in/);
     expect(paths.some(path => path.endsWith('/login'))).toBe(false);
   });
   it('ignores an old identity response arriving after logout', async () => {
@@ -103,6 +103,6 @@ describe('browser account state', () => {
     await session.refresh();
     await session.refresh();
     expect(session.getSnapshot()).toMatchObject({ status: 'anonymous', account: null });
-    expect(session.getSnapshot().notice).toMatch(/expired|revoked/);
+    expect(session.getSnapshot().notice).toMatch(/signed out/);
   });
 });

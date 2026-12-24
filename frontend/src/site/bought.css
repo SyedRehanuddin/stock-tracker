@@ -1,0 +1,29 @@
+/* "I bought it", the page of bought products, and what buyers write. The look comes from site.css. */
+.buy { margin-bottom: 26px; padding-bottom: 26px; border-bottom: 1px solid var(--line); }
+.buy h3, .shops h3 { font-size: 1.111rem; font-weight: 750; line-height: 1.25; } .buy > * + * { margin-top: 12px; }
+.paid-form { display: grid; gap: 14px; max-width: 420px; }
+.paid-form input { display: block; width: 100%; min-height: 54px; margin-top: 8px; padding: 10px 16px; border: 2px solid var(--text); border-radius: 10px; background: transparent; }
+.bought-link { padding-bottom: clamp(48px, 6vw, 90px); } .bought-link a, .bought > p a { display: inline-block; padding-block: 10px; font-weight: 600; }
+.scene .bought-link, .door .bought-link { padding: 0; }
+.bought { padding-block: clamp(20px, 3vw, 48px) clamp(72px, 9vw, 140px); } .bought > p { margin-top: 26px; }
+.bought li { display: grid; grid-template-columns: clamp(96px, 20vw, 260px) minmax(0, 1fr); gap: 20px clamp(20px, 5vw, 80px); align-items: center; padding-block: clamp(26px, 3.6vw, 52px); border-bottom: 1px solid var(--line); }
+.bought-photo { --size: clamp(78px, 12vw, 170px); display: block; height: clamp(96px, 17vw, 220px); }
+.bought h2 { font-size: clamp(1.333rem, 2.8vw, 2.222rem); } .bought-words > * + * { margin-top: 12px; }
+.bought-paid { font-size: 1.111rem; font-weight: 600; } .bought-paid b { margin-right: .25em; font-size: clamp(1.667rem, 3.6vw, 2.889rem); font-weight: 900; letter-spacing: -.03em; line-height: 1; }
+.bought-tools { display: flex; flex-wrap: wrap; gap: 0 26px; } .bought-tools a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+
+.topics { padding-bottom: clamp(72px, 9vw, 140px); }
+.topics-back { max-width: 36em; margin-top: 24px; padding: 18px 22px; background: var(--panel); font-size: 1.111rem; }
+.topics-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 44px clamp(30px, 5vw, 80px); margin-top: clamp(28px, 3.4vw, 50px); }
+.topics-sides h3 { font-size: clamp(1.333rem, 2.2vw, 1.778rem); font-weight: 800; letter-spacing: -.015em; line-height: 1.15; }
+.topics-sides ul { margin-top: 18px; } .topics-sides li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 20px; padding-block: 14px; border-top: 1px solid var(--line); }
+.topics-sides li span { color: var(--soft); font-variant-numeric: tabular-nums; } .topics-sides li p { flex-basis: 100%; }
+.topics > .small { margin-top: 26px; }
+.shops { margin-top: 34px; } .shops ul { margin-top: 12px; } .shops .small { margin-top: 12px; }
+.shops li { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; padding-block: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .shops small { display: block; color: var(--soft); } .shops b { white-space: nowrap; }
+.option-price { font-weight: 700; font-variant-numeric: tabular-nums; } .versions > .small { margin-top: 16px; }
+.worth-detail .button { justify-self: start; }
+/* The same movement as elsewhere: a good buy hops once, a wrong amount shakes its head. */
+.bought-photo[data-answer='buy'] .photo { animation: hop-small .8s .3s linear(0, .3 10%, 1 28%, .55 44%, .05 60%, .28 72%, 0 86%, .06 93%, 0); }
+.paid-form .notice { animation: no .45s ease-in-out; }
+@media (max-width: 560px) { .bought li { align-items: start; } .bought-tools, .bought-words .paid-form { grid-column: 1 / -1; } }

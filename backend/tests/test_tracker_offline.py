@@ -66,6 +66,39 @@ def test_brightdata_answer_and_request():
     assert 'secret' not in str(http.requests[0].url)
 
 
+FLIP = 'itmfb2d6b6ac46c9'
+FLIPKART = {'sku': 'FB2D6B6AC46C9', 'name': 'OnePlus Nord Buds 4 Pro', 'brand': 'OnePlus', 'currency': 'INR', 'price': 4599, 'list_price': 4999,
+            'average_customer_review': 4.4, 'number_of_customer_reviews': 1147, 'number_of_customer_ratings': 10186, 'availability': 1,
+            'image_urls': ['https://rukminim1.flixcart.com/image/1000/1000/a.png?q=90', 'https://evil.example/a.png'],
+            'features': 'Fast Charging Support, With Deep Bass', 'attributes': [{'key': 'Brand', 'value': 'Model Name'}],
+            'breadcrumbs': [{'category': 'Home'}, {'category': 'Audio & Video'}, 'odd']}
+
+
+def test_flipkart_answer_and_request():
+    http = client((200, [FLIPKART]))
+    seen = providers.brightdata(http, 'k', FLIP)
+    assert seen == Reading('OnePlus Nord Buds 4 Pro', True, D('4599.00'), D('4999.00'), FLIPKART['image_urls'][0], D('4.4'), 10186)
+    assert seen.details == {'photos': FLIPKART['image_urls'][:1], 'features': ['Fast Charging Support', 'With Deep Bass'],
+                            'brand': 'OnePlus', 'path': ['Audio & Video']}  # Its specifications come mixed up.
+    assert http.requests[0].url.params['dataset_id'] == providers.BRIGHTDATA_FLIPKART
+    assert json.loads(http.requests[0].content) == [{'url': f'https://www.flipkart.com/product/p/{FLIP}'}]
+    gone = providers.brightdata(client((200, [FLIPKART | {'availability': 2, 'price': None}])), 'k', FLIP)
+    assert gone.available is False and gone.price is None
+
+
+@pytest.mark.parametrize('change', [{'sku': 'OTHER'}, {'currency': 'USD'}, {'price': None}, {'name': None}, {'availability': 0}, {'availability': None}])
+def test_flipkart_answers_that_are_not_clear_are_refused(change):
+    with pytest.raises(CheckFailed):
+        providers.brightdata(client((200, [FLIPKART | change])), 'k', FLIP)
+
+
+@pytest.mark.parametrize('odd', [None, -5, 'text', {}, [None], [[]], [{}], 10**30])
+def test_odd_flipkart_extras_never_spoil_the_price(odd):
+    extras = dict.fromkeys(('image_urls', 'features', 'breadcrumbs', 'brand', 'seller_name', 'number_of_customer_ratings',
+                            'average_customer_review'), odd)
+    assert providers.brightdata(client((200, [FLIPKART | extras])), 'k', FLIP).price == D('4599.00')
+
+
 def test_brightdata_waits_for_a_slow_result_without_asking_twice():
     http, waits = client((202, {'snapshot_id': 's_1'}), (202, {'status': 'running'}), (200, [BRIGHT])), []
     assert providers.brightdata(http, 'k', ASIN, wait=waits.append).price == D('4599.00')

@@ -101,7 +101,7 @@ describe('offline account recovery boundary', () => {
     expect(session.getSnapshot().account?.id).toBe(owner);
     await session.recoveryCompleted();
     expect(session.getSnapshot()).toMatchObject({ status: 'anonymous', account: null, needsCheck: false });
-    expect(session.getSnapshot().notice).toContain('Password reset');
+    expect(session.getSnapshot().notice).toContain('Password saved');
     expect(transport.mock.calls.some(([path]) => String(path).endsWith('/login'))).toBe(false);
   });
   it('rejects missing verification owners before a write instead of treating them as anonymous recovery', async () => {

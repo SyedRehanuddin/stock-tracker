@@ -9,6 +9,7 @@ import re
 
 from .details import photo as known_photo
 from .insight import INDIA
+from .shops import code_in, is_flipkart, shop, url as shop_url
 from .telegram import Card
 
 NEAR = Decimal('.05')
@@ -33,7 +34,7 @@ def moment(at):
 def short_name(name, asin):
     """Amazon names carry the whole specification. Keep the part people say out loud, like the website."""
     if not name:
-        return 'Amazon product ' + asin
+        return f'{shop(asin)} product {asin}'
     first = re.split(r'\s*[|(,;]|\s[-–—:]\s|\swith\s', name, flags=re.I)[0].strip() or name
     short = first if len(first) <= 44 else re.sub(r'\s+\S*$', '', first[:45])
     return re.sub(r'(?:\s+(?:in|for|and|of|the|by|to|from|&|-))+$', '', short, flags=re.I)
@@ -52,7 +53,7 @@ def answer(product):
     if product.available is False or product.price is None:
         return 'none', 'Sold out.', 'You get a message when it is back in stock.'
     if product.target is None:
-        return 'none', 'Your call.', 'Set a target and I answer for you.'
+        return 'none', 'Your call.', 'Set a target and I’ll answer for you.'
     gap = product.price - product.target
     if gap <= 0:
         return 'buy', 'Buy it.', 'It is exactly at your target.' if gap == 0 else f'It is {inr(-gap)} below your target.'
@@ -105,23 +106,23 @@ def product(p, found=None, note=None):
     if p.pin:
         lines.append(f'PIN code {p.pin}')
     if p.checked_at is not None:
-        lines += ['', f'<i>Checked {moment(p.checked_at)}{". The last try did not work" if p.failed_checks else ""}.</i>']
+        lines += ['', f'<i>Checked {moment(p.checked_at)}{". The last try didn’t work" if p.failed_checks else ""}.</i>']
     if p.paused:
         lines += ['', '🔕 Messages about this product are paused.']
     if note:
         lines += ['', escape(note)]
     id = key(p)
     return Card('\n'.join(lines), [
-        [button('Open on Amazon', url=p.url, style='success' if tone == 'buy' else 'primary')],
+        [button(f'Open on {shop(p.asin)}', url=p.url, style='success' if tone == 'buy' else 'primary')],
         [button('Check now', f'c:{id}'), button('Price chart', f'g:{id}')],
-        [button('Target price', f't:{id}'), button('PIN code', f'z:{id}')],
+        [button('Target price', f't:{id}'), *([] if is_flipkart(p.asin) else [button('PIN code', f'z:{id}')])],
         [button('Resume messages', f's:{id}:0') if p.paused else button('Pause messages', f's:{id}:1'), button('Remove', f'r:{id}')],
         [button('‹ All products', 'l')]], picture(p.image_url))
 
 
 def products(items, capacity, site):
     if not items:
-        return Card('<b>Start with one thing.</b>\n\nSend me an Amazon.in link, or share a product from the Amazon app to this chat.',
+        return Card('<b>Start with one thing.</b>\n\nSend me an Amazon.in or Flipkart link, or share a product from the Amazon app to this chat.',
                     [[button('Open the website', url=site + '/#/products')]])
     tones = [answer(p)[0] for p in items]
     buy = tones.count('buy')
@@ -140,15 +141,15 @@ def products(items, capacity, site):
 
 
 def help_card(site):
-    return Card('<b>Stock Tracker</b>\n\nI watch Amazon.in prices and tell you when to buy. This is the same account as the website, '
-        'so what you change here changes there too.\n\n<b>Add:</b> send an Amazon.in link, or share a product to this chat.\n'
-        '<b>Target:</b> /target 3999 changes the price you want to pay.\n<b>See:</b> /list, /chart\n<b>Read a price now:</b> /check\n'
-        '<b>Choose your messages:</b> /alerts\n<b>Fewer messages:</b> /pause, /resume\n<b>Stop watching:</b> /remove\n\nPrices are read about every six hours.',
+    return Card('<b>Stock Tracker</b>\n\nI watch Amazon.in and Flipkart prices and tell you when to buy. This is the same account as the website, '
+        'so what you change here changes there too.\n\n<b>Add:</b> send an Amazon.in or Flipkart link, or share a product to this chat.\n'
+        '<b>Target:</b> /target 3999 changes the price you want to pay.\n<b>See:</b> /list, /chart\n<b>Check a price now:</b> /check\n'
+        '<b>Choose your messages:</b> /alerts\n<b>Fewer messages:</b> /pause, /resume\n<b>Stop watching:</b> /remove\n\nPrices are checked two to four times a day.',
         [[button('My products', 'l', style='primary')], [button('Add a product', 'a'), button('Open the website', url=site)]])
 
 
 def how_to_add():
-    return Card('Send me the product’s Amazon.in link.\n\nIn the Amazon app: open the product, press <b>Share</b>, and pick this chat.',
+    return Card('Send me the product’s Amazon.in or Flipkart link.\n\nIn the Amazon app: open the product, press <b>Share</b>, and pick this chat. For Flipkart, copy the address from your browser.',
                 [[button('‹ All products', 'l')]])
 
 
@@ -171,7 +172,7 @@ def pick(question, items, verb, value=''):
 
 def pause_which(items, pausing):
     word = 'Pause' if pausing else 'Resume'
-    card = pick(f'{word} messages about which product? Prices are still read and saved.' if pausing
+    card = pick(f'{word} messages about which product? Prices are still checked and saved.' if pausing
                 else 'Start messages again about which product?', items, 's', f':{int(pausing)}')
     return Card(card.text, [[button(f'{word} all of them', f's:all:{int(pausing)}')], *card.buttons])
 
@@ -185,7 +186,7 @@ def shop_price(value):
 def target(p):
     lines = [f'<b>{title(p)}</b>', '', 'I send a message when the price is at or below your target.', '']
     lines.append(f'Price: <b>{inr(p.price)}</b>' if p.price is not None else 'There is no price yet.')
-    lines.append(f'Your target: {inr(p.target)}' if p.target is not None else 'You have no target, so I tell you about every drop.')
+    lines.append(f'Your target: {inr(p.target)}' if p.target is not None else 'You haven’t set a target, so I tell you about every drop.')
     rows, id = [], key(p)
     if p.price is not None:
         offers = {shop_price(p.price * (100 - off) / 100): f'{off}% less' for off in (20, 10, 5)}
@@ -198,11 +199,11 @@ def target(p):
 
 
 def pin(p):
-    state = f'Now: {p.pin}.' if p.pin else 'You have not set one.'
+    state = f'Now: {p.pin}.' if p.pin else 'You haven’t set one.'
     rows = [[button('Type a PIN code', f'x:{key(p)}', style='primary')]]
     if p.pin:
         rows.append([button('Remove the PIN code', f'z:{key(p)}:0')])
-    return Card(f'<b>{title(p)}</b>\n\nBefore I send a message, I look the price up again for your PIN code. {state}',
+    return Card(f'<b>{title(p)}</b>\n\nI check the price again for your PIN code before I send a message. {state}',
                 [*rows, [button('‹ Back', f'p:{key(p)}')]], picture(p.image_url))
 
 
@@ -215,9 +216,10 @@ def ask(p, what):
 def asked(message):
     """Read the product and the question back from such a message."""
     for entity in (message or {}).get('entities') or []:
-        found = re.fullmatch(r'https://www\.amazon\.in/dp/([A-Z0-9]{10})#(target|pin)', entity.get('url') or '')
-        if found:
-            return found.groups()
+        address, _, what = (entity.get('url') or '').partition('#')
+        code = code_in(address)
+        if code and what in ('target', 'pin') and address == shop_url(code):
+            return code, what
     return None
 
 
@@ -227,7 +229,7 @@ def remove(p):
 
 
 def chart(p, png):
-    return Card(f'<b>{title(p)}</b>', [[button('‹ Back', f'p:{key(p)}'), button('Open on Amazon', url=p.url)]], png)
+    return Card(f'<b>{title(p)}</b>', [[button('‹ Back', f'p:{key(p)}'), button(f'Open on {shop(p.asin)}', url=p.url)]], png)
 
 
 def read_alert(message):
@@ -258,10 +260,10 @@ def choices(mine):
     quiet = mine.quiet_from is not None
     start, end = (mine.quiet_from, mine.quiet_until) if quiet else QUIET
     rows.append([button(f'{"✅" if quiet else "▫️"} Quiet from {hour(start)} to {hour(end)}', f'e:quiet:{int(not quiet)}')])
-    return Card('<b>What should I tell you about?</b>\n\nYour target price and restocks always come. Press the others to turn them on or off. '
-        'They count for all your products, here and by email.\n\n'
+    return Card('<b>What should I tell you about?</b>\n\nYou always hear when a product reaches your target or is back in stock. Press the others to turn them on or off. '
+        'They apply to all your products, here and by email.\n\n'
         '<b>Lowest price so far</b> starts after 7 days of checks.\n<b>Drop of 10% or more</b> compares with the highest price of the last 7 days.\n'
-        '<b>New seller</b> is one I have not seen on that product before.\n<b>Weekly summary</b> comes on Sunday after 10 AM.\n'
+        '<b>New seller</b> means a shop I haven’t seen on that product before is selling it.\n<b>Weekly summary</b> comes on Sunday after 10 AM.\n'
         '<b>Quiet hours</b> hold messages back until they end. Other hours can be set on the website.',
         [*rows, [button('‹ All products', 'l')]])
 
@@ -285,8 +287,10 @@ def alert(message, watch, item, lowest, seller, *, late=None, site=None):
     if message.startswith(WEEK + '\n'):
         return week(message, site)
     headline, _, found, link = read_alert(message)
-    if watch is None or not link.startswith('https://www.amazon.in/dp/'):
-        return Card(escape(message + (f'\n{late}' if late else '')), [[button('Open on Amazon', url=link)]] if link.startswith('https://') else [])
+    code = code_in(link)
+    place = f'Open on {shop(code)}' if code else 'Open'
+    if watch is None or code is None:
+        return Card(escape(message + (f'\n{late}' if late else '')), [[button(place, url=link)]] if link.startswith('https://') else [])
     lines = [f'<b>{escape(headline)}</b>', title_of(item), '']
     for words, amount in found:
         lines.append(f'<i>{escape(words)}</i>' if amount is None
@@ -298,7 +302,7 @@ def alert(message, watch, item, lowest, seller, *, late=None, site=None):
     if late:
         lines += ['', f'<i>{late}</i>']
     id = watch.id.hex
-    return Card('\n'.join(lines), [[button('Open on Amazon', url=link, style='success')],
+    return Card('\n'.join(lines), [[button(place, url=link, style='success')],
         [button('Price chart', f'+g:{id}'), button('Change target', f'+t:{id}')], [button('Pause messages', f'+s:{id}:1')]],
         picture(item.image_url))
 

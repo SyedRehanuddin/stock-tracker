@@ -19,7 +19,7 @@ def archive_fixture(tmp_path):
     archive=folder/'archive.dump';archive.write_bytes(b'PGDMP-FICTIONAL-INTEGRITY-UNIT-ONLY')
     data={'version':1,'format':'custom','database':'stocktracker_v2_test','role':'stocktracker_app',
         'schema':'stocktracker','revision':REVISION,'tables':sorted(TABLES|{'alembic_version'}),
-        'constraints':294,'non_primary_indexes':79,'business_rows':0,
+        'constraints':298,'non_primary_indexes':81,'business_rows':0,
         'dump_version':'18.6','created_at':'2026-10-18T00:00:00+00:00',
         'size':archive.stat().st_size,'sha256':hashlib.sha256(archive.read_bytes()).hexdigest()}
     (folder/'manifest.json').write_text(json.dumps(data),encoding='utf-8')

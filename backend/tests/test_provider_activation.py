@@ -56,7 +56,7 @@ def test_schema_preserves_historical_offline_jobs_and_adds_closed_controls():
     from alembic.script import ScriptDirectory
     from backend.app.database import migrations as m
     scripts = ScriptDirectory.from_config(m.alembic_config())
-    assert scripts.get_heads() == ['20261224_0032']
+    assert scripts.get_heads() == ['20261224_0033']
     old = m.metadata_for_revision('20261021_0015')
     new = m.metadata_for_revision(m.REVISION)
     assert 'stocktracker.provider_execution_controls' not in old.tables

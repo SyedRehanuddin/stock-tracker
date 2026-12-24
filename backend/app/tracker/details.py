@@ -6,7 +6,7 @@ import re
 from unicodedata import normalize
 from urllib.parse import urlsplit
 
-PHOTO_HOSTS = {'m.media-amazon.com', 'images-eu.ssl-images-amazon.com'}
+PHOTO_HOSTS = {'m.media-amazon.com', 'images-eu.ssl-images-amazon.com', 'rukminim1.flixcart.com', 'rukminim2.flixcart.com'}
 # Shown elsewhere on the page, or long postal addresses nobody shops by.
 SKIP_SPEC = re.compile(r'contact|best sellers rank|customer reviews|^asin$|unit of measure|^date first'
                        r'|^manufacturer$|^number of (items|packs)$|^item type name$|^global trade|^unit count$', re.I)
@@ -96,10 +96,78 @@ def read(item):
     return {name: value for name, value in found.items() if value}
 
 
+def read_flipkart(item):
+    """Its specifications arrive with names and values mixed up, so they are left out."""
+    path = [entry.get('category') for entry in item['breadcrumbs'] if type(entry) is dict] if type(item.get('breadcrumbs')) is list else []
+    highlights = words(item.get('features'), 1200)
+    found = {
+        'photos': [link for link in lines(item.get('image_urls'), 12, 500) if photo(link)],
+        'features': lines(highlights.split(', '), 12, 200) if highlights else [],
+        'seller': words(item.get('seller_name'), 200),
+        'brand': words(item.get('brand'), 120),
+        'path': lines(path, 9, 120)[1:],  # The first one is "Home".
+    }
+    return {name: value for name, value in found.items() if value}
+
+
+def rupees(value):
+    return f'{value:.2f}' if type(value) in (int, float) and 0 < value < 10**9 else None
+
+
+def topics(value):
+    """What buyers write about, counted by Amazon. Fewer than five comments say little."""
+    found = {}
+    for entry in value if type(value) is list else []:
+        if type(entry) is not dict:
+            continue
+        name = words(entry.get('topic'), 60)
+        liked, disliked = number(entry.get('positive_mentions_count')), number(entry.get('negative_mentions_count'))
+        if name and None not in (liked, disliked) and liked + disliked >= 5:
+            found.setdefault(name, {'name': name, 'liked': liked, 'disliked': disliked,
+                                    'about': words(entry.get('topic_description'), 400)})
+    return sorted(found.values(), key=lambda topic: -topic['liked'] - topic['disliked'])[:10]
+
+
+def shops(value, ratings_count):
+    """Other sellers of the same product, cheapest first."""
+    found = {}
+    for entry in value if type(value) is list else []:
+        if type(entry) is not dict:
+            continue
+        name, price, count = words(entry.get('seller_name'), 120), rupees(entry.get('price')), number(entry.get('num_of_ratings'), 1)
+        score = entry.get('seller_rating')
+        # The first shop sometimes carries the ratings of the product instead of its own.
+        known = count and count != ratings_count and type(score) in (int, float) and 0 < score <= 5
+        if name and price and entry.get('condition') == 'New':
+            found.setdefault(name, {'name': name, 'price': price, 'rating': round(score, 1) if known else None,
+                                    'ratings': count if known else None})
+    return sorted(found.values(), key=lambda shop: float(shop['price']))[:8]
+
+
+def versions(value):
+    found = {}
+    for entry in value if type(value) is list else []:
+        if type(entry) is dict and entry.get('currency') == 'INR' and options([entry]) and (price := rupees(entry.get('price'))):
+            found.setdefault(entry['asin'], price)
+    return [{'asin': asin, 'price': price} for asin, price in found.items()][:24]
+
+
+def read_fuller(item):
+    """The fuller reply holds the same things and these. It is asked for less often, so they carry their own date."""
+    found = read(item)
+    more = {'topics': topics(item.get('customers_say_topics')), 'shops': shops(item.get('other_sellers_prices'), item.get('reviews_count')),
+            'versions': versions(item.get('variations')), 'returned': item.get('is_frequently_returned_item_badge') is True}
+    if more['shops']:
+        found['sellers'] = max(found.get('sellers', 0), len(more['shops']))  # Its own count is often too low.
+    return found | {'more': more}
+
+
 def merge(old, new):
     """Things that stay true are kept when a reply leaves them out; things that change are not."""
-    kept = {name: old[name] for name in ('photos', 'features', 'specs', 'stars', 'options', 'brand', 'path') if name in old}
+    kept = {name: old[name] for name in ('photos', 'features', 'specs', 'stars', 'options', 'brand', 'path', 'more') if name in old}
     result = kept | new
     if len(old.get('specs', ())) > len(new.get('specs', ())):
         result['specs'] = old['specs']  # Some replies hold only the first few rows.
+    if 'more' in old and 'more' in new and not new['more']['topics']:
+        result['more'] = new['more'] | {'topics': old['more']['topics']}
     return result

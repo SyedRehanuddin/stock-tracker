@@ -1,0 +1,57 @@
+/* Movement says the same as the colour. Green hops, orange reaches up and does not get there, yellow shakes its head, silver sinks.
+   Only transform, opacity and clip-path move, so it stays smooth on a phone. */
+:is(.hero-photo, .one-photo) { transition: transform .25s var(--ease); }
+.moved :is(.hero-photo, .one-photo)[data-answer='wait'] .photo { animation: no .6s ease-in-out; }
+.moved :is(.hero-photo, .one-photo)[data-answer='near'] .photo { animation: reach .85s ease-in-out; }
+.moved :is(.hero-photo, .one-photo)[data-answer='none'] .photo { animation: sink .7s ease-in-out; }
+.one-photo[data-answer='buy'] .photo { animation: hop .9s linear(0, .3 10%, 1 28%, .55 44%, .05 60%, .28 72%, 0 86%, .06 93%, 0); }
+.one:not(.moved) .one-photo[data-answer='buy'] .photo { animation-delay: .35s; }
+@keyframes no { 20% { transform: translateX(-13px) rotate(-2deg); } 45% { transform: translateX(11px) rotate(1.6deg); } 68% { transform: translateX(-6px) rotate(-.8deg); } 86% { transform: translateX(3px); } }
+@keyframes reach { 24% { transform: translateY(-15px); } 44% { transform: none; } 66% { transform: translateY(-23px) rotate(-2.5deg); } 88% { transform: none; } 94% { transform: translateY(-3px); } }
+@keyframes sink { 45% { transform: translateY(14px) rotate(1.5deg) scale(.97); } }
+
+/* The line draws itself, and then today's price arrives. */
+@keyframes reveal { from { clip-path: inset(-12px 100% -12px 0); } to { clip-path: inset(-12px 0 -12px 0); } }
+@keyframes pop { from { opacity: 0; scale: .5; } 55% { opacity: 1; scale: 1.3; } }
+@keyframes ripple { from { opacity: .55; scale: 1; } to { opacity: 0; scale: 3.6; } }
+.stage-box > svg, .ground:not(.ground-draw) svg { animation: reveal .8s var(--ease); }
+.stage-dot, .stage-end, .ground span { animation: pop .4s .55s var(--ease) backwards; }
+:is(.stage-today, .stage-gap) { animation: show .25s .6s backwards; }
+.stage-next { animation: reveal .9s .7s var(--ease) backwards; }
+.stage-dot::after, .ground-done span::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--ink); opacity: 0; pointer-events: none; }
+[data-tone='buy'] .stage-dot::after, .ground-done span::after { animation: ripple 1s .9s ease-out 2; }
+.moved[data-tone='buy'] .stage-dot::after { animation-delay: .1s; }
+.one-checking .stage-dot::after { animation: ripple 1.2s ease-out infinite !important; }
+/* Shows a new visitor that the target can be moved. It stops as soon as it is. */
+.hero:not(.moved) .stage-goal { animation: nudge 1.3s 2.2s ease-in-out 2; }
+@keyframes nudge { 30% { transform: translateY(-13px); } 65% { transform: translateY(5px); } }
+
+/* The list is opened often, so it is quick. */
+.spark-box svg { animation: reveal .5s var(--ease); }
+.spark-now { animation: pop .3s .35s var(--ease) backwards; }
+.strip-answer[data-tone='buy'] .photo { animation: hop-small .8s .3s linear(0, .3 10%, 1 28%, .55 44%, .05 60%, .28 72%, 0 86%, .06 93%, 0); }
+@keyframes hop-small { from { transform: none; } to { transform: translateY(-13px) rotate(-6deg); } }
+
+/* Pages with one message */
+.door-photos .photo { animation: rise .5s var(--ease) backwards; }
+.door-photos .photo:nth-child(2) { animation-delay: .05s; } .door-photos .photo:nth-child(3) { animation-delay: .09s; } .door-photos .photo:nth-child(4) { animation-delay: .12s; } .door-photos .photo:nth-child(5) { animation-delay: .14s; }
+@keyframes rise { from { opacity: 0; transform: translateY(26px) rotate(5deg); } }
+.door-form .notice[role='alert'], .one-status .notice { animation: no .45s ease-in-out; }
+.hero-pick button[aria-pressed='true'] .photo { animation: turn-small .8s linear(0, .42 14%, .82 28%, 1.05 44%, 1.07 52%, .99 70%, 1); }
+@keyframes turn-small { from { transform: perspective(300px) rotateY(-80deg); } to { transform: perspective(300px); } }
+:is(.hero-pick, .tries) .photo { transition: transform .35s linear(0, .5 18%, 1.14 42%, .96 64%, 1); }
+@media (hover: hover) and (pointer: fine) { :is(.hero-pick, .tries) button:hover .photo { transform: translateY(-3px) rotate(-6deg) scale(1.06); } }
+
+/* Home, further down */
+@media (prefers-reduced-motion: no-preference) { @supports (animation-timeline: view()) {
+  .message-bubble { transform-origin: 0 100%; animation: arrive-message linear both; animation-timeline: view(); animation-range: entry 10% entry 90%; }
+  .clock-line li::before { animation: fill linear both; animation-timeline: view(); animation-range: cover 22% cover 30%; }
+  .clock-line li:nth-child(2)::before { animation-range: cover 30% cover 38%; } .clock-line li:nth-child(3)::before { animation-range: cover 38% cover 46%; } .clock-line li:nth-child(4)::before { animation-range: cover 46% cover 54%; }
+} }
+@keyframes fill { to { background: var(--text); } }
+@keyframes arrive-message { from { opacity: 0; transform: translateY(50px) scale(.86); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-iteration-count: 1 !important; }
+  :not(.door-wait) > *, :not(.door-wait) > *::before, :not(.door-wait) > *::after { animation-delay: 0s !important; }
+}

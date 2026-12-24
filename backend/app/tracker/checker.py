@@ -4,7 +4,7 @@ No database transaction stays open while a price service is answering.
 """
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select, text, update
 
@@ -12,9 +12,10 @@ from .. import mail
 from ..database.base import utc_now
 from ..database.models import AccountStatus, User
 from ..database.session import build_session_factory, session_scope
-from . import cards, choices, details, emails, insight, limits, providers, telegram
+from . import cards, choices, details, emails, insight, limits, providers, shops, showcase, telegram
 from .models import (
-    TrackerAlert, TrackerChoices, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerTelegram, TrackerWatch,
+    TrackerAlert, TrackerChoices, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerPurchase, TrackerTelegram,
+    TrackerWatch,
 )
 from .providers import CheckFailed
 
@@ -24,6 +25,15 @@ AT_ONCE = 5
 KEEP_TRYING = timedelta(hours=24)  # An older price alert is no longer useful.
 LATE = timedelta(hours=1)
 EARLY = timedelta(minutes=30)  # Scheduled runs never start at exactly the same minute.
+
+
+def followed():
+    """Products somebody with an open account watches or just bought, and the ones the demo shows."""
+    watched = select(TrackerWatch.id).join(User, User.id == TrackerWatch.user_id).where(
+        TrackerWatch.item_id == TrackerItem.id, User.status == AccountStatus.ACTIVE).exists()
+    bought = select(TrackerPurchase.id).join(User, User.id == TrackerPurchase.user_id).where(
+        TrackerPurchase.item_id == TrackerItem.id, TrackerPurchase.follow_until > utc_now(), User.status == AccountStatus.ACTIVE).exists()
+    return or_(watched, bought, TrackerItem.asin.in_(showcase.PRODUCTS))
 
 
 class LimitReached(CheckFailed):
@@ -62,7 +72,7 @@ def alert_text(reason, asin, name, price, target, pin, confirmed, more=()):
         lines.append(f'Your target: {rupees(target)}')
     if pin is not None:
         lines.append(f'Confirmed for PIN {pin}' if confirmed else f'Price not confirmed for your PIN ({pin})')
-    return '\n'.join([*lines, f'https://www.amazon.in/dp/{asin}'])
+    return '\n'.join([*lines, shops.url(asin)])
 
 
 class Checker:
@@ -82,15 +92,21 @@ class Checker:
             session.rollback()
             return False
 
-    def fetch(self, asin, *, limit=limits.BRIGHTDATA_PER_MONTH):
+    def fetch(self, asin, *, limit=limits.BRIGHTDATA_PER_MONTH, fuller=False):
         key = self.keys.get('BRIGHTDATA_API_KEY')
         if key is None:
             raise LimitReached('No key for the everyday price service')
         left = providers.brightdata_credits_left(self.client, key)
         if left is not None and left <= limits.BRIGHTDATA_KEEP_FREE:
             raise LimitReached('The free price checks for this month are used up')
-        if not self._take((f'brightdata:{providers.month()}', limit),
-                          (f'brightdata:{utc_now():%Y-%m-%d}', limits.BRIGHTDATA_PER_DAY)):
+        today = f'{utc_now():%Y-%m-%d}'
+        uses = (f'brightdata:{providers.month()}', limit), (f'brightdata:{today}', limits.BRIGHTDATA_PER_DAY)
+        if fuller and self._take(*uses, (f'fuller:{today}', limits.FULLER_PER_DAY)):
+            try:
+                return providers.brightdata(self.client, key, asin, fuller=True)
+            except CheckFailed as error:
+                self.out(f'{asin}: fuller reply failed, {error}. Asking for the everyday one.')
+        if not self._take(*uses):
             raise LimitReached('The free price checks for now are used up')
         return providers.brightdata(self.client, key, asin)
 
@@ -108,29 +124,49 @@ class Checker:
                 self.out(f'{asin}: PIN check failed, {error}.')
         return None
 
+    def _reachable(self):
+        """Needs outer joins to TrackerTelegram and TrackerEmail."""
+        return or_(TrackerTelegram.chat_id.is_not(None), *([TrackerEmail.since.is_not(None)] if self.mails else []))
+
+    def _tell_buyers(self, session, item, now):
+        """Someone who bought this a few days ago may still be able to return it and pay less."""
+        rows = session.scalars(select(TrackerPurchase).join(User, User.id == TrackerPurchase.user_id)
+            .outerjoin(TrackerTelegram, TrackerTelegram.user_id == TrackerPurchase.user_id)
+            .outerjoin(TrackerEmail, TrackerEmail.user_id == TrackerPurchase.user_id)
+            .where(TrackerPurchase.item_id == item.id, TrackerPurchase.follow_until > now, User.status == AccountStatus.ACTIVE,
+                   self._reachable()).with_for_update(of=TrackerPurchase)).all()
+        for bought in rows:
+            if item.price > (bought.told_price or bought.paid) * (1 - insight.CLOSE):
+                continue  # A few rupees less are not worth a message.
+            bought.told_price = item.price
+            session.add(TrackerAlert(user_id=bought.user_id, message=alert_text('Cheaper than you paid', item.asin, item.name,
+                item.price, None, None, False, [f'You paid: {rupees(bought.paid)}', 'If you can still return it, you could buy it again for less.'])))
+
     def _watchers(self, session, item_id):
         return session.scalars(select(TrackerWatch).join(User, User.id == TrackerWatch.user_id)
             .outerjoin(TrackerTelegram, TrackerTelegram.user_id == TrackerWatch.user_id)
             .outerjoin(TrackerEmail, TrackerEmail.user_id == TrackerWatch.user_id)
             .where(TrackerWatch.item_id == item_id, User.status == AccountStatus.ACTIVE, TrackerWatch.paused.is_(False),
-                   or_(TrackerTelegram.chat_id.is_not(None), *([TrackerEmail.since.is_not(None)] if self.mails else [])))
+                   self._reachable())
             .order_by(TrackerWatch.created_at, TrackerWatch.id)).all()
 
-    def check(self, item_id, *, limit=limits.BRIGHTDATA_PER_MONTH):
+    def check(self, item_id, *, limit=limits.BRIGHTDATA_PER_MONTH, scheduled=False):
         """Check one product for everyone watching it. Raises CheckFailed when there is no clear answer."""
         with self._scope() as session:
             item = session.get(TrackerItem, item_id)
             if item is None:
                 raise CheckFailed('The product is no longer tracked')
-            asin = item.asin
+            asin, first = item.asin, item.checked_at is None
+            amazon = not shops.is_flipkart(asin)  # Only Amazon has a fuller reply.
+            fuller = amazon and scheduled and not first and self._fuller_due(session, item_id)
         try:
-            seen = self.fetch(asin, limit=limit)
+            seen = self.fetch(asin, limit=limit, fuller=fuller)
         except LimitReached:
             raise
         except CheckFailed:
             with self._scope() as session:
                 session.execute(update(TrackerItem).where(TrackerItem.id == item_id).values(
-                    failures=TrackerItem.failures + 1, next_check_at=self._next()))
+                    failures=TrackerItem.failures + 1, next_check_at=self._next(session)))
             raise
         # Ask about PIN codes before saving, using the same people and prices the decision is based on.
         with self._scope() as session:
@@ -173,7 +209,8 @@ class Checker:
                 return seen  # Another check finished first and already handled the alerts.
             now = utc_now()
             item.name, item.available, item.checked_at = seen.name, seen.available, now
-            item.next_check_at, item.failures = self._next(now), 0
+            # A new product is checked again in the next run, for what only the fuller reply has.
+            item.next_check_at, item.failures = now if first and amazon else self._next(session, now), 0
             if seen.available:  # Keep the last known price while out of stock.
                 item.price, item.list_price = seen.price, seen.list_price
             item.image_url = seen.image_url or item.image_url
@@ -189,6 +226,8 @@ class Checker:
                 watch.alerted_price, watch.pin_rejected_price = remember, new_rejected
                 if message:
                     session.add(TrackerAlert(user_id=watch.user_id, message=message))
+            if seen.available:
+                self._tell_buyers(session, item, now)
         return seen
 
     @staticmethod
@@ -207,7 +246,15 @@ class Checker:
         return {user_id: extra for user_id, extra in found.items() if extra}
 
     @staticmethod
+    def _fuller_due(session, item_id):
+        saved = session.get(TrackerDetail, item_id)
+        last = saved and saved.data.get('more')
+        return not last or datetime.fromisoformat(last['at']) < utc_now() - timedelta(days=limits.FULLER_EVERY_DAYS)
+
+    @staticmethod
     def _keep_details(session, item_id, now, found):
+        if 'more' in found:
+            found = found | {'more': found['more'] | {'at': now.isoformat()}}
         saved = session.get(TrackerDetail, item_id)
         if saved is None:
             session.add(TrackerDetail(item_id=item_id, data=found, checked_at=now))
@@ -218,8 +265,9 @@ class Checker:
                                 seller=found.get('seller'), sellers=found.get('sellers'), bought=found.get('bought')))
 
     @staticmethod
-    def _next(now=None):
-        return (now or utc_now()) + timedelta(hours=limits.CHECK_EVERY_HOURS) - EARLY
+    def _next(session, now=None):
+        products = session.scalar(select(func.count()).select_from(TrackerItem).where(followed()))
+        return (now or utc_now()) + timedelta(hours=limits.check_every(products)) - EARLY
 
     @staticmethod
     def _about(session, alert):
@@ -345,10 +393,9 @@ class Checker:
 
     def _run(self):
         with self._scope() as session:
-            watched = select(TrackerWatch.id).join(User, User.id == TrackerWatch.user_id).where(
-                TrackerWatch.item_id == TrackerItem.id, User.status == AccountStatus.ACTIVE).exists()
+            showcase.keep(session)
             due = session.execute(select(TrackerItem.id, TrackerItem.asin).where(
-                TrackerItem.next_check_at <= utc_now(), watched).order_by(TrackerItem.next_check_at)
+                TrackerItem.next_check_at <= utc_now(), followed()).order_by(TrackerItem.next_check_at)
                 .limit(limits.PRODUCTS_IN_TOTAL)).all()
         # One answer can take over a minute, so a few products are checked at the same time.
         with ThreadPoolExecutor(AT_ONCE) as pool:
@@ -361,7 +408,7 @@ class Checker:
 
     def _try(self, item_id, asin):
         try:
-            seen = self.check(item_id)
+            seen = self.check(item_id, scheduled=True)
         except CheckFailed as error:
             self.out(f'{asin}: FAILED, {error}.')
             return False

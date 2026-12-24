@@ -17,15 +17,15 @@ ITEM = 'stocktracker.tracker_items.id'
 
 
 class TrackerItem(IdentityMixin, CreatedMixin, Base):
-    """One Amazon.in product and what the last successful check saw."""
+    """One Amazon.in or Flipkart product and what the last successful check saw."""
     __tablename__ = 'tracker_items'
     __table_args__ = (
         UniqueConstraint('asin', name='uq_tracker_items_asin'),
-        CheckConstraint("asin ~ '^[A-Z0-9]{10}$'", name='asin'),
+        CheckConstraint("asin ~ '^([A-Z0-9]{10}|itm[a-z0-9]{13})$'", name='asin'),
         CheckConstraint('failures >= 0', name='failures'),
         Index('ix_tracker_items_next_check_at', 'next_check_at'),
     )
-    asin: Mapped[str] = mapped_column(String(10), nullable=False)
+    asin: Mapped[str] = mapped_column(String(16), nullable=False)  # Amazon's code, or Flipkart's, which starts with itm
     name: Mapped[str | None] = mapped_column(String(512))
     image_url: Mapped[str | None] = mapped_column(String(2048))
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
@@ -88,6 +88,26 @@ class TrackerWatch(IdentityMixin, CreatedMixin, Base):
     pin_rejected_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     # No messages about this product. Its price is still checked and saved.
     paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
+
+
+class TrackerPurchase(IdentityMixin, CreatedMixin, Base):
+    """Something a person bought, with what we knew about its price on that day."""
+    __tablename__ = 'tracker_purchases'
+    __table_args__ = (
+        CheckConstraint('paid > 0', name='paid'),
+        Index('ix_tracker_purchases_user_id', 'user_id'),
+        Index('ix_tracker_purchases_item_id', 'item_id'),
+    )
+    user_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey(USER, ondelete='CASCADE'), nullable=False)
+    item_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey(ITEM, ondelete='CASCADE'), nullable=False)
+    paid: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    usual: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    lowest: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    highest: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    days: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Until then its price is still checked, because it may be possible to return it.
+    follow_until: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    told_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
 
 
 class TrackerShare(CreatedMixin, Base):

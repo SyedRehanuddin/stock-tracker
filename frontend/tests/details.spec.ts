@@ -22,7 +22,7 @@ async function member(page: Page, baseURL: string, { details = full as object, u
     if (path.endsWith('/history')) return reply([{ checked_at: '2026-12-22T10:00:00Z', price: '4799.00', available: true }, { checked_at: '2026-12-23T10:00:00Z', price: '4599.00', available: true }]);
     if (path.endsWith('/details')) return reply(status === 200 ? details : {}, status);
     if (path.endsWith('/updates')) return reply(updates);
-    if (request.method() === 'POST') { const asin = request.postDataJSON().product as string; added.push(asin); return added.length > 1 ? reply({ detail: 'You can track up to 5 products. Remove one first.' }, 409) : reply({ ...product, id: id.replace(/1$/, '2'), asin, name: null, target: null }, 201); }
+    if (request.method() === 'POST') { const asin = request.postDataJSON().product as string; added.push(asin); return added.length > 1 ? reply({ detail: 'You can watch up to 5 products. Remove one first.' }, 409) : reply({ ...product, id: id.replace(/1$/, '2'), asin, name: null, target: null }, 201); }
     return reply({ items: [product], capacity: 5, telegram_linked: true });
   });
   return added;
@@ -33,7 +33,7 @@ test('full product page: price answer, photos, buyers and other versions', async
   const added = await member(page, baseURL!);
   await page.goto(`${secure}/#/products/${id}`);
   await expect(page.locator('.worth-words')).toHaveText('Less than usual.');
-  await expect(page.getByText('In 40 days of checks it never cost that much.')).toBeVisible();
+  await expect(page.getByText('It never cost that much in our 40 days of checks.')).toBeVisible();
   await page.locator('.gallery').scrollIntoViewIfNeeded();
   await expect(page.locator('.gallery-small button')).toHaveCount(2); // The photo that does not load is left out.
   await page.getByRole('button', { name: 'Photo 2' }).click();
@@ -46,28 +46,28 @@ test('full product page: price answer, photos, buyers and other versions', async
   await page.getByRole('button', { name: 'Watch Radiant Gray too' }).click();
   await expect(page.locator('.options').getByRole('link', { name: 'Open it' })).toHaveAttribute('href', '#/products/' + id.replace(/1$/, '2'));
   await page.locator('.options button').click();
-  await expect(page.getByRole('alert')).toHaveText('You can track up to 5 products. Remove one first.');
+  await expect(page.getByRole('alert')).toHaveText('You can watch up to 5 products. Remove one first.');
   expect(added).toEqual(['B0GQTNXDYM', 'B0GQTNXDYX']);
 });
 test('a product without details yet, and a server that cannot send them', async ({ page, baseURL }) => {
   await member(page, baseURL!, { details: nothing });
   await page.goto(`${secure}/#/products/${id}`);
-  await expect(page.getByText('They arrive with the next check.')).toBeVisible();
+  await expect(page.getByText('They will be here after the next check.')).toBeVisible();
   await expect(page.locator('.worth-words')).toHaveText('No price right now.');
   await page.unrouteAll(); await member(page, baseURL!, { status: 500 });
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Every check, up close.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Every price so far.' })).toBeVisible();
   await expect(page.locator('.full .notice')).toBeVisible();
   await expect(page.getByRole('slider').first()).toBeVisible();
 });
 test('updates: every change, by kind', async ({ page, baseURL }) => {
   await member(page, baseURL!);
   await page.goto(secure + '/#/products');
-  await page.getByRole('link', { name: 'Updates' }).click();
+  await page.getByLabel('Main').getByRole('link', { name: 'Updates' }).click();
   await expect(page.locator('.news li')).toHaveCount(3);
   await expect(page.getByText('Fell from ₹4,799 to ₹4,599')).toBeVisible();
   await page.getByRole('button', { name: 'Messages' }).click();
-  await expect(page.locator('.news strong')).toHaveText(['Message waiting to be sent: Back in stock']);
+  await expect(page.locator('.news strong')).toHaveText(['Message waiting to be sent: it is back in stock']);
   await page.getByRole('button', { name: 'Prices and stock' }).click();
   await page.locator('.news a').click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('OnePlus Nord Buds 4 Pro E518A');
@@ -75,7 +75,7 @@ test('updates: every change, by kind', async ({ page, baseURL }) => {
 test('updates: nothing yet', async ({ page, baseURL }) => {
   await member(page, baseURL!, { updates: [] });
   await page.goto(secure + '/#/updates');
-  await expect(page.getByText('Nothing has changed since you added your products.')).toBeVisible();
+  await expect(page.getByText('No price has changed since you added your products.')).toBeVisible();
 });
 for (const width of [320, 768, 1440]) test(`awkward names and values fit at ${width}`, async ({ page, baseURL }) => {
   await page.setViewportSize({ width, height: 800 });
@@ -89,10 +89,10 @@ for (const width of [320, 768, 1440]) test(`awkward names and values fit at ${wi
 });
 test('demo: details and updates', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto('/#/demo/memory');
-  await expect(page.locator('.worth-words')).toHaveText('The usual price.');
+  await page.goto('/#/demo/keyboard');
+  await expect(page.locator('.worth-words')).toHaveText('Less than usual.');
   await fits(page, 320);
-  await page.getByRole('link', { name: 'Updates' }).click();
+  await page.getByLabel('Main').getByRole('link', { name: 'Updates' }).click();
   await expect(page.locator('.news li').first()).toBeVisible();
   await fits(page, 320);
 });

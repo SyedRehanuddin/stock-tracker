@@ -16,19 +16,19 @@ def fitting(pen, words, size, weight, width, room):
 
 
 @lru_cache(maxsize=32)  # Drawing takes a moment, and one post can bring many readers of the same picture.
-def draw(name, headline, tone, words, checked_at, points):
+def draw(name, headline, tone, words, checked_at, points, shop='Amazon.in'):
     """points: (time, price or None), oldest first."""
     image = Image.new('RGB', (WIDTH * FINE, HEIGHT * FINE), TONES[tone])
     pen = Pen(image)
     room = WIDTH - 2 * SIDE
-    name = plain_name(name) or 'A product on Amazon.in'
+    name = plain_name(name) or f'A product on {shop}'
     pen.text(SIDE, 100, name, fitting(pen, name, 46, 700, 100, room), 700)
     pen.text(SIDE - 6, 292, headline, fitting(pen, headline, 196, 900, 100, room), 900)
     pen.text(SIDE, 362, words, fitting(pen, words, 38, 600, 100, room), 600)
     line(pen, points)
     pen.text(SIDE, HEIGHT - 40, 'Stock Tracker', 30, 800)
     if checked_at:
-        pen.text(WIDTH - SIDE, HEIGHT - 40, f'Amazon.in price on {day(checked_at)}', 30, right=True)
+        pen.text(WIDTH - SIDE, HEIGHT - 40, f'{shop} price on {day(checked_at)}', 30, right=True)
     out = BytesIO()
     image.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS).save(out, 'PNG', optimize=True)
     return out.getvalue()

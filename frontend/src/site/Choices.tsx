@@ -5,9 +5,9 @@ import { Notice } from './parts';
 import { message, useStore } from './source';
 
 const kinds: [name: 'lowest' | 'big_drop' | 'new_seller' | 'weekly', title: string, words: string][] = [
-  ['lowest', 'Lowest price so far', 'The price is below every price we have seen for it. This starts after 7 days of checks.'],
-  ['big_drop', 'Drop of 10% or more', 'Compared with the highest price of the last 7 days.'],
-  ['new_seller', 'New seller', 'It is sold by someone we have not seen on that product before.'],
+  ['lowest', 'Lowest price so far', 'It costs less than on any day we checked. This starts after 7 days of checks.'],
+  ['big_drop', 'Drop of 10% or more', 'It dropped by at least a tenth from its highest price of the last 7 days.'],
+  ['new_seller', 'New seller', 'A shop we haven’t seen on this product before is selling it now.'],
   ['weekly', 'Weekly summary', 'All your products in one message, on Sunday after 10 AM.'],
 ];
 const longest = 16, night = { quiet_from: 22, quiet_until: 7 };
@@ -39,13 +39,13 @@ export function Choices() {
     const length = lasts(start, end), fits = length === 0 ? 1 : Math.min(length, longest);
     return moved === 'from' ? { quiet_from: start, quiet_until: (start + fits) % 24 } : { quiet_from: (end - fits + 24) % 24, quiet_until: end };
   };
-  return <><p>Your target price and restocks always come. Turn on more here. It counts for all your products, in Telegram and by email.</p>
-    {list && !list.telegram_linked && !list.email_alerts && <p>Connect Telegram or turn on email first. Until then nothing can reach you.</p>}
+  return <><p>You always hear when a product reaches your target or is back in stock. Turn on more here. It applies to all your products, on Telegram and by email.</p>
+    {list && !list.telegram_linked && !list.email_alerts && <p>Connect Telegram or turn on email first, or none of these can reach you.</p>}
     <div className="ticks">
       {kinds.map(([name, title, words]) => <label className="tick" key={name}><input type="checkbox" checked={mine[name]} onChange={event => void save({ [name]: event.target.checked })} /><span><strong>{title}</strong><span>{words}</span></span></label>)}
-      <label className="tick"><input type="checkbox" checked={from !== null} onChange={event => void save(event.target.checked ? night : { quiet_from: null, quiet_until: null })} /><span><strong>Quiet hours</strong><span>Messages wait, and come within about an hour after the quiet hours end.</span></span></label>
+      <label className="tick"><input type="checkbox" checked={from !== null} onChange={event => void save(event.target.checked ? night : { quiet_from: null, quiet_until: null })} /><span><strong>Quiet hours</strong><span>Messages wait until the morning, or whenever you choose, and arrive within about an hour after that.</span></span></label>
       {from !== null && until !== null && <div className="quiet"><label>From<select value={from} onChange={event => void save(quiet(Number(event.target.value), until, 'from'))}>{hours.map(hour => <option key={hour} value={hour}>{hourName(hour)}</option>)}</select></label>
         <label>Until<select value={until} onChange={event => void save(quiet(from, Number(event.target.value), 'until'))}>{hours.map(hour => <option key={hour} value={hour}>{hourName(hour)}</option>)}</select></label><p className="small">India time</p></div>}
     </div>
-    <p className="small">The first three use Amazon’s general price. They are not checked for your PIN code.</p>{told}</>;
+    <p className="small">The first three use the general price, not the one for your PIN code.</p>{told}</>;
 }

@@ -21,10 +21,10 @@ from backend.app.auth.security import hash_password, token_digest
 from backend.app.database import migrations as m
 from backend.app.database.models import AccountStatus, User
 from backend.app.main import create_app
-from backend.app.tracker import limits, providers
+from backend.app.tracker import limits, providers, showcase
 from backend.app.tracker.checker import Checker
 from backend.app.tracker.models import (
-    TrackerAlert, TrackerChoices, TrackerDetail, TrackerFact, TrackerItem, TrackerPrice, TrackerTelegram, TrackerUsage, TrackerWatch,
+    TrackerAlert, TrackerChoices, TrackerDetail, TrackerFact, TrackerItem, TrackerPrice, TrackerPurchase, TrackerTelegram, TrackerUsage, TrackerWatch,
 )
 
 pytestmark = pytest.mark.db_integration
@@ -38,6 +38,7 @@ class Internet:
         self.price, self.stock, self.pin_price = 1000, 'In stock', None
         self.left, self.telegram_works, self.clair_works, self.asa_works = 5000, True, True, True
         self.requests, self.messages, self.updates, self.more = [], [], [], {}
+        self.fuller, self.fuller_works, self.fuller_asked = {}, True, 0
 
     def count(self, host):
         return sum(r.url.host == host and r.url.path != '/trials/free_tier' for r in self.requests)
@@ -49,9 +50,16 @@ class Internet:
             return httpx2.Response(200, json={'is_enabled': True, 'left_credits': self.left})
         price = self.price if self.stock == 'In stock' else None
         if host == 'api.brightdata.com':
-            asin = json.loads(request.content)[0]['url'][-10:]
+            asin = json.loads(request.content)[0]['url'].rsplit('/', 1)[1]
+            if asin.startswith('itm'):
+                return httpx2.Response(200, json=[{'sku': asin[3:].upper(), 'name': 'Flipkart product', 'price': price, 'currency': 'INR',
+                                                   'availability': 1 if price else 2}])
+            fuller = request.url.params['dataset_id'] == providers.BRIGHTDATA_FULLER
+            self.fuller_asked += fuller
+            if fuller and not self.fuller_works:
+                return httpx2.Response(500, json={})
             return httpx2.Response(200, json=[{'asin': asin, 'title': 'Test product', 'final_price': price,
-                                               'currency': 'INR', 'availability': self.stock} | self.more])
+                                               'currency': 'INR', 'availability': self.stock} | self.more | (self.fuller if fuller else {})])
         local = self.pin_price or price
         if host == 'api.clair.im':
             query = request.url.params
@@ -111,7 +119,7 @@ class World:
 def wipe(databases, users):
     with databases.application.begin() as c:
         m.assert_identity(c, databases.app_target)
-        for table in (TrackerAlert, TrackerWatch, TrackerPrice, TrackerDetail, TrackerFact, TrackerItem, TrackerTelegram, TrackerUsage, TrackerChoices):
+        for table in (TrackerAlert, TrackerPurchase, TrackerWatch, TrackerPrice, TrackerDetail, TrackerFact, TrackerItem, TrackerTelegram, TrackerUsage, TrackerChoices):
             c.execute(delete(table))
         for table in (AuthSession, PasswordCredential):
             c.execute(delete(table).where(table.user_id.in_(users)))
@@ -119,7 +127,8 @@ def wipe(databases, users):
 
 
 @pytest.fixture
-def world(databases):
+def world(databases, monkeypatch):
+    monkeypatch.setattr(showcase, 'PRODUCTS', ())  # Otherwise every run here would check the demo too.
     users, tokens = [uuid4() for _ in range(3)], [secrets.token_urlsafe(32) for _ in range(3)]
     now = datetime.now(UTC)
     wipe(databases, users)
@@ -293,6 +302,40 @@ def test_several_accounts_together_cannot_use_up_the_free_checks(world, monkeypa
     assert world.add(2).status_code == 201  # Already known, so it costs no extra first check.
 
 
+def test_more_products_wait_longer_so_the_checks_stay_the_same(world, monkeypatch):
+    waits = [limits.check_every(n) for n in range(1, limits.PRODUCTS_IN_TOTAL + 1)]
+    assert waits[:30] == [6] * 30 and waits[-1] == 12 and waits == sorted(waits)
+    assert all(n * 24 / wait <= limits.CHECKS_PER_DAY for n, wait in enumerate(waits, 1))
+    monkeypatch.setattr(limits, 'CHECKS_PER_DAY', 6)
+    world.add(); world.add(1); world.add(2, product=OTHER)  # Two products, three people.
+    world.run()
+    world.run()  # The wait starts after the second look at a new product.
+    with Session(world.databases.application) as s:
+        for item in s.scalars(select(TrackerItem)):
+            assert timedelta(hours=7) < item.next_check_at - item.checked_at < timedelta(hours=8)
+
+
+def test_the_site_follows_the_demo_products_itself(world, monkeypatch):
+    demo = lambda: world.client.get('/api/tracker/demo')  # noqa: E731  No sign-in.
+    monkeypatch.setattr(showcase, 'PRODUCTS', ('B0TESTDDD2', 'B0TESTDDD1'))
+    monkeypatch.setattr(showcase, 'REMEMBER', 0)
+    assert demo().status_code == 200 and demo().json() == []
+    assert world.run()['checked'] == 2 and world.run()['checked'] == 2  # The second run finds them, and makes no copies.
+    shown = demo().json()
+    assert [p['product']['asin'] for p in shown] == ['B0TESTDDD2', 'B0TESTDDD1']
+    assert shown[0]['product']['price'] == '1000.00' and len(shown[0]['points']) == 2 and world.internet.messages == []
+    monkeypatch.setattr(limits, 'PRODUCTS_IN_TOTAL', 2)
+    assert world.add().status_code == 409 and world.add(product='B0TESTDDD1').status_code == 201  # They take places too.
+    monkeypatch.setattr(showcase, 'REMEMBER', 300)
+    before = demo().json()
+    world.internet.price = 900
+    world.run()
+    assert demo().json() == before  # The database is not asked for every visitor.
+    monkeypatch.setattr(showcase, 'REMEMBER', 0)
+    monkeypatch.setattr(showcase, 'PRODUCTS', ('B0TESTDDD2',))
+    assert [p['product']['price'] for p in demo().json()] == ['900.00']
+
+
 def test_a_closed_account_frees_its_places(world, monkeypatch):
     monkeypatch.setattr(limits, 'PRODUCTS_IN_TOTAL', 1)
     world.add(0)
@@ -343,6 +386,89 @@ def test_details_are_saved_with_the_check_and_only_shown_to_watchers(world):
     assert world.scalar(select(func.count()).select_from(TrackerFact)) == 2
     assert world.internet.count('api.brightdata.com') == 2
     assert world.call('GET', path, 1).status_code == 404 and world.client.get('/api/tracker' + path).status_code == 401
+
+
+def test_buyer_topics_come_from_one_check_in_three_days(world, monkeypatch):
+    path = f"/products/{world.add().json()['id']}/details"
+    world.internet.fuller = {'customers_say_topics': [{'topic': 'Sound', 'positive_mentions_count': 30, 'negative_mentions_count': 9}],
+                             'variations': [{'name': 'White', 'asin': OTHER, 'price': 950, 'currency': 'INR'}]}
+    world.run()
+    assert world.internet.fuller_asked == 0 and world.call('GET', path).json()['more'] is None
+    assert world.checker().run()['checked'] == 1  # A new product is due again at once, and then waits as usual.
+    assert world.checker().run()['due'] == 0
+    more = world.call('GET', path).json()['more']
+    assert more['topics'] == [{'name': 'Sound', 'liked': 30, 'disliked': 9, 'about': None}]
+    assert more['versions'] == [{'asin': OTHER, 'price': '950.00'}] and more['at']
+    world.run()
+    assert world.internet.fuller_asked == 1 and world.call('GET', path).json()['more'] == more
+    monkeypatch.setattr(limits, 'FULLER_EVERY_DAYS', 0)
+    world.internet.fuller_works, world.internet.price = False, 940
+    before = world.internet.count('api.brightdata.com')
+    assert world.run()['checked'] == 1  # The everyday service answers when the fuller one cannot.
+    assert world.internet.count('api.brightdata.com') == before + 2 and world.call('GET', path).json()['more'] == more
+    monkeypatch.setattr(limits, 'FULLER_PER_DAY', 2)
+    before = world.internet.count('api.brightdata.com')
+    assert world.run()['checked'] == 1 and world.internet.count('api.brightdata.com') == before + 1
+
+
+def test_a_bought_product_frees_its_place_and_tells_when_it_gets_cheaper(world):
+    world.link(0)
+    mine, theirs = world.add(0).json()['id'], world.add(1, product=OTHER).json()['id']
+    world.run()
+    assert world.call('POST', f'/products/{mine}/bought', 1, json={'paid': '900'}).status_code == 404
+    for wrong in ('', 'x', '0', '-4', '1.234'):
+        assert world.call('POST', f'/products/{mine}/bought', json={'paid': wrong}).status_code == 422
+    bought = world.call('POST', f'/products/{mine}/bought', json={'paid': '1,000'})
+    assert bought.status_code == 201
+    found = bought.json()
+    assert (found['paid'], found['price'], found['usual'], found['days']) == ('1000.00', '1000.00', None, 1) and found['follow_until']
+    assert world.call('GET', '/products').json()['items'] == [] and world.call('GET', '/bought').json() == [found]
+    assert world.call('GET', '/bought', 1).json() == [] and world.client.get('/api/tracker/bought').status_code == 401
+    path = '/bought/' + found['id']
+    assert world.call('PATCH', path, 1, json={'paid': '5'}).status_code == world.call('DELETE', path, 1).status_code == 404
+    world.internet.price = 980
+    assert world.run()['due'] == 2 and world.internet.messages == []  # Still followed. 2% less is not worth a message.
+    world.internet.price = 900
+    world.run(); world.run()
+    [(chat, text)] = world.internet.messages  # Once for each price
+    assert chat == 100 and 'Cheaper than you paid' in text and '900' in text and '1,000' in text
+    assert any('Cheaper than you paid' == u['text'] for u in world.call('GET', '/updates').json())
+    assert world.call('PATCH', path, json={'paid': '850.5'}).json()['paid'] == '850.50'
+    with world.databases.application.begin() as c:
+        c.execute(update(TrackerPurchase).values(follow_until=datetime.now(UTC) - timedelta(minutes=1)))
+    world.internet.price = 500
+    assert world.run()['due'] == 1 and len(world.internet.messages) == 1  # Only the one somebody still watches.
+    assert world.add(0).status_code == 201  # It can be watched again.
+    assert world.call('DELETE', path).status_code == 204 and world.call('GET', '/bought').json() == []
+
+
+def test_only_a_few_purchases_are_followed_and_the_list_has_an_end(world, monkeypatch):
+    monkeypatch.setattr(limits, 'PRODUCTS_PER_USER', 1); monkeypatch.setattr(limits, 'BOUGHT_PER_USER', 2)
+    def buy():
+        return world.call('POST', f"/products/{world.add().json()['id']}/bought", json={'paid': '10'})
+    assert buy().json()['follow_until'] and buy().json()['follow_until'] is None
+    assert buy().status_code == 409 and len(world.call('GET', '/products').json()['items']) == 1
+
+
+def test_flipkart_products_are_watched_like_the_others(world):
+    code = 'itmfb2d6b6ac46c9'
+    link = f'https://www.flipkart.com/hi/oneplus-nord-buds/p/{code}?pid=ACCHH98VEHBAHRYH&lid=x'
+    assert world.add(product=link, pin=PIN).status_code == 422  # The PIN services know only Amazon.
+    assert 'copy the address' in world.add(product='https://dl.flipkart.com/s/abcDEF').json()['detail']
+    for wrong in ('https://www.flipkart.com/oneplus/p/itme', f'https://flipkart.com.evil.example/x/p/{code}', f'https://evil.example/www.flipkart.com/x/p/{code}'):
+        assert world.add(product=wrong).status_code == 422, wrong
+    world.link()
+    mine = world.add(product='Look: ' + link, target='950').json()
+    assert (mine['asin'], mine['url']) == (code, f'https://www.flipkart.com/product/p/{code}')
+    assert world.add(product=f'https://dl.flipkart.com/dl/x/p/{code.upper()}'.replace('ITM', 'itm')).status_code == 409
+    assert world.call('PATCH', '/products/' + mine['id'], json={'pin': PIN}).status_code == 422
+    world.run(); world.run()
+    assert world.internet.fuller_asked == 0 and world.call('GET', '/products').json()['items'][0]['price'] == '1000.00'
+    world.internet.price = 940
+    world.run()
+    assert world.internet.messages[-1][1].endswith(f'https://www.flipkart.com/product/p/{code}')
+    alert = next(u for u in world.call('GET', '/updates').json() if u['kind'] == 'alert')
+    assert alert['product_id'] == mine['id'] and alert['name'] == 'Flipkart product'
 
 
 def test_updates_list_what_changed_for_this_person(world):
@@ -399,10 +525,10 @@ def test_two_runs_at_once_do_not_check_twice(world):
         other.scalar(select(func.pg_advisory_lock(RUN_LOCK)))
         assert world.checker().run() is None
         other.scalar(select(func.pg_advisory_unlock(RUN_LOCK)))
-    assert world.checker().run()['checked'] == 1 and world.checker().run()['due'] == 0
+    assert [world.checker().run()['due'] for _ in range(3)] == [1, 1, 0]  # A new product is looked at twice.
 
 
-@pytest.mark.parametrize('before', ['20261224_0028','20261224_0029','20261224_0030','20261224_0031', '20261223_0027', '20261101_0026'])
+@pytest.mark.parametrize('before', ['20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032', '20261223_0027', '20261101_0026'])
 def test_downgrade_and_upgrade_only_touch_the_new_tables(databases, before):
     from alembic import command
     with databases.migration.connect() as c:

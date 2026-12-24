@@ -132,7 +132,7 @@ def show(client, token, chat_id, card, *, old=None):
     return sent
 
 
-COMMANDS = (('list', 'Your products and their prices'), ('add', 'Watch a product from Amazon.in'),
+COMMANDS = (('list', 'Your products and their prices'), ('add', 'Watch a product from Amazon.in or Flipkart'),
     ('check', 'Read a price now'), ('target', 'Change a target price'), ('chart', 'Price history as a picture'),
     ('alerts', 'Choose what I tell you about'), ('pause', 'Stop messages about a product'), ('resume', 'Start its messages again'),
     ('remove', 'Stop watching a product'), ('help', 'What the bot can do'))

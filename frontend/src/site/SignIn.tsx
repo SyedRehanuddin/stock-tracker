@@ -2,8 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../app/auth';
 import { AuthError, validateCredentials } from '../lib/browser-auth';
 import { homeProducts } from './demo-data';
-import { Header } from './Frame';
-import { Field, Notice, Photo } from './parts';
+import { Scene } from './Frame';
+import { Notice, Photo } from './parts';
 
 export function SignIn({ register }: { register: boolean }) {
   const auth = useAuth(), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [shown, setShown] = useState(false), [problem, setProblem] = useState(''), [now, setNow] = useState(Date.now);
@@ -27,9 +27,8 @@ export function SignIn({ register }: { register: boolean }) {
     if (await (register ? auth.register(credentials) : auth.login(credentials)) && window.location.hash === here) window.location.hash = register ? '#/login' : '#/products';
   }
   const error = problem || (!insecure && auth.error?.message);
-  return <Field tone={register ? 'buy' : 'wait'} as="div" className="door"><Header />
-    <main id="main" className="door-main"><div className="door-words"><h1 tabIndex={-1} className="headline">{register ? 'Name your price.' : 'Welcome back.'}</h1><p>{register ? 'Create an account, paste an Amazon.in link and set a target. It is free.' : 'Sign in to see today’s answers.'}</p><div className="door-photos" aria-hidden>{homeProducts.map(item => <Photo key={item.id} product={item} morph={false} />)}</div></div>
-      <form className="door-form" onSubmit={event => void submit(event)} aria-busy={auth.busy} aria-label={register ? 'Create account' : 'Sign in'}>
+  return <Scene tone={register ? 'buy' : 'wait'} title={register ? 'Name your price.' : 'Welcome back.'} words={register ? 'Create an account, paste a product link and set a target. It is free.' : 'Sign in to see what to buy today.'}
+    beside={<form className="door-form" onSubmit={event => void submit(event)} aria-busy={auth.busy} aria-label={register ? 'Create account' : 'Sign in'}>
         {insecure ? <Notice>Accounts need the secure address, which starts with https. The demo works here.</Notice> : auth.notice ? <Notice>{auth.notice}</Notice> : null}
         <label>Email<input type="email" required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label>
         <label>Password<span className="secret"><input aria-label="Password" type={shown ? 'text' : 'password'} required autoComplete={register ? 'new-password' : 'current-password'} maxLength={256} value={password} onChange={event => setPassword(event.target.value)} aria-describedby={register ? 'password-help' : undefined} /><button type="button" className="text-button" aria-pressed={shown} onClick={() => setShown(old => !old)}>{shown ? 'Hide' : 'Show'}</button></span></label>
@@ -38,6 +37,7 @@ export function SignIn({ register }: { register: boolean }) {
         <button className="button" disabled={locked}>{auth.busy ? 'One moment…' : register ? 'Create account' : 'Sign in'}</button>
         {wait > 0 ? <Notice tone="error">Too many tries. Try again in {wait > 90 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`}.</Notice> : error && <Notice tone="error">{error}</Notice>}
         {auth.needsCheck && !insecure && <button type="button" className="button button-line" disabled={auth.checking} onClick={() => void auth.refresh()}>{auth.checking ? 'Looking…' : 'Try again'}</button>}
+        {register && <p className="small">By creating an account you accept the <a href="#/privacy">privacy and terms</a>.</p>}
         <p>{register ? 'Already have an account?' : 'New here?'} <a href={register ? '#/login' : '#/register'}>{register ? 'Sign in' : 'Create an account'}</a>, or <a href="#/demo">try the demo</a>.</p>
-      </form></main></Field>;
+      </form>}><div className="door-photos" aria-hidden>{homeProducts.map(item => <Photo key={item.id} product={item} morph={false} />)}</div></Scene>;
 }

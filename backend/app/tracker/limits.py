@@ -1,16 +1,23 @@
 """Hard limits. A use is counted before the request is sent, so a crash can never overspend."""
+from math import ceil
+
 from sqlalchemy.dialects.postgresql import insert
 
 from .models import TrackerUsage
 
 PRODUCTS_PER_USER = 5
-PRODUCTS_IN_TOTAL = 30
-CHECK_EVERY_HOURS = 6
+PRODUCTS_IN_TOTAL = 60
+BOUGHT_PER_USER = 100
+FOLLOW_BOUGHT_DAYS = 10    # Many products can be returned for about that long.
+CHECK_EVERY_HOURS = 6      # At the soonest. With more products each one waits longer, see check_every().
+CHECKS_PER_DAY = 120
 CHECK_NOW_PER_DAY = 5
+FULLER_EVERY_DAYS = 3      # One scheduled check in three days asks for the fuller reply instead. Same price, one credit.
+FULLER_PER_DAY = 25        # Enough for every product. If that service breaks, this is all it can waste.
 
 # Bright Data gives 5,000 free credits a month and does NOT stop at zero, so we stop early.
 BRIGHTDATA_PER_MONTH = 4500
-# Anyone can open several accounts, so these count the whole site. 30 products need 120 checks a day.
+# Anyone can open several accounts, so these count the whole site. The scheduled checks need up to 120.
 BRIGHTDATA_PER_DAY = 145
 CHECK_NOW_PER_DAY_ALL = 25
 NEW_PRODUCTS_PER_DAY_ALL = 25
@@ -28,6 +35,11 @@ ALERT_MAILS_PER_DAY_ALL, ALERT_MAILS_PER_DAY = 100, 10
 ADDRESS_CHECKS_PER_DAY = 3
 
 BOT_MESSAGES_PER_MINUTE = 30  # From one chat. More are ignored.
+
+
+def check_every(products):
+    """Hours between two checks of one product, so that all of them together stay within CHECKS_PER_DAY."""
+    return max(CHECK_EVERY_HOURS, ceil(products * 24 / CHECKS_PER_DAY))
 
 
 def take(session, name, limit):

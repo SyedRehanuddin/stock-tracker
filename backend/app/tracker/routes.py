@@ -2,7 +2,6 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
-import re
 from typing import Literal
 from uuid import UUID
 
@@ -17,8 +16,8 @@ from ..database.models import AccountStatus, User
 from ..database.session import build_session_factory, session_scope
 from ..live_prices import ProductError, expand_short_link, parse_target
 from .. import mail
-from . import insight, limits, telegram
-from .checker import KEEP_TRYING, SEND_ATTEMPTS, Checker, LimitReached
+from . import insight, limits, shops, telegram
+from .checker import KEEP_TRYING, SEND_ATTEMPTS, Checker, LimitReached, followed
 from .models import TrackerAlert, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerShare, TrackerTelegram, TrackerWatch
 from .providers import CheckFailed, http_client, load_keys
 
@@ -26,9 +25,6 @@ router = APIRouter(prefix='/api/tracker', tags=['tracker'])
 HISTORY_LIMIT = 1500  # About a year at four checks a day.
 ADD_LOCK = 8382745128
 UPDATES_LIMIT = 100
-# Only the product code is taken from a link, so whatever else Amazon adds to its address does not matter.
-PRODUCT_LINK = re.compile(r'(?<![\w.@/-])(?:https?://)?(?:www\.|m\.)?amazon\.in/(?:[^\s?#]*/)?(?:dp|gp/product|gp/aw/d)/([A-Za-z0-9]{10})(?![A-Za-z0-9])', re.I)
-SHORT_LINK = re.compile(r'(?<![\w.@/-])(?:https?://)?amzn\.in/(?:d/)?[A-Za-z0-9]{4,20}(?![A-Za-z0-9])', re.I)
 
 
 class Body(BaseModel):
@@ -92,6 +88,8 @@ class GoodPrice(BaseModel):
     lowest: Decimal | None
     highest: Decimal | None
     list_price_seen: bool | None
+    target: Decimal | None = None  # A price worth waiting for, because it really had it on `target_days` days.
+    target_days: int | None = None
 
 
 class Rank(BaseModel):
@@ -102,6 +100,34 @@ class Rank(BaseModel):
 class Option(BaseModel):
     asin: str
     name: str
+
+
+class Topic(BaseModel):
+    name: str
+    liked: int
+    disliked: int
+    about: str | None = None
+
+
+class Shop(BaseModel):
+    name: str
+    price: Decimal
+    rating: float | None = None
+    ratings: int | None = None
+
+
+class VersionPrice(BaseModel):
+    asin: str
+    price: Decimal
+
+
+class More(BaseModel):
+    """From the fuller reply, which is read every few days, so it has its own date."""
+    at: datetime
+    topics: list[Topic] = []
+    shops: list[Shop] = []
+    versions: list[VersionPrice] = []
+    returned: bool = False  # Amazon warns that buyers often send it back.
 
 
 class Details(BaseModel):
@@ -118,6 +144,7 @@ class Details(BaseModel):
     options: list[Option] = []
     brand: str | None = None
     path: list[str] = []
+    more: More | None = None
     good_price: GoodPrice
 
 
@@ -174,16 +201,27 @@ def target_price(value):
 
 
 def product_code(words):
-    """The code of the first Amazon.in product in a link, a shared text, or a code typed on its own."""
+    """The code of the first product in a link, a shared text, or a code typed on its own."""
+    if found := shops.FLIPKART.search(words):
+        return found[1].lower()
+    if shops.FLIPKART_SHORT.search(words):
+        raise AuthFailure(422, 'Flipkart\'s short links hide the product. Open the link, then copy the address from your browser.')
     try:
-        short = None if PRODUCT_LINK.search(words) else SHORT_LINK.search(words)
-        found = PRODUCT_LINK.search(expand_short_link(short[0]) if short else words)
+        short = None if shops.AMAZON.search(words) else shops.AMAZON_SHORT.search(words)
+        found = shops.AMAZON.search(expand_short_link(short[0]) if short else words)
     except ProductError as error:
         raise AuthFailure(422, str(error)) from None
-    code = found[1] if found else words.strip()
-    if not re.fullmatch('[A-Za-z0-9]{10}', code):
-        raise AuthFailure(422, 'That is not an Amazon.in product link or code.')
-    return code.upper()
+    code = found[1].upper() if found else words.strip()
+    if not shops.CODE.fullmatch(code):
+        code = code.upper()
+    if not shops.CODE.fullmatch(code):
+        raise AuthFailure(422, 'That isn’t an Amazon.in or Flipkart product link.')
+    return code
+
+
+def pin_allowed(code, pin):
+    if pin is not None and shops.is_flipkart(code):
+        raise AuthFailure(422, 'PIN codes work only for Amazon products.')
 
 
 def owned(session, user_id, watch_id):
@@ -200,7 +238,7 @@ def views(session, rows):
         .where(TrackerPrice.item_id.in_([item.id for _, item in rows])).group_by(TrackerPrice.item_id))}
     shared = dict(session.execute(select(TrackerShare.watch_id, TrackerShare.code)
                                   .where(TrackerShare.watch_id.in_([watch.id for watch, _ in rows]))).all())
-    return [ProductView(id=watch.id, asin=item.asin, url=f'https://www.amazon.in/dp/{item.asin}', name=item.name,
+    return [ProductView(id=watch.id, asin=item.asin, url=shops.url(item.asin), name=item.name,
         image_url=item.image_url, price=item.price, list_price=item.list_price, available=item.available,
         rating=item.rating, ratings_count=item.ratings_count, checked_at=item.checked_at, failed_checks=item.failures,
         lowest=ranges.get(item.id, (None, None))[0], highest=ranges.get(item.id, (None, None))[1],
@@ -242,22 +280,21 @@ def add(data: NewProduct, token: str = Depends(require_token), tracker: Service 
     with tracker.scope() as session:  # Sign-in first: only members can make the server open a short link.
         tracker.user(session, token)
     asin = product_code(data.product)
+    pin_allowed(asin, data.pin)
     with tracker.scope() as session:
         session.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': ADD_LOCK})
         user_id = tracker.user(session, token, lock=True)
         mine = session.scalars(select(TrackerItem.asin).join(TrackerWatch, TrackerWatch.item_id == TrackerItem.id)
                                .where(TrackerWatch.user_id == user_id)).all()
         if asin in mine:
-            raise AuthFailure(409, 'You are already tracking this product.')
+            raise AuthFailure(409, 'You’re already watching this product.')
         if len(mine) >= limits.PRODUCTS_PER_USER:
-            raise AuthFailure(409, f'You can track up to {limits.PRODUCTS_PER_USER} products. Remove one first.')
+            raise AuthFailure(409, f'You can watch up to {limits.PRODUCTS_PER_USER} products. Remove one first.')
         item = session.scalar(select(TrackerItem).where(TrackerItem.asin == asin))
-        in_use = (select(TrackerWatch.item_id).join(User, User.id == TrackerWatch.user_id)
-                  .where(User.status == AccountStatus.ACTIVE))  # A closed account frees its places.
-        others = session.scalar(select(func.count()).select_from(TrackerItem).where(TrackerItem.id.in_(in_use),
-                                                                                     TrackerItem.asin != asin))
+        # A closed account frees its places.
+        others = session.scalar(select(func.count()).select_from(TrackerItem).where(followed(), TrackerItem.asin != asin))
         if others >= limits.PRODUCTS_IN_TOTAL:
-            raise AuthFailure(409, 'The site is tracking as many products as its free checks allow. Try again later.')
+            raise AuthFailure(409, 'The site is watching as many products as its free checks allow. Try again later.')
         if item is None:
             if not limits.take(session, f'new-products:{utc_now():%Y-%m-%d}', limits.NEW_PRODUCTS_PER_DAY_ALL):
                 raise AuthFailure(429, 'The site has added as many new products as its free checks allow today. Try again tomorrow.')
@@ -277,6 +314,7 @@ def change(watch_id: UUID, data: Changes, token: str = Depends(require_token), t
         if 'target' in data.model_fields_set:
             watch.target_price = target_price(data.target)
         if 'pin' in data.model_fields_set:
+            pin_allowed(item.asin, data.pin)
             watch.pin = data.pin
         if 'paused' in data.model_fields_set:
             watch.paused = data.paused
@@ -350,7 +388,7 @@ def check_now(watch_id: UUID, token: str = Depends(require_token), tracker: Serv
         if not limits.take(session, f'check-now:{user_id}:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY):
             raise AuthFailure(429, f'You can use "Check now" {limits.CHECK_NOW_PER_DAY} times a day.')
         if not limits.take(session, f'check-now:all:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY_ALL):
-            raise AuthFailure(429, 'Everyone together has used today\'s "Check now". The next automatic check still comes.')
+            raise AuthFailure(429, 'Everyone together has used up today\'s "Check now". The next automatic check still comes.')
         item_id = item.id
     with tracker.client() as client:
         checker = Checker(tracker.auth.engine, client, tracker.keys(), site=tracker.site())
@@ -359,7 +397,7 @@ def check_now(watch_id: UUID, token: str = Depends(require_token), tracker: Serv
         except LimitReached as error:
             raise AuthFailure(503, f'{error}.') from None
         except CheckFailed:
-            raise AuthFailure(502, 'The price could not be read right now. Try again later.') from None
+            raise AuthFailure(502, 'The price couldn’t be read right now. Try again later.') from None
         checker.deliver()
         checker.deliver_mail()
     with tracker.scope() as session:
@@ -376,7 +414,7 @@ def telegram_link(token: str = Depends(require_token), tracker: Service = Depend
                 raise CheckFailed('No bot')
             return {'url': telegram.new_link(session, client, bot, user_id), 'minutes': telegram.CODE_MINUTES}
         except CheckFailed:
-            raise AuthFailure(503, 'Telegram is not available right now. Try again later.') from None
+            raise AuthFailure(503, 'Telegram isn’t available right now. Try again later.') from None
 
 
 @router.post('/telegram/confirm')
@@ -391,7 +429,7 @@ def telegram_confirm(token: str = Depends(require_token), tracker: Service = Dep
                 ask = bot and tracker.keys().get('TELEGRAM_BOT') != 'on'
                 offset = telegram.read_links(session, client, bot) if ask else None
             except CheckFailed:
-                raise AuthFailure(503, 'Telegram is not available right now. Try again later.') from None
+                raise AuthFailure(503, 'Telegram isn’t available right now. Try again later.') from None
             session.flush()
             row = session.get(TrackerTelegram, user_id)
             linked = row is not None and row.chat_id is not None

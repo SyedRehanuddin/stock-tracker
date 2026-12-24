@@ -15,13 +15,15 @@ from time import sleep
 from dotenv import dotenv_values
 import httpx2
 
-from . import details
+from . import details, shops
 
 KEY_NAMES = ('BRIGHTDATA_API_KEY', 'CLAIR_API_KEY', 'ASA_API_KEY', 'TELEGRAM_BOT_TOKEN',
              'BREVO_API_KEY', 'MAIL_FROM', 'TELEGRAM_BOT')
 KEY_FILE = Path(__file__).resolve().parents[3] / '.local-operations' / 'price-watch' / 'settings.env'
 BRIGHTDATA = 'https://api.brightdata.com'
 BRIGHTDATA_DATASET = 'gd_lwhideng15g8jg63s7'  # "Products Global": every Amazon country
+BRIGHTDATA_FULLER = 'gd_l7q7dkf244hwjntr0'  # Adds buyers' topics and other prices, but has no star breakdown
+BRIGHTDATA_FLIPKART = 'gd_miclurf22isv1rslin'
 SNAPSHOT_TRIES, SNAPSHOT_WAIT_SECONDS = 12, 10
 
 
@@ -126,11 +128,34 @@ def reading(service, asin, item, *, price, list_price, available, image, count):
         rating, count if type(count) is int and count >= 0 else None)
 
 
-def brightdata(client, key, asin, *, wait=sleep):
+def brightdata(client, key, asin, *, fuller=False, wait=sleep):
+    if shops.is_flipkart(asin):
+        return flipkart(asin, scrape(client, key, BRIGHTDATA_FLIPKART, asin, wait))
+    item = scrape(client, key, BRIGHTDATA_FULLER if fuller else BRIGHTDATA_DATASET, asin, wait)
+    available = in_stock(item.get('availability'))
+    if available is None and type(item.get('is_available')) is bool:
+        available = item['is_available']
+    seen = reading('Bright Data', asin, item, price=item.get('final_price'), list_price=item.get('initial_price'),
+                   available=available, image=item.get('image_url') or item.get('image'), count=item.get('reviews_count'))
+    return replace(seen, details=details.read_fuller(item) if fuller else details.read(item))
+
+
+def flipkart(code, item):
+    if item.get('sku') != code.removeprefix('itm').upper():
+        raise CheckFailed('Bright Data answered about a different product')
+    found = details.read_flipkart(item)
+    same = {'asin': code, 'title': item.get('name'), 'currency': item.get('currency'), 'rating': item.get('average_customer_review')}
+    seen = reading('Bright Data', code, same, price=item.get('price'), list_price=item.get('list_price'),
+                   available={1: True, 2: False}.get(item.get('availability')), image=next(iter(found.get('photos', ())), None),
+                   count=item.get('number_of_customer_ratings'))
+    return replace(seen, details=found)
+
+
+def scrape(client, key, dataset, code, wait):
     headers = {'Authorization': f'Bearer {key}'}
     status, body = request_json('Bright Data', client, 'POST', f'{BRIGHTDATA}/datasets/v3/scrape', headers=headers,
-        params={'dataset_id': BRIGHTDATA_DATASET, 'format': 'json', 'include_errors': 'true'},
-        json=[{'url': f'https://www.amazon.in/dp/{asin}'}])
+        params={'dataset_id': dataset, 'format': 'json', 'include_errors': 'true'},
+        json=[{'url': shops.url(code)}])
     if status == 202:
         snapshot = body.get('snapshot_id') if type(body) is dict else None
         if not isinstance(snapshot, str) or not re.fullmatch(r'[A-Za-z0-9_]{1,80}', snapshot):
@@ -146,12 +171,7 @@ def brightdata(client, key, asin, *, wait=sleep):
     item = body[0] if type(body) is list and body else body
     if type(item) is not dict or item.get('error') or item.get('error_code'):
         raise CheckFailed('Bright Data could not open the product page')
-    available = in_stock(item.get('availability'))
-    if available is None and type(item.get('is_available')) is bool:
-        available = item['is_available']
-    seen = reading('Bright Data', asin, item, price=item.get('final_price'), list_price=item.get('initial_price'),
-                   available=available, image=item.get('image_url') or item.get('image'), count=item.get('reviews_count'))
-    return replace(seen, details=details.read(item))
+    return item
 
 
 def brightdata_credits_left(client, key):

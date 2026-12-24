@@ -51,18 +51,33 @@ test('home: moving the target changes the answer', async ({ page }) => {
   await page.getByRole('button', { name: 'EvoFox Katana S Mini' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toContainText('EvoFox Katana S Mini');
 });
+test('home: each answer has its own movement, and none for people who turned motion off', async ({ page }) => {
+  await page.goto('/');
+  const photo = page.locator('.hero-photo'), handle = page.getByRole('slider');
+  const moves = () => photo.locator('.photo').evaluate(element => getComputedStyle(element).animationName);
+  await handle.press('Home');
+  await expect(photo).toHaveAttribute('data-answer', 'wait'); expect(await moves()).toBe('no');
+  await handle.press('End');
+  await expect(photo).toHaveAttribute('data-answer', 'buy'); expect(await moves()).toBe('hop');
+  for (let step = 0; step < 40 && await photo.getAttribute('data-answer') === 'buy'; step++) await handle.press('ArrowDown');
+  await expect(photo).toHaveAttribute('data-answer', 'near'); expect(await moves()).toBe('reach');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(page.locator('.stage-today')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length)).toBe(0);
+});
 test('demo: open a product, change the target, undo, remove', async ({ page }) => {
   await page.goto('/#/demo');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('One to buy today.');
-  await page.getByRole('link', { name: /OnePlus/ }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Two to buy today.');
+  await page.getByRole('link', { name: /Sony/ }).click();
   const amount = page.getByLabel('Buy at or below');
-  await amount.fill('4,700'); await amount.press('Enter');
+  await amount.fill('23,600'); await amount.press('Enter');
   await expect(page.locator('.one-answer')).toHaveText('Buy it.');
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.one-answer')).toHaveText('Almost.');
   await page.getByRole('button', { name: 'Stop watching this product' }).click();
   await page.getByRole('button', { name: 'Yes, stop' }).click();
-  await expect(page.locator('.strip')).toHaveCount(2);
+  await expect(page.locator('.strip')).toHaveCount(4);
 });
 test('pages for members ask for sign-in', async ({ page, baseURL }) => {
   await account(page, baseURL!, { signedIn: false });
@@ -104,10 +119,10 @@ test('member: list, target, check now and Telegram', async ({ page, baseURL }) =
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByRole('alert')).toHaveText('You can use "Check now" 5 times a day.');
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/member-one.png', fullPage: true });
-  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByLabel('Main').getByRole('link', { name: 'Settings' }).click();
   await page.getByRole('button', { name: 'Connect Telegram' }).click();
   await expect(page.getByRole('link', { name: 'Open in the Telegram app' })).toHaveAttribute('href', 'https://t.me/example_bot?start=code');
-  await page.getByRole('button', { name: 'Look now' }).click();
+  await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText('Connected. Messages will arrive in Telegram.')).toBeVisible();
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/settings.png', fullPage: true });
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
@@ -141,7 +156,7 @@ for (const address of ['/#/products', '/#/products/' + ids[0], '/#/settings']) t
   await page.setViewportSize({ width: 320, height: 640 });
   await account(page, baseURL!);
   await page.goto(secure + address);
-  await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await expect(page.getByLabel('Main').getByRole('link', { name: 'Settings' })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
@@ -185,10 +200,10 @@ test('member: Telegram can be connected from a phone or by message', async ({ pa
   await page.getByRole('button', { name: 'Copy' }).click();
   await expect(page.getByText('Copied.')).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('/start code');
-  await page.getByRole('button', { name: 'Look now' }).click();
+  await page.getByRole('button', { name: 'Check now' }).click();
   await expect(page.getByText('Nothing has arrived yet.')).toBeVisible();
   await page.clock.fastForward('16:00');
-  await expect(page.getByText('That code has run out.')).toBeVisible();
+  await expect(page.getByText('That code has expired.')).toBeVisible();
   await page.getByRole('button', { name: 'Make a new code' }).click();
   await expect(page.getByRole('img', { name: 'QR code' })).toBeVisible();
   state.pressed = true;
@@ -198,19 +213,19 @@ test('member: Telegram can be connected from a phone or by message', async ({ pa
 test('member: email alerts start only after the link in the email', async ({ page, baseURL }) => {
   const state = await account(page, baseURL!);
   await page.goto(secure + '/#/products');
-  await expect(page.getByText('You will not get any messages yet.')).toBeVisible();
+  await expect(page.getByText('You won’t get any messages yet.')).toBeVisible();
   await page.goto(secure + '/#/settings');
   await page.getByRole('button', { name: 'Turn on email alerts' }).click();
   await expect(page.getByText('Almost done. Open the link we sent to someone@example.com.')).toBeVisible();
   expect(state.email).toBe(false);
   await page.goto(secure + '/#/email/confirm/abc');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Price alerts here?');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Price alerts by email?');
   expect(state.email).toBe(false); // Opening the page is not an answer.
   await page.getByRole('button', { name: 'Yes, email me' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Emails are on.');
   await page.getByRole('link', { name: 'Go to my products' }).click();
   await expect(page.locator('.strip')).toHaveCount(3);
-  await expect(page.getByText('You will not get any messages yet.')).toHaveCount(0);
+  await expect(page.getByText('You won’t get any messages yet.')).toHaveCount(0);
   await page.goto(secure + '/#/settings');
   await page.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByRole('button', { name: 'Turn on email alerts' })).toBeVisible();
@@ -220,8 +235,8 @@ test('member: email alerts start only after the link in the email', async ({ pag
 test('member: more messages can be turned on, and quiet hours always fit', async ({ page, baseURL }) => {
   const state = await account(page, baseURL!);
   await page.goto(secure + '/#/settings');
-  await expect(page.getByText('Connect Telegram or turn on email first.')).toBeVisible();
-  const lowest = page.getByRole('checkbox', { name: /Lowest price so far/ }), from = page.getByLabel('From'), until = page.getByLabel('Until');
+  await expect(page.getByText('Connect Telegram or turn on email first')).toBeVisible();
+  const lowest = page.getByRole('checkbox', { name: /Lowest price so far/ }), from = page.locator('.quiet').getByLabel('From'), until = page.locator('.quiet').getByLabel('Until');
   await expect(lowest).not.toBeChecked();
   await lowest.check();
   await expect(page.getByText('Saved.')).toBeVisible();
@@ -244,19 +259,19 @@ test('emails can be stopped from their link without signing in', async ({ page, 
   expect(state.calls).toEqual(['POST /api/browser/auth/email/stop {"code":"abc"}']);
   await page.goto(secure + '/#/email/stop/old');
   await page.getByRole('button', { name: 'Stop the emails' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link has ended.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link no longer works.');
 });
 test('member: an empty list starts with adding a product', async ({ page, baseURL }) => {
   const state = await account(page, baseURL!, { empty: true });
   await page.goto(secure + '/#/products');
-  await page.getByLabel('Amazon.in link or product code').fill('https://www.amazon.in/dp/B0GQTSHLLR');
+  await page.getByLabel('Amazon.in or Flipkart link').fill('https://www.amazon.in/dp/B0GQTSHLLR');
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/member-empty.png', fullPage: true });
   await page.getByLabel('Target price').fill('4,099');
   await page.getByRole('button', { name: 'Watch it' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('OnePlus Nord Buds 4 Pro E518A');
   expect(state.calls[0]).toContain('"target":"4099","pin":null');
 });
-for (const address of ['/', '/#/demo', '/#/demo/earbuds', '/#/login', '/#/register', '/#/forgot', '/#/reset/abc', '/#/email/confirm/abc'])
+for (const address of ['/', '/#/demo', '/#/demo/headphones', '/#/login', '/#/register', '/#/forgot', '/#/reset/abc', '/#/email/confirm/abc'])
   test('fits a small phone: ' + address, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(address);
@@ -276,14 +291,14 @@ test('forgot password: ask for a link, then choose a new password', async ({ pag
   });
   await page.goto(secure + '/#/login'); await shot('1-sign-in');
   await page.getByRole('link', { name: 'Forgot password?' }).click();
-  await page.getByLabel('Email of your account').fill('Someone@example.com'); await shot('2-forgot');
+  await page.getByLabel('Your account’s email').fill('Someone@example.com'); await shot('2-forgot');
   await page.getByRole('button', { name: 'Send me a link' }).click();
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Look for the link.');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check your email.');
   await expect(page.getByText('Look in Spam')).toBeVisible(); await shot('3-sent');
   email = false;
   await page.getByRole('button', { name: 'Send it again' }).click();
   await page.getByRole('button', { name: 'Send me a link' }).click();
-  await expect(page.getByText('cannot send email yet')).toBeVisible();
+  await expect(page.getByText('can’t be sent right now')).toBeVisible();
   expect(sent).toEqual(Array(2).fill('{"email":"someone@example.com"}'));
 
   await page.goto(secure + '/#/reset/one-time_code');
@@ -299,7 +314,29 @@ test('forgot password: ask for a link, then choose a new password', async ({ pag
   answer = 400;
   await page.goto(secure + '/#/reset/one-time_code');
   await field.fill('a long private passphrase'); await save.click();
-  await expect(page.getByText('Ask for a new one.')).toBeVisible(); await shot('6-ended');
+  await expect(page.getByText('Each link works once')).toBeVisible(); await shot('6-ended');
   await page.getByRole('link', { name: 'Send me a new link' }).click();
-  await expect(page.getByRole('heading', { name: 'Forgot it?' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Forgot your password?' })).toBeVisible();
+});
+test('member: the site offers their own products, not the demo', async ({ page, baseURL }) => {
+  await account(page, baseURL!);
+  await page.goto(secure + '/');
+  await expect(page.locator('.hero-offer .button')).toHaveText(['Open my products']);
+  await expect(page.locator('.last .button')).toHaveText(['Open my products']);
+  await expect(page.locator('.foot nav a')).toHaveText(['My products', 'Updates', 'Settings', 'Privacy and terms']);
+  await expect(page.locator('a[href*="demo"]')).toHaveCount(0);
+  await page.goto(secure + '/#/nowhere');
+  await expect(page.locator('a[href*="demo"]')).toHaveCount(0);
+  // The products are all of the same height, whatever the photo looks like.
+  await page.goto(secure + '/#/products');
+  await expect(page.locator('.strip-answer').first()).toBeVisible();
+  const heights = await page.locator('.strip-answer').evaluateAll(all => all.map(item => Math.round(item.getBoundingClientRect().height)));
+  expect(new Set(heights).size).toBe(1);
+});
+test('visitor: the footer leads to the privacy page and to the maker', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.hero-offer .button')).toHaveText(['Try the demo', 'Create account']);
+  await expect(page.locator('.foot-maker')).toContainText('Made by Syed Rehanuddin');
+  await page.locator('.foot').getByRole('link', { name: 'Privacy and terms' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Privacy and terms.');
 });

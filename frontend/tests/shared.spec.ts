@@ -23,7 +23,7 @@ async function site(page: Page, baseURL: string, { member = false, answer = 200 
   });
   return state;
 }
-test('a stranger sees the price and can only leave for Amazon or the site', async ({ page, baseURL }) => {
+test('a stranger sees the price and can only leave for Amazon, the site or its maker', async ({ page, baseURL }) => {
   const state = await site(page, baseURL!);
   await page.goto(`${secure}/p/${code}`);
   await expect(page.locator('h1')).toHaveText('OnePlus Nord Buds 4 Pro E518A');
@@ -35,7 +35,7 @@ test('a stranger sees the price and can only leave for Amazon or the site', asyn
   await expect(page.getByText(/target|PIN code|Check now/i)).toHaveCount(0);
   expect(state.asked.filter(call => !/^GET \/api\/(auth\/me|browser\/auth\/csrf|tracker\/shared\/)/.test(call))).toEqual([]);
   const links = await page.locator('a').evaluateAll(all => all.map(link => link.getAttribute('href')!));
-  expect(links.filter(href => !href.startsWith('/#/') && href !== '#main' && href !== 'https://www.amazon.in/dp/B0GQTSHLLR')).toEqual([]);
+  expect(links.filter(href => !href.startsWith('/#/') && href !== '#main' && !/^https:\/\/(github\.com\/SyedRehanuddin|www\.linkedin\.com\/in\/syedrehanuddin1)\b/.test(href) && href !== 'https://www.amazon.in/dp/B0GQTSHLLR')).toEqual([]);
   await page.getByRole('link', { name: 'Create a free account' }).click();
   await expect(page).toHaveURL(secure + '/#/register');
   await expect(page.locator('.door-form')).toBeVisible();
@@ -43,15 +43,15 @@ test('a stranger sees the price and can only leave for Amazon or the site', asyn
 test('a stopped link says so, and a sleeping site can be asked again', async ({ page, baseURL }) => {
   const state = await site(page, baseURL!, { answer: 503 });
   await page.goto(`${secure}/p/${code}`);
-  await expect(page.getByRole('alert')).toContainText('did not answer');
+  await expect(page.getByRole('alert')).toContainText('didn’t answer');
   state.answer = 200;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.locator('.one-answer')).toHaveText('₹4,599');
   state.answer = 404;
   await page.reload();
-  await expect(page.locator('h1')).toHaveText('This link has ended.');
+  await expect(page.locator('h1')).toHaveText('This link no longer works.');
   await page.goto(`${secure}/p/short`);
-  await expect(page.locator('h1')).toHaveText('This link has ended.');
+  await expect(page.locator('h1')).toHaveText('This link no longer works.');
 });
 test('the owner makes a link, copies it and stops it', async ({ page, baseURL, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -64,13 +64,13 @@ test('the owner makes a link, copies it and stops it', async ({ page, baseURL, c
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${secure}/p/${code}`);
   await expect(page.getByRole('link', { name: 'See the page' })).toHaveAttribute('href', `${secure}/p/${code}`);
   await page.getByRole('button', { name: 'Stop sharing' }).click();
-  await expect(page.getByText('The old link does not open any more.')).toBeVisible();
+  await expect(page.getByText('The old link no longer works.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Make a public link' })).toBeVisible();
   expect(state.asked.filter(call => call.endsWith('/share'))).toEqual([`POST /api/tracker/products/${id}/share`, `DELETE /api/tracker/products/${id}/share`]);
 });
 test('the demo offers no public link', async ({ page, baseURL }) => {
   await site(page, baseURL!);
-  await page.goto(secure + '/#/demo/earbuds');
+  await page.goto(secure + '/#/demo/headphones');
   await expect(page.getByRole('heading', { name: 'Your settings' })).toBeVisible();
   await expect(page.getByText('Public page')).toHaveCount(0);
 });

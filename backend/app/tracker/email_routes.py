@@ -33,7 +33,7 @@ def turn_on(token: str = Depends(require_token), tracker: Service = Depends(serv
     with tracker.scope() as session:
         user = session.get(User, tracker.user(session, token, lock=True))
         if site is None or not mail.ready(keys):
-            raise AuthFailure(503, 'This site cannot send email right now. Try again later.')
+            raise AuthFailure(503, 'Emails can’t be sent right now. Try again later.')
         row = session.get(TrackerEmail, user.id)
         if row is not None:  # The address was confirmed before.
             row.since = row.since or utc_now()
@@ -48,7 +48,7 @@ def turn_on(token: str = Depends(require_token), tracker: Service = Depends(serv
             raise AuthFailure(503, 'The site has sent as many emails as it can today. Try again tomorrow.') from None
         except CheckFailed as error:
             print(f'Address check not sent: {error}.', flush=True)
-            raise AuthFailure(503, 'The email could not be sent. Try again later.') from None
+            raise AuthFailure(503, 'The email couldn’t be sent. Try again later.') from None
     return State(on=False, asked=True)
 
 

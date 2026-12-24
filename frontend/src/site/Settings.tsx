@@ -30,11 +30,11 @@ function Confirmed({ title, warning, button, kind }: { title: string; warning: s
     const form = event.currentTarget, values = new FormData(form), current_password = String(values.get('current') ?? '');
     const next = String(values.get('next') ?? '');
     form.reset(); setError('');
-    if (kind === 'change-password' && next !== values.get('again')) { setError('The two new passwords are different. Type them again.'); return; }
+    if (kind === 'change-password' && next !== values.get('again')) { setError('The two new passwords don’t match. Type them again.'); return; }
     if (kind === 'deactivate' && values.get('word') !== 'DEACTIVATE') { setError('Type DEACTIVATE in capital letters to go on.'); return; }
     const action: AccountSecurityAction = kind === 'change-password' ? { kind, current_password, new_password: next } : kind === 'deactivate' ? { kind, current_password, confirmation: 'DEACTIVATE' } : { kind, current_password };
     try { accountSecurityRequest(action); } catch { setError(kind === 'change-password' ? 'The new password needs 15 to 128 characters and must be different from the old one.' : 'Type your current password.'); return; }
-    if (!await auth.securityAction(action)) setError('That did not work. Check your current password and try again.');
+    if (!await auth.securityAction(action)) setError('That didn’t work. Check your current password and try again.');
   }
   return <details className="guarded"><summary>{title}</summary><form onSubmit={event => void submit(event)}><p>{warning}</p>
     <label>Current password<input name="current" type="password" autoComplete="current-password" required maxLength={256} /></label>
@@ -49,10 +49,10 @@ export function Settings() {
   return <PlainPage current="settings"><h1 tabIndex={-1} className="headline">Settings</h1>
     <Row title="Telegram"><Telegram /></Row>
     <Row title="Email"><Email /></Row>
-    <Row title="What to tell you about"><Choices /></Row>
+    <Row title="Extra alerts"><Choices /></Row>
     <Row title="Appearance"><div className="choices" role="group" aria-label="Appearance">{looks.map(([value, name]) => <button key={value} type="button" aria-pressed={preference === value} onClick={() => setPreference(value)}>{name}</button>)}</div></Row>
     <Row title="Account"><p>Signed in as <strong className="email">{auth.account?.email}</strong></p><button className="button" disabled={auth.busy} onClick={() => void auth.logout()}>Sign out</button></Row>
     <Row title="Where you are signed in"><Sessions /></Row>
-    <Row title="Security"><Confirmed kind="change-password" title="Change password" button="Change password" warning="Every browser is signed out, this one too. Sign in again with the new password." /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="Every browser is signed out, this one too." /><Confirmed kind="deactivate" title="Close my account" button="Close my account" warning="You are signed out and cannot sign in again. There is no way to undo this yourself." /></Row>
+    <Row title="Security"><Confirmed kind="change-password" title="Change password" button="Change password" warning="This signs you out in every browser, this one too. Then sign in with the new password." /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="This signs you out in every browser, this one too." /><Confirmed kind="deactivate" title="Close my account" button="Close my account" warning="This signs you out everywhere and stops all checks and messages. You can’t sign in again, and you can’t undo this yourself." /></Row>
   </PlainPage>;
 }

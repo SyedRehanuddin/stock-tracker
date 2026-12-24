@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { answer, byCloseness, inr, readAmount, ruler, shortName, summary } from '../src/site/answer';
-import { demoHistory, demoProducts } from '../src/site/demo-data';
+import { answer, byCloseness, inr, lift, readAmount, ruler, shortName, summary } from '../src/site/answer';
+import { demoHistory, demoProducts, enoughForDemo, liveDemo, sampleTarget } from '../src/site/demo-data';
+import { readDemo } from '../src/site/source';
 import { distance, movement, sorted } from '../src/site/list';
 import { sparkLine } from '../src/site/Spark';
 import { needsAccount, siteRoute } from '../src/site/route';
 
 const seen = { price: 4599, target: 4099, available: true, checked_at: '2026-12-23T16:00:00Z' };
 describe('the answer', () => {
+  it('lifts the photo as the target comes closer', () => {
+    expect(lift({ price: 1000, target: 700 })).toBe('translateY(12.0px) scale(0.920)');
+    expect(lift({ price: 1000, target: 400 })).toBe('translateY(12.0px) scale(0.920)');
+    expect(lift({ price: 1000, target: 850 })).toBe('translateY(6.0px) scale(0.960)');
+    for (const whole of [{ price: 1000, target: 1000 }, { price: 1000, target: 1200 }, { price: null, target: 900 }, { price: 1000, target: null }]) expect(lift(whole)).toBeUndefined();
+  });
   it('follows price, target and stock', () => {
     expect(answer(seen)).toMatchObject({ tone: 'wait', words: 'Not yet.', detail: 'It is ₹500 above your target.' });
     expect(answer({ ...seen, target: 4399 }).tone).toBe('near');
@@ -92,10 +99,27 @@ describe('demo and addresses', () => {
       expect([Math.min(...prices), Math.max(...prices)]).toEqual([product.lowest, product.highest]);
     }
   });
+  it('shows real demo prices only after three days of them', async () => {
+    const at = (hours: number) => new Date(Date.parse('2026-12-25T00:00:00Z') + hours * 3_600_000).toISOString();
+    const entry = (hours: number) => ({ product: { ...demoProducts[1], id: 'x', name: 'LEGO Speed Champions Ferrari SF-24 F1 Race Car 77242', price: 2000, target: null }, points: [0, hours].map(hour => ({ checked_at: at(hour), price: 2000, available: true })), details: {} }) as never;
+    expect([[], [entry(8)], [entry(72), entry(8)], [entry(72)]].map(enoughForDemo)).toEqual([false, false, false, true]);
+    const sold = entry(72) as { product: object };
+    const live = (price: number | null, n: number) => ({ ...sold, product: { ...sold.product, asin: demoProducts[n].asin, price, available: price !== null } }) as never;
+    const tones = (prices: (number | null)[]) => new Set(liveDemo(prices.map(live)).map(({ product }) => answer(product).tone));
+    // All three colours show at any price, also when the green ones are sold out.
+    for (const price of [61, 95, 199, 1000, 1999, 9999, 10_250, 60_123]) expect(tones(Array(5).fill(price)), String(price)).toEqual(new Set(['buy', 'near', 'wait']));
+    expect(tones([23499, null, 1894, null, 1599])).toEqual(new Set(['buy', 'near', 'wait', 'none']));
+    expect(tones([null, 1924, null, 3299, 1599])).toEqual(new Set(['buy', 'near', 'wait', 'none']));
+    expect(new Set(demoProducts.map(item => answer(item).tone))).toEqual(new Set(['buy', 'near', 'wait']));
+    expect(sampleTarget(1924, 'buy')).toBe(1949);
+    expect(liveDemo([entry(72)])[0].product).toMatchObject({ id: 'lego', name: 'LEGO Ferrari SF-24', price: 2000 });
+    const answers = [async () => new Response('[]'), async () => new Response('no', { status: 503 }), async () => { throw new Error('asleep'); }, async () => new Response('[{"odd":1}]')];
+    for (const answer of answers) expect(await readDemo(new AbortController().signal, answer as typeof fetch)).toEqual([]);
+  });
   it('knows its pages', () => {
-    expect(siteRoute('')).toEqual({ page: 'home' }); expect(siteRoute('#/demo/earbuds')).toEqual({ page: 'demo-product', id: 'earbuds' });
+    expect(siteRoute('')).toEqual({ page: 'home' }); expect(siteRoute('#/demo/lego')).toEqual({ page: 'demo-product', id: 'lego' });
     expect(siteRoute('#/products/../x').page).toBe('missing'); expect(siteRoute('#/live').page).toBe('products');
     expect(siteRoute('#/forgot').page).toBe('forgot'); expect(siteRoute('#/reset/Ab_-9')).toEqual({ page: 'reset', code: 'Ab_-9' }); expect(siteRoute('#/reset/').page).toBe('missing');
-    expect(needsAccount(siteRoute('#/products/abc'))).toBe(true); expect(needsAccount(siteRoute('#/demo'))).toBe(false);
+    expect(siteRoute('#/privacy').page).toBe('privacy'); expect(needsAccount(siteRoute('#/products/abc'))).toBe(true); expect(needsAccount(siteRoute('#/demo'))).toBe(false);
   });
 });

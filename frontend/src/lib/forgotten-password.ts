@@ -3,7 +3,7 @@ import { AuthError, validateCredentials } from './browser-auth';
 /** What the site can use to send a link. It says nothing about the account. */
 export interface Sent { email: boolean; telegram: boolean; minutes: number }
 
-const offline = () => new AuthError('unavailable', 'The site did not answer. It can take a minute to wake up. Try again.');
+const offline = () => new AuthError('unavailable', 'The site didn’t answer. It can take a minute to wake up. Try again.');
 
 export function createForgottenPassword(transport: typeof fetch = (...request) => fetch(...request)) {
   async function send(path: string, options: RequestInit) {
@@ -25,7 +25,7 @@ export function createForgottenPassword(transport: typeof fetch = (...request) =
     }
     if (response.status === 400) throw new AuthError('not-found', 'This link has expired or was already used.');
     if (response.status === 422) throw new AuthError('validation', 'Check what you typed and try again.');
-    if (response.status === 503 && path.endsWith('forgot')) throw new AuthError('unavailable', 'The site cannot send links right now. Try again later.');
+    if (response.status === 503 && path.endsWith('forgot')) throw new AuthError('unavailable', 'The site can’t send links right now. Try again later.');
     throw offline();
   }
   return {

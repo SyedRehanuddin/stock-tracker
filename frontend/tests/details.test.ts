@@ -5,8 +5,8 @@ import { demoDetails, demoUpdates } from '../src/site/demo-details';
 import { goodPrice } from '../src/site/good-price';
 import { dayName, sentence } from '../src/site/changes';
 
-const good: GoodPrice = { kind: 'usual', days: 60, days_needed: 14, usual: 1000, lowest: 800, highest: 1200, list_price_seen: false };
-const words = (more: Partial<GoodPrice>, price: number | null = 1000, list_price: number | null = null) => goodPrice({ price, list_price }, { ...good, ...more });
+const good: GoodPrice = { kind: 'usual', days: 60, days_needed: 14, usual: 1000, lowest: 800, highest: 1200, list_price_seen: false, target: null, target_days: null };
+const words = (more: Partial<GoodPrice>, price: number | null = 1000, list_price: number | null = null) => goodPrice({ asin: 'B0GQTSHLLR', price, list_price }, { ...good, ...more });
 const change: Update = { kind: 'price', at: '2026-12-23T10:00:00Z', product_id: null, name: null, before: 1000, after: 900, seller_before: null, seller: null, text: null, status: null, by: [] };
 
 describe('is this a good price?', () => {
@@ -20,7 +20,7 @@ describe('is this a good price?', () => {
     expect(words({ kind: 'early', days: 1, usual: null })).toMatchObject({ words: 'Too early to say.', detail: 'There is 1 day of prices so far. From day 14, this compares today with the usual price.' });
   });
   it('doubts a crossed-out price only when our own prices do', () => {
-    expect(words({}, 1000, 3000).crossed).toBe('Amazon crosses out ₹3,000. In 60 days of checks it never cost that much.');
+    expect(words({}, 1000, 3000).crossed).toBe('Amazon crosses out ₹3,000. It never cost that much in our 60 days of checks.');
     expect(words({ list_price_seen: true }, 1000, 1200).crossed).toBeNull();
     expect(words({ list_price_seen: null }, 1000, 3000).crossed).toBeNull();
   });
@@ -31,9 +31,9 @@ describe('what changed', () => {
     expect(sentence({ ...change, after: 1100 })).toBe('Rose from ₹1,000 to ₹1,100');
     expect(sentence({ ...change, kind: 'back' })).toBe('Back in stock at ₹900');
     expect(sentence({ ...change, kind: 'seller', seller_before: 'A', seller: 'B' })).toBe('Now sold by B, before by A');
-    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'not-sent' })).toBe('Message not sent: Back in stock');
-    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'sent', by: ['email'] })).toBe('Email sent: Back in stock');
-    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'sent', by: ['telegram', 'email'] })).toBe('Telegram message and email sent: Back in stock');
+    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'not-sent' })).toBe('Message not sent: it is back in stock');
+    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'sent', by: ['email'] })).toBe('Email sent: it is back in stock');
+    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'sent', by: ['telegram', 'email'] })).toBe('Telegram message and email sent: it is back in stock');
   });
   it('names the day', () => {
     const now = new Date(2026, 11, 24, 1).getTime();
@@ -44,11 +44,11 @@ describe('the demo', () => {
   it('has details for every product and changes that match its history', () => {
     for (const product of demoProducts) {
       const found = demoDetails(product.id);
-      expect(found.photos.length).toBeGreaterThan(2); expect(found.options.some(option => option.asin === product.asin)).toBe(true);
+      expect(found.photos.length).toBeGreaterThan(2); expect(found.options.length === 0 || found.options.some(option => option.asin === product.asin)).toBe(true);
       expect(Math.abs(found.stars!.reduce((a, b) => a + b) - product.ratings_count!)).toBeLessThanOrEqual(2); // The counts come from rounded shares.
     }
-    expect(demoDetails('memory').good_price).toMatchObject({ kind: 'usual', list_price_seen: false, days: 60 });
-    expect(demoUpdates(demoProducts)[0]).toMatchObject({ kind: 'price', before: 4799, after: 4599 });
+    expect(demoDetails('keyboard').good_price).toMatchObject({ kind: 'low', list_price_seen: false, days: 60 });
+    expect(demoUpdates(demoProducts)[0]).toMatchObject({ kind: 'price', before: 2149, after: 1924 });
     expect(demoUpdates([])).toEqual([]);
   });
 });

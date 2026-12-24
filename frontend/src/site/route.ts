@@ -1,6 +1,6 @@
-export type SiteRoute = { page: 'home' | 'products' | 'updates' | 'settings' | 'login' | 'register' | 'forgot' | 'demo' | 'demo-updates' | 'missing' } | { page: 'reset'; code: string } | { page: 'email'; action: 'confirm' | 'stop'; code: string } | { page: 'product' | 'demo-product'; id: string };
+export type SiteRoute = { page: 'home' | 'products' | 'updates' | 'bought' | 'settings' | 'login' | 'register' | 'forgot' | 'demo' | 'demo-updates' | 'privacy' | 'missing' } | { page: 'reset'; code: string } | { page: 'email'; action: 'confirm' | 'stop'; code: string } | { page: 'product' | 'demo-product'; id: string };
 const pages: Record<string, SiteRoute['page']> = {
-  '/': 'home', '/products': 'products', '/updates': 'updates', '/settings': 'settings', '/login': 'login', '/register': 'register', '/forgot': 'forgot', '/demo': 'demo', '/demo/updates': 'demo-updates',
+  '/': 'home', '/products': 'products', '/updates': 'updates', '/bought': 'bought', '/settings': 'settings', '/login': 'login', '/register': 'register', '/forgot': 'forgot', '/demo': 'demo', '/demo/updates': 'demo-updates', '/privacy': 'privacy',
   // Addresses of the earlier pages, so old bookmarks still open something useful.
   '/live': 'products', '/account': 'settings', '/dashboard': 'products', '/watchlist': 'demo', '/account/watchlist': 'products',
 };
@@ -15,4 +15,4 @@ export function siteRoute(hash: string): SiteRoute {
   return one ? { page: one[1] === 'demo' ? 'demo-product' : 'product', id: one[2] } : { page: 'missing' };
 }
 /** Pages that belong to an account. */
-export const needsAccount = (route: SiteRoute) => ['products', 'product', 'updates', 'settings'].includes(route.page);
+export const needsAccount = (route: SiteRoute) => ['products', 'product', 'updates', 'bought', 'settings'].includes(route.page);

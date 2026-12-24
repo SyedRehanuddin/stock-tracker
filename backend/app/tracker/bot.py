@@ -34,7 +34,7 @@ AMOUNT = re.compile(r'(?:₹|rs\.?|inr)?\s*(\d[\d,]{0,12}(?:\.\d{1,2})?)\s*(?:/-
 
 class NotConnected(AuthFailure):
     def __init__(self):
-        super().__init__(401, 'This chat is not connected to an account.')
+        super().__init__(401, 'This chat isn’t connected to an account.')
 
 
 class ChatService(Service):
@@ -113,7 +113,7 @@ class Bot:
     def product(self, id):
         found = next((p for p in self.list().items if p.id == id), None)
         if found is None:
-            raise AuthFailure(404, 'You are no longer watching that product.')
+            raise AuthFailure(404, 'You’re no longer watching that product.')
         return found
 
     def card(self, id, note=None):
@@ -158,13 +158,13 @@ class Bot:
         question = cards.asked(message.get('reply_to_message'))
         if question and text:
             return self.replied(*question, text)
-        if re.search(r'amazon\.|amzn\.', text, re.I) or re.fullmatch('B0[A-Z0-9]{8}', text):
+        if re.search(r'amazon\.|amzn\.|flipkart\.', text, re.I) or re.fullmatch('B0[A-Z0-9]{8}', text):
             return self.add(text)
         items = self.list().items
         price = amount(text)
         if price and items:
             return self.say(cards.pick(f'Set {cards.inr(price)} as the target for which product?', items, 't', f':{price}'))
-        self.say(telegram.Card('I did not understand that. Send me an Amazon.in link to watch it, or press a button.',
+        self.say(telegram.Card('I didn’t understand that. Send me an Amazon.in or Flipkart link to watch it, or press a button.',
                                cards.help_card(self.origin).buttons))
 
     def command(self, name, rest):
@@ -202,7 +202,7 @@ class Bot:
             value = ':' + amount(rest)
         if len(items) == 1:
             return self.act(verb, items[0].id, value[1:], None)
-        question = {'c': 'Read the price of which product now?', 'g': 'The price chart of which product?',
+        question = {'c': 'Check the price of which product now?', 'g': 'The price chart of which product?',
                     'r': 'Stop watching which product?', 't': 'Change the target of which product?'}[verb]
         self.say(cards.pick(question, items, verb, value))
 
@@ -242,7 +242,7 @@ class Bot:
             p = self.product(id)
             png = chart.draw(p, routes.history(id, self.chat, self.service))
             if png is None:
-                raise AuthFailure(409, 'The chart starts with the second price, about six hours after the first.')
+                raise AuthFailure(409, 'The chart starts with the second price, 6 to 12 hours after the first.')
             self.say(cards.chart(p, png), old)
         elif verb == 't' and value:
             p = self.change(id, target=None if value == '0' else value)
@@ -289,11 +289,11 @@ class Bot:
     def replied(self, asin, what, text):
         p = next((p for p in self.list().items if p.asin == asin), None)
         if p is None:
-            raise AuthFailure(404, 'You are no longer watching that product.')
+            raise AuthFailure(404, 'You’re no longer watching that product.')
         if what == 'pin':
             digits = re.sub(r'\s', '', text)
             if not re.fullmatch('[1-9][0-9]{5}', digits):
-                self.say(telegram.Card('A PIN code has six digits and does not start with 0. Try again.'))
+                self.say(telegram.Card('A PIN code has six digits and doesn’t start with 0. Try again.'))
                 return self.say(cards.ask(p, 'pin'))
             self.change(p.id, pin=digits)
             return self.say(self.card(p.id, f'Prices will be confirmed for {digits}.'))
@@ -308,7 +308,7 @@ class Bot:
         asin = routes.product_code(words)
         p = next((p for p in mine.items if p.asin == asin), None)
         if p is not None:
-            return self.say(self.card(p.id, 'You are already watching this one.'))
+            return self.say(self.card(p.id, 'You’re already watching this one.'))
         p = routes.add(NewProduct(product=asin), self.chat, self.service)
         if p.checked_at is None:
             return self.check(p.id, None)
@@ -317,9 +317,9 @@ class Bot:
     def check(self, id, old):
         self.product(id)
         if not BUSY.start(id):
-            return 'I am already reading this price.'
+            return 'I’m already checking this price.'
         try:
-            shown = self.say(self.card(id, 'Reading the price on Amazon. This can take a minute.'), old)
+            shown = self.say(self.card(id, 'Checking the price. This can take a minute.'), old)
             self.later(id, shown)
         except BaseException:
             BUSY.stop(id)
@@ -348,7 +348,7 @@ class Bot:
         if result == 'other':
             self.say(cards.switch(code), old)
         elif result == 'expired':
-            self.say(telegram.Card('That link has run out or was already used. Make a new one on the website.',
+            self.say(telegram.Card('That link has expired or was already used. Make a new one on the website.',
                 [[cards.button('Open the website', url=self.origin + '/#/settings')]]), old)
         else:
             self.say(telegram.Card('<b>Connected.</b> Messages about your products will arrive here.'), old)

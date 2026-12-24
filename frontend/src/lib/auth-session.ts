@@ -31,9 +31,9 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
       if (current === generation) { recognizedSession = true; update({ status: 'authenticated', account, error: null, needsCheck: false }); }
     } catch (error) {
       if (current !== generation || controller.signal.aborted) return;
-      const failure = error instanceof AuthError ? error : new AuthError('unavailable', 'The account service is unavailable. Check your session again.');
+      const failure = error instanceof AuthError ? error : new AuthError('unavailable', 'The site didn’t answer. Try again in a moment.');
       if (failure.kind === 'session-expired') {
-        update({ status: 'anonymous', account: null, error: null, needsCheck: false, ...(recognizedSession ? { notice: 'Your session has expired or was revoked. Sign in again.' } : {}) });
+        update({ status: 'anonymous', account: null, error: null, needsCheck: false, ...(recognizedSession ? { notice: 'You have been signed out. Sign in again.' } : {}) });
         recognizedSession = false;
       }
       else update({ status: 'unavailable', account: null, error: failure, needsCheck: true });
@@ -51,12 +51,12 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
         const account = await client.login(credentials!);
         if (current !== generation) return false;
         recognizedSession = true;
-        update({ status: 'authenticated', account, notice: 'Signed in securely.' });
+        update({ status: 'authenticated', account, notice: 'Signed in.' });
       } else if (kind === 'register') {
         await client.register(credentials!);
         if (current !== generation) return false;
         recognizedSession = false;
-        update({ status: 'anonymous', account: null, notice: 'Account created. Sign in with your email and password to continue.' });
+        update({ status: 'anonymous', account: null, notice: 'Account created. Now sign in.' });
       } else {
         await client.logout();
         if (current !== generation) return false;
@@ -67,12 +67,12 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
       try { await client.bootstrap(); }
       catch (error) {
         if (current !== generation) return false;
-        update({ status: 'unavailable', account: null, needsCheck: true, error: error instanceof AuthError ? error : new AuthError('unavailable', 'Check your session before another action.') });
+        update({ status: 'unavailable', account: null, needsCheck: true, error: error instanceof AuthError ? error : new AuthError('unavailable', 'The site didn’t answer. Reload the page and try again.') });
       }
       return current === generation;
     } catch (error) {
       if (current !== generation) return false;
-      const failure = error instanceof AuthError ? error : new AuthError('uncertain', 'We could not confirm whether the action completed. Check your session before another attempt.');
+      const failure = error instanceof AuthError ? error : new AuthError('uncertain', 'No answer came back, so this may or may not have worked. Reload the page to see.');
       const needsCheck = ['uncertain', 'csrf', 'invalid-response', 'unavailable', 'https-required'].includes(failure.kind);
       update({ status: needsCheck ? 'unavailable' : 'anonymous', account: null, error: failure, needsCheck, retryAt: failure.retryAfterSeconds ? Date.now() + failure.retryAfterSeconds * 1000 : state.retryAt, ...(failure.kind === 'session-expired' ? { notice: failure.message } : {}) });
       return false;
@@ -90,13 +90,13 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
       const signsOut = receipt.signedOut;
       if (signsOut) {
         recognizedSession = false;
-        const notice = input.kind === 'change-password' ? 'Password changed. All sessions have been signed out. Sign in with your new password.' : input.kind === 'deactivate' ? 'Your account has been deactivated. Access is disabled.' : input.kind === 'logout-all' ? 'All sessions, including this one, have been signed out.' : 'This session has been revoked. Sign in again.';
+        const notice = input.kind === 'change-password' ? 'Password changed, and every browser is signed out. Sign in with your new password.' : input.kind === 'deactivate' ? 'Your account is closed.' : input.kind === 'logout-all' ? 'Every browser is signed out, this one too.' : 'You are signed out here.';
         update({ status: 'anonymous', account: null, needsCheck: false, notice });
-      } else update({ notice: 'The selected session has been revoked.' });
+      } else update({ notice: 'That browser is signed out.' });
       return true;
     } catch (error) {
       if (current !== generation || state.account?.id !== owner) return false;
-      const failure = error instanceof AuthError ? error : new AuthError('uncertain', 'We could not confirm whether the account change completed. Check your session before another attempt.');
+      const failure = error instanceof AuthError ? error : new AuthError('uncertain', 'No answer came back, so this may or may not have worked. Reload the page to see.');
       const retained = ['reauthentication', 'rate-limited', 'validation', 'conflict', 'not-found', 'blocked'].includes(failure.kind);
       if (!retained) {
         recognizedSession = false;
@@ -113,7 +113,7 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
     recoveryCompleted: async () => {
       cancelCheck();
       recognizedSession = false;
-      update({ status: 'anonymous', account: null, busy: false, checking: false, needsCheck: false, error: null, retryAt: 0, notice: 'Password reset. All sessions were signed out. Sign in with your new password.' });
+      update({ status: 'anonymous', account: null, busy: false, checking: false, needsCheck: false, error: null, retryAt: 0, notice: 'Password saved, and every browser is signed out. Sign in with your new password.' });
       await refresh();
     },
     accountSecurity: {
@@ -146,7 +146,7 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
       if (state.account?.id !== owner || state.busy || !['session-expired', 'csrf'].includes(error.kind)) return;
       cancelCheck();
       recognizedSession = false;
-      if (error.kind === 'session-expired') update({ status: 'anonymous', account: null, checking: false, error: null, needsCheck: false, notice: 'Your session has expired or was revoked. Sign in again.' });
+      if (error.kind === 'session-expired') update({ status: 'anonymous', account: null, checking: false, error: null, needsCheck: false, notice: 'You have been signed out. Sign in again.' });
       else update({ status: 'unavailable', account: null, checking: false, error, needsCheck: true });
     },
     login: (input: Credentials) => action('login', input),

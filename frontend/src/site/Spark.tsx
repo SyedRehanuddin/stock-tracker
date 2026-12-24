@@ -37,7 +37,7 @@ export function Spark({ product, load, sample = false }: { product: Product; loa
     return () => controller.abort();
   }, [id, load, checked_at]);
   const line = useMemo(() => points && sparkLine(points, target), [points, target]);
-  if (!points || !line) return <span className="spark spark-empty" data-ready={points !== null || failed}>{points ? 'The graph starts with the first price.' : failed ? 'The graph could not be loaded.' : ''}</span>;
+  if (!points || !line) return <span className="spark spark-empty" data-ready={points !== null || failed}>{points ? 'The graph starts with the first price.' : failed ? 'The graph couldn’t be loaded.' : ''}</span>;
   return <span className="spark" data-ready>
     <span className="spark-box" aria-hidden>
       <svg viewBox={`0 0 100 ${HEIGHT}`} preserveAspectRatio="none">

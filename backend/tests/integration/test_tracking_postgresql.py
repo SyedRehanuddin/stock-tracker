@@ -53,7 +53,7 @@ def reject(session, statement, params, code='23514'):
 def test_tracking_table_exists_after_guarded_migration(databases):
     with databases.application.connect() as connection:
         assert connection.scalar(text("SELECT to_regclass('stocktracker.observation_streams') IS NOT NULL"))
-        assert m.verify_schema(connection)['revision'] == '20261224_0032'
+        assert m.verify_schema(connection)['revision'] == '20261224_0033'
 
 
 def test_r1_metadata_round_trip_and_no_events_or_notifications(tracking):

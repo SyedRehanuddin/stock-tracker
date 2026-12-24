@@ -39,6 +39,50 @@ def test_lasting_details_survive_a_shorter_reply():
     assert details.merge(old, {'specs': [['a', '9']]}) == {'specs': old['specs'], 'photos': [PHOTO]}
 
 
+TOPIC = {'topic': 'Sound', 'positive_mentions_count': 30, 'negative_mentions_count': 9, 'topic_description': 'Mostly liked.'}
+FULLER = {'customers_say_topics': [TOPIC | {'topic': 'Rare', 'positive_mentions_count': 1, 'negative_mentions_count': 3}, TOPIC, 'odd'],
+          'other_sellers_prices': [{'seller_name': 'B', 'price': 62133.5, 'condition': 'New', 'seller_rating': 2, 'num_of_ratings': 40},
+                                   {'seller_name': 'A', 'price': 51599, 'condition': 'New', 'seller_rating': 4.5, 'num_of_ratings': 834},
+                                   {'seller_name': 'C', 'price': 100, 'condition': 'Used'}],
+          'reviews_count': 834, 'number_of_sellers': 1, 'is_frequently_returned_item_badge': True,
+          'variations': [{'name': 'White', 'asin': 'B0G2GKKDB7', 'price': 1599, 'currency': 'INR'},
+                         {'name': 'Red', 'asin': 'B0G2GKKDB8', 'price': None, 'currency': 'INR'}]}
+
+
+def test_the_fuller_reply_adds_topics_shops_and_version_prices():
+    found = details.read_fuller(FULLER)
+    assert found['more'] == {'topics': [{'name': 'Sound', 'liked': 30, 'disliked': 9, 'about': 'Mostly liked.'}],
+        'shops': [{'name': 'A', 'price': '51599.00', 'rating': None, 'ratings': None},  # Those ratings are the product's.
+                  {'name': 'B', 'price': '62133.50', 'rating': 2, 'ratings': 40}],
+        'versions': [{'asin': 'B0G2GKKDB7', 'price': '1599.00'}], 'returned': True}
+    assert found['sellers'] == 2 and len(found['options']) == 2
+    kept = details.merge(found, {'photos': [PHOTO]})
+    assert kept['more'] == found['more']
+    newer = details.merge(found, details.read_fuller({}))['more']
+    assert newer['topics'] == found['more']['topics'] and newer['shops'] == [] and newer['returned'] is False
+
+
+@pytest.mark.parametrize('odd', [None, -5, 'text', {}, [None], [[]], [{}], {'a': 1}, float('nan'), 10**30])
+def test_odd_fuller_parts_are_left_out(odd):
+    inner = [{'topic': odd, 'positive_mentions_count': odd, 'negative_mentions_count': odd, 'seller_name': 'A', 'price': odd,
+              'condition': 'New', 'seller_rating': odd, 'num_of_ratings': odd, 'name': 'White', 'asin': 'B0G2GKKDB7', 'currency': 'INR'}]
+    for value in (odd, inner):
+        found = details.read_fuller(dict.fromkeys(FULLER, value))
+        assert found['more'] == {'topics': [], 'shops': [], 'versions': [], 'returned': False}
+
+
+def test_a_target_is_suggested_only_from_prices_it_really_had():
+    def suggest(prices, now):
+        found = judge(prices, now)
+        return found['target'] and str(found['target']), found['target_days']
+    assert suggest([100] * 13, 100) == (None, None)  # Too few days to say.
+    assert suggest([100] * 15 + [80] * 5, 100) == ('80', 5)
+    assert suggest([100] * 19 + [50], 100) == (None, None)  # One day does not count.
+    assert suggest([100] * 18 + [50, 85], 100) == ('85', 2)
+    assert suggest([100] * 15 + [80] * 5, 81) == (None, None)  # Already there.
+    assert suggest([100] * 15 + [80] * 5, None) == (None, None)
+
+
 def judge(prices, now, *, available=True, list_price=None):
     rows = [(START + timedelta(days=n), price and D(price)) for n, price in enumerate(prices)]
     return insight.good_price(rows, price=now and D(now), available=available, list_price=list_price and D(list_price))

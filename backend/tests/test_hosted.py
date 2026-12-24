@@ -41,6 +41,16 @@ def test_pages_have_safe_headers_and_only_the_known_inline_script(pages):
     assert 'immutable' not in web.get('/assets/missing.js').headers['cache-control']
 
 
+def test_a_shared_link_to_the_site_has_a_picture_and_the_icons_are_served(pages):
+    (pages / 'index.html').write_text('<head><title>x</title></head>')
+    for name in ('cover.png', 'touch-icon.png', 'icon-192.png', 'favicon.svg'):
+        (pages / name).write_text('1')
+    _, web = client(pages)
+    page = web.get('/').text
+    assert f'<meta property="og:image" content="{SITE}/cover.png">' in page and page.count('</head>') == 1
+    assert [web.get('/' + name).status_code for name in ('cover.png', 'touch-icon.png', 'icon-192.png', 'favicon.svg')] == [200] * 4
+
+
 @pytest.mark.parametrize('path', ['/docs', '/openapi.json', '/redoc', '/secret.txt', '/assets/../secret.txt', '/api/live-prices',
     '/api/live-prices/remove', '/api/auth/login', '/api/auth/register', '/api/watchlist', '/api/settings', '/api/telegram/link',
     '/api/browser/auth/recovery/request', '/api/tracker/products/1'])

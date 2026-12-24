@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
-import { useAuth } from '../app/auth';
 import { AuthError } from '../lib/browser-auth';
-import { shared, type GoodPrice, type Product, type Shared } from '../lib/tracker';
+import { shared, shopOf, type GoodPrice, type Product, type Shared } from '../lib/tracker';
 import { ago, inr, shortName, type Tone } from './answer';
 import { FullDetails, GoodPriceSection } from './Details';
-import { Mark } from './Frame';
-import { Field, Notice, Photo } from './parts';
+import { Footer, Mark, Scene, useMember, Waiting } from './Frame';
+import { Field, Ground, Photo } from './parts';
 import { PriceGraph } from './PriceGraph';
+import { Trace } from './Stage';
 import './shared.css';
 
 /** The server says the same in the preview picture (backend/app/tracker/sharing.py). Green is a good price, yellow is no reason to hurry. */
@@ -20,9 +20,9 @@ export function verdict({ checked_at, available, price }: Product, { kind, days 
 }
 export const bigWords = ({ checked_at, available, price }: Product) => checked_at === null ? 'No price yet.' : available && price !== null ? inr(price) : 'Sold out.';
 
-const offline = () => new AuthError('unavailable', 'The site did not answer. It can take a minute to wake up. Try again.');
+const offline = () => new AuthError('unavailable', 'The site didn’t answer. It can take a minute to wake up. Try again.');
 export async function readShared(code: string, signal?: AbortSignal, transport: typeof fetch = (...request) => fetch(...request)): Promise<Shared> {
-  const ended = new AuthError('not-found', 'This link does not work any more.');
+  const ended = new AuthError('not-found', 'This link doesn’t work any more.');
   if (!/^[A-Za-z0-9]{22}$/.test(code)) throw ended;
   const timeout = AbortSignal.timeout(60_000);
   let response: Response;
@@ -34,30 +34,32 @@ export async function readShared(code: string, signal?: AbortSignal, transport: 
 }
 /** Links lead back to the start of the site, not to a # on this address. */
 function Top() {
-  const { status } = useAuth();
-  return <header className="top top-shared"><Mark href="/#/" /><nav aria-label="Main">{status === 'authenticated' ? <a className="button" href="/#/products">My products</a> : <><a className="top-wide" href="/#/demo">Demo</a><a className="button" href="/#/register">Create account</a></>}</nav></header>;
+  const member = useMember();
+  return <header className="top top-shared"><Mark href="/#/" /><nav aria-label="Main">{member ? <a className="button" href="/#/products">My products</a> : <><a className="top-wide" href="/#/demo">Demo</a><a className="button" href="/#/register">Create account</a></>}</nav></header>;
 }
 function Open({ found: { product, points, details } }: { found: Shared }) {
-  const { tone, words } = verdict(product, details.good_price), big = bigWords(product), name = shortName(product), { status } = useAuth();
-  return <><Field tone={tone} as="div" className="one shared">
+  const { tone, words } = verdict(product, details.good_price), big = bigWords(product), name = shortName(product), member = useMember(), traced = points.some(point => point.price !== null);
+  return <><Field tone={tone} as="div" className={'one shared' + (traced ? '' : ' one-bare')}>
       <Top />
       <main id="main" className="one-main">
         <div className="one-title"><h1 tabIndex={-1}>{name}</h1></div>
         <p className="one-answer"><span className="answer" style={{ '--wide': '100%', '--letters': big.length } as CSSProperties}>{big}</span></p>
         <div className="one-photo"><Photo product={product} morph={false} /></div>
         <p className="one-detail">{words}</p>
-        <div className="one-tools"><p>{product.checked_at === null ? 'Not checked yet.' : `Read from Amazon.in ${ago(product.checked_at)}.`}</p><a className="button" href={product.url} target="_blank" rel="noreferrer">Open on Amazon</a></div>
+        <div className="one-stage"><Trace points={points} /></div>
+        <div className="one-tools"><p>{product.checked_at === null ? 'Not checked yet.' : `Read from ${shopOf(product.asin) === 'Amazon' ? 'Amazon.in' : 'Flipkart'} ${ago(product.checked_at)}.`}</p><a className="button" href={product.url} target="_blank" rel="noreferrer">Open on {shopOf(product.asin)}</a></div>
       </main>
+      {!traced && <Ground line={product.checked_at === null ? 'draw' : 'cut'} />}
     </Field>
-    <section className="past wrap"><h2>What it cost before.</h2><PriceGraph points={points} target={null} name={name} /></section>
+    {points.length > 1 && <section className="past wrap"><h2>What it cost before.</h2><PriceGraph points={points} target={null} name={name} /></section>}
     <div className="shared-worth"><GoodPriceSection product={product} found={details} /></div>
     {details.checked_at && <FullDetails product={product} found={details} />}
-    <section className="last field" data-tone="buy"><h2>Name your price.</h2><p>Stock Tracker checks products on Amazon.in about every six hours. It messages you when one reaches the price you want.</p><div className="actions">{status === 'authenticated' ? <a className="button" href="/#/products">Open my products</a> : <a className="button" href="/#/register">Create a free account</a>}<a className="button button-line" href="/#/demo">Try the demo</a></div></section>
-    <footer className="foot"><Mark href="/#/" /><p>A price watcher for Amazon.in. Not connected to Amazon. Product names and photos belong to their owners.</p></footer>
+    <section className="last field" data-tone="buy"><h2>Name your price.</h2><p>Stock Tracker checks the price two to four times a day, and messages you when it reaches the amount you want to pay.</p><div className="actions">{member ? <a className="button" href="/#/products">Open my products</a> : <><a className="button" href="/#/register">Create a free account</a><a className="button button-line" href="/#/demo">Try the demo</a></>}</div></section>
+    <Footer />
   </>;
 }
 export function SharedPage({ code }: { code: string }) {
-  const [found, setFound] = useState<Shared | null>(null), [problem, setProblem] = useState<AuthError | null>(null), [round, setRound] = useState(0);
+  const member = useMember(), [found, setFound] = useState<Shared | null>(null), [problem, setProblem] = useState<AuthError | null>(null), [round, setRound] = useState(0);
   const again = useCallback(() => { setProblem(null); setRound(n => n + 1); }, []);
   useEffect(() => {
     const controller = new AbortController();
@@ -66,7 +68,7 @@ export function SharedPage({ code }: { code: string }) {
   }, [code, round]);
   useEffect(() => { document.title = (found ? `${shortName(found.product)}: ${bigWords(found.product).replace(/\.$/, '')}` : problem?.kind === 'not-found' ? 'Link not working' : 'Price') + ' | Stock Tracker'; }, [found, problem]);
   if (found) return <Open found={found} />;
-  return <div className="plain"><Top /><main id="main">{!problem ? <p role="status">Loading the price…</p> : problem.kind === 'not-found'
-    ? <><h1 tabIndex={-1} className="headline">This link has ended.</h1><p>Its owner stopped sharing it, or a part of the address is missing.</p><div className="actions"><a className="button" href="/#/">See what Stock Tracker does</a></div></>
-    : <><h1 tabIndex={-1} className="headline">No answer.</h1><Notice tone="error">{problem.message}</Notice><div className="actions"><button className="button" onClick={again}>Try again</button></div></>}</main></div>;
+  if (!problem) return <Waiting words="Loading the price." head={<Top />} />;
+  if (problem.kind === 'not-found') return <Scene title="This link no longer works." words="Its owner stopped sharing it, or a part of the address is missing." tone="none" line="cut" head={<Top />}><div className="actions"><a className="button" href="/#/">See what Stock Tracker does</a>{!member && <a className="button button-line" href="/#/demo">Try the demo</a>}</div></Scene>;
+  return <Scene title="No answer." words={<span role="alert">{problem.message}</span>} tone="none" line="cut" head={<Top />}><div className="actions"><button className="button" onClick={again}>Try again</button></div></Scene>;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { Details as Found, Product } from '../lib/tracker';
+import { shopOf, type Details as Found, type More, type Product } from '../lib/tracker';
 import { ago, inr, plain, shortName } from './answer';
-import { goodPrice } from './good-price';
+import { goodPrice, sides, waitFor } from './good-price';
 import { Notice } from './parts';
 import { message, useStore } from './source';
 import './details.css';
@@ -17,11 +17,11 @@ export function useDetails(product: Product) {
   }, [details, product.id, product.checked_at]);
   return state?.id === product.id ? state : null;
 }
-export function GoodPriceSection({ product, found }: { product: Product; found: Found }) {
-  const good = found.good_price, { words, detail, crossed } = goodPrice(product, good), { usual, lowest, highest } = good;
+export function GoodPriceSection({ product, found, onTarget }: { product: Product; found: Found; onTarget?: (value: number) => void }) {
+  const good = found.good_price, wait = onTarget ? waitFor(product.target, good) : null, { words, detail, crossed } = goodPrice(product, good), { usual, lowest, highest } = good;
   const at = (value: number) => ({ '--at': Math.max(0, Math.min(100, (value - lowest!) / (highest! - lowest!) * 100)) }) as CSSProperties;
   return <section className="worth wrap"><h2>Is this a good price?</h2><p className="worth-words">{words}</p>
-    <div className="worth-detail"><p>{detail}</p>{crossed && <p>{crossed}</p>}</div>
+    <div className="worth-detail"><p>{detail}</p>{crossed && <p>{crossed}</p>}{wait && <><p>{wait.words}</p><button className="button button-line" onClick={() => onTarget!(wait.price)}>Make {inr(wait.price)} my target</button></>}</div>
     {good.kind === 'early' && <progress className="worth-days" max={good.days_needed} value={good.days} aria-label="Days of prices so far" />}
     {usual !== null && lowest !== null && highest !== null && highest > lowest && <div className="worth-range">
       {product.price !== null && product.available && <p className="worth-at worth-now" style={at(product.price)}><b>{inr(product.price)}</b> today</p>}
@@ -46,41 +46,54 @@ function Specs({ specs }: { specs: [string, string][] }) {
 }
 function Buyers({ product, found: { stars, bought, rank } }: { product: Product; found: Found }) {
   const all = stars?.reduce((sum, count) => sum + count, 0) ?? 0;
-  return <div className="buyers"><h2>What buyers think</h2>
+  return <div className="buyers"><h2>Buyer ratings</h2>
     {product.rating !== null && <p className="buyers-rating"><b>{product.rating}</b> out of 5{product.ratings_count ? `, from ${plain(product.ratings_count)} people` : ''}</p>}
     {stars && all > 0 && <ul className="stars">{[5, 4, 3, 2, 1].map(star => { const part = Math.round(stars[star - 1] / all * 100); return <li key={star}><span>{star} star{star > 1 && 's'}</span><meter max={100} value={part} aria-label={`${star} star${star > 1 ? 's' : ''}`} /><span>{part}%</span></li>; })}</ul>}
     {bought !== null && <p>At least {plain(bought)} were bought in the last month.</p>}
-    {rank && <p>It is number {plain(rank.place)} in {rank.name} on Amazon.</p>}
+    {rank && <p>It is number {plain(rank.place)} in {rank.name} on {shopOf(product.asin)}.</p>}
   </div>;
 }
-function Shop({ found: { seller, sellers, delivery, checked_at } }: { found: Found }) {
-  return <div className="shop"><h2>Who sells it</h2><dl className="facts">
-    {seller && <div><dt>Seller</dt><dd>{seller}</dd></div>}
-    {sellers !== null && sellers > 1 && <div><dt>Shops with an offer</dt><dd>{plain(sellers)}</dd></div>}
-    {delivery.length > 0 && <div><dt>Delivery</dt><dd>{delivery.map(text => <span className="shop-line" key={text}>{text}</span>)}</dd></div>}
-  </dl>{delivery.length > 0 && <p className="small">Delivery is a general estimate{checked_at && ` read ${ago(checked_at)}`}. Amazon shows the date for your address.</p>}</div>;
+function Topics({ more: { topics, returned, at } }: { more: More }) {
+  const groups = sides(topics);
+  return <section className="topics wrap"><h2>What buyers say</h2>
+    {returned && <p className="topics-back"><strong>Buyers often return this one.</strong> Amazon shows this warning on its page.</p>}
+    {groups.length > 0 && <><div className="topics-sides">{groups.map(side => <div key={side.title}><h3>{side.title}</h3><ul>{side.topics.map(({ name, liked, disliked, about }) => <li key={name}><strong>{name}</strong><span>{plain(liked)} of {plain(liked + disliked)} like it</span>{about && <p>{about}</p>}</li>)}</ul></div>)}</div>
+      <p className="small">Amazon’s own summary of its reviews, read {ago(at)}.</p></>}
+  </section>;
 }
-function Option({ asin, name, current }: { asin: string; name: string; current: string }) {
+function Shops({ more: { shops, at } }: { more: More }) {
+  return <div className="shops"><h3>Price at each seller</h3><ul>{shops.map(({ name, price, rating, ratings }) => <li key={name}><span>{name}{rating !== null && ratings !== null && <small>{rating} out of 5 from {plain(ratings)} people</small>}</span><b>{inr(price)}</b></li>)}</ul><p className="small">Read {ago(at)}. Delivery can cost extra.</p></div>;
+}
+function Shop({ product, found: { seller, sellers, delivery, checked_at, more } }: { product: Product; found: Found }) {
+  return <div className="shop"><h2>Seller and delivery</h2><dl className="facts">
+    {seller && <div><dt>Seller</dt><dd>{seller}</dd></div>}
+    {sellers !== null && sellers > 1 && <div><dt>Sellers with an offer</dt><dd>{plain(sellers)}</dd></div>}
+    {delivery.length > 0 && <div><dt>Delivery</dt><dd>{delivery.map(text => <span className="shop-line" key={text}>{text}</span>)}</dd></div>}
+  </dl>{delivery.length > 0 && <p className="small">Delivery is a general estimate{checked_at && ` read ${ago(checked_at)}`}. {shopOf(product.asin)} shows the date for your address.</p>}{more && more.shops.length > 1 && <Shops more={more} />}</div>;
+}
+function Option({ asin, name, current, price }: { asin: string; name: string; current: string; price: number | null }) {
   const { list, add, base } = useStore(), [state, setState] = useState<'idle' | 'busy' | string>('idle');
   const mine = list?.items.find(item => item.asin === asin);
   async function watch() { setState('busy'); try { await add(asin, {}); setState('idle'); } catch (failure) { setState(message(failure)); } }
-  return <li><span className="option-name">{name}</span>{asin === current ? <span className="option-this">This one</span> : mine ? <a href={`${base}/${mine.id}`}>Open it</a>
+  return <li><span className="option-name">{name}</span>{price !== null && <span className="option-price">{inr(price)}</span>}{asin === current ? <span className="option-this">This one</span> : mine ? <a href={`${base}/${mine.id}`}>Open it</a>
     : <button className="button button-line" disabled={state === 'busy'} aria-label={`Watch ${name} too`} onClick={() => void watch()}>{state === 'busy' ? 'Adding…' : 'Watch this too'}</button>}
     {state !== 'idle' && state !== 'busy' && <Notice tone="error">{state}</Notice>}</li>;
 }
-function Options({ product, options }: { product: Product; options: Found['options'] }) {
-  const some = [...options].sort((a, b) => Number(b.asin === product.asin) - Number(a.asin === product.asin)), rows = (part: typeof some) => <ul className="options">{part.map(option => <Option key={option.asin} {...option} current={product.asin} />)}</ul>;
-  return <section className="versions wrap"><h2>Other versions</h2>{rows(some.slice(0, 6))}{some.length > 6 && <details className="more-of"><summary>{some.length - 6} more</summary>{rows(some.slice(6))}</details>}</section>;
+function Options({ product, options, more }: { product: Product; options: Found['options']; more: More | null }) {
+  const prices = new Map(more?.versions.map(version => [version.asin, version.price])), price = (asin: string) => asin === product.asin ? product.available ? product.price : null : prices.get(asin) ?? null;
+  const some = [...options].sort((a, b) => Number(b.asin === product.asin) - Number(a.asin === product.asin)), rows = (part: typeof some) => <ul className="options">{part.map(option => <Option key={option.asin} {...option} price={prices.size ? price(option.asin) : null} current={product.asin} />)}</ul>;
+  return <section className="versions wrap"><h2>Other versions</h2>{rows(some.slice(0, 6))}{some.length > 6 && <details className="more-of"><summary>{some.length - 6} more</summary>{rows(some.slice(6))}</details>}{more && prices.size > 0 && <p className="small">Prices read {ago(more.at)}. Watch a version to have it checked every day.</p>}</section>;
 }
-/** Everything Amazon's own page says about the product. Parts without an answer are left out. */
+/** Everything the shop's own page says about the product. Parts without an answer are left out. */
 export function FullDetails({ product, found }: { product: Product; found: Found }) {
-  const { photos, features, specs, stars, bought, rank, seller, sellers, delivery, options } = found;
-  if (!found.checked_at) return <section className="full wrap"><h2>Photos and details</h2><p className="full-wait">They arrive with the next check.</p></section>;
-  const buyers = product.rating !== null || stars || bought !== null || rank, shop = seller || sellers !== null && sellers > 1 || delivery.length > 0;
+  const { photos, features, specs, stars, bought, rank, seller, sellers, delivery, options, more } = found;
+  if (!found.checked_at) return <section className="full wrap"><h2>Photos and details</h2><p className="full-wait">They will be here after the next check.</p></section>;
+  const buyers = product.rating !== null || stars || bought !== null || rank, shop = seller || sellers !== null && sellers > 1 || delivery.length > 0 || (more?.shops.length ?? 0) > 1;
   return <>
-    {(photos.length > 0 || features.length > 0) && <section className="full wrap"><Gallery photos={photos} name={shortName(product)} />{features.length > 0 && <div className="full-words"><h2>What it does</h2><ul>{features.map(text => <li key={text}>{text}</li>)}</ul></div>}</section>}
-    {(buyers || shop) && <section className="pair wrap">{buyers && <Buyers product={product} found={found} />}{shop && <Shop found={found} />}</section>}
+    {(photos.length > 0 || features.length > 0) && <section className="full wrap"><Gallery photos={photos} name={shortName(product)} />{features.length > 0 && <div className="full-words"><h2>About this product</h2><ul>{features.map(text => <li key={text}>{text}</li>)}</ul></div>}</section>}
+    {(buyers || shop) && <section className="pair wrap">{buyers && <Buyers product={product} found={found} />}{shop && <Shop product={product} found={found} />}</section>}
+    {more && (more.topics.length > 0 || more.returned) && <Topics more={more} />}
     {specs.length > 0 && <section className="wrap"><Specs specs={specs} /></section>}
-    {options.length > 1 && <Options product={product} options={options} />}
+    {options.length > 1 && <Options product={product} options={options} more={more} />}
   </>;
 }

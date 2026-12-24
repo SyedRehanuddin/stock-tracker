@@ -1,4 +1,4 @@
-import type { Product } from '../lib/tracker';
+import { shopOf, type Product } from '../lib/tracker';
 
 export type Tone = 'wait' | 'near' | 'buy' | 'none';
 export interface Answer { tone: Tone; words: string; /** Letter width, 62 to 125: the answer gets wider as the price gets closer. */ width: number; detail: string }
@@ -28,7 +28,7 @@ const rank = (p: Priced) => p.price === null || p.available === false ? 3 : p.ta
 
 /** Amazon names carry the whole specification. Keep the part people say out loud. */
 export function shortName(product: Pick<Product, 'name' | 'asin'>): string {
-  if (!product.name) return 'Amazon product ' + product.asin;
+  if (!product.name) return `${shopOf(product.asin)} product ${product.asin}`;
   const first = product.name.split(/\s*[|(,;]|\s[-–—:]\s|\swith\s/i)[0].trim() || product.name;
   const short = first.length <= 44 ? first : first.slice(0, 45).replace(/\s+\S*$/, '');
   return short.replace(/(?:\s+(?:in|for|and|of|the|by|to|from|&|-))+$/i, '');
@@ -71,4 +71,10 @@ export function summary(products: Priced[]): { tone: Tone; words: string } {
   if (answers.some(a => a.tone === 'near')) return { tone: 'near', words: 'Nearly there.' };
   if (answers.some(a => a.tone === 'wait')) return { tone: 'wait', words: 'Nothing to buy today.' };
   return { tone: 'none', words: 'Waiting for prices.' };
+}
+
+/** The photo rises and grows a little as the target comes closer to today's price. */
+export function lift({ price, target }: Pick<Product, 'price' | 'target'>) {
+  const near = price === null || target === null ? 1 : Math.max(0, Math.min(1, 1 - (1 - target / price) / FAR));
+  return near === 1 ? undefined : `translateY(${((1 - near) * 12).toFixed(1)}px) scale(${(0.92 + 0.08 * near).toFixed(3)})`;
 }

@@ -25,12 +25,12 @@ export function validateCredentials(input: Credentials, register: boolean): Cred
   }
   const count = Array.from(input.password).length;
   if (count < (register ? 15 : 1) || count > 128 || Array.from(input.password).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) || /[\uD800-\uDFFF]/u.test(input.password) || (register && !input.password.trim())) {
-    throw new AuthError('validation', register ? 'Use a password of 15–128 characters without control characters. Spaces are preserved.' : 'Enter your password (1–128 characters, without control characters).');
+    throw new AuthError('validation', register ? 'Use a password of 15 to 128 characters. Spaces count.' : 'Enter your password.');
   }
   return { email, password: input.password };
 }
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';
-const invalid = () => new AuthError('invalid-response', 'The account service returned an unexpected response. Please check your session before another action.');
+const invalid = () => new AuthError('invalid-response', 'Something went wrong on our side. Reload the page and try again.');
 function accountResponse(value: unknown): AccountResponse {
   if (!object(value) || typeof value.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value.id) || typeof value.email !== 'string' || value.email.length > 254 || !value.email.includes('@') || !['MEMBER', 'ADMIN'].includes(String(value.role)) || value.status !== 'ACTIVE' || typeof value.created_at !== 'string' || !Number.isFinite(Date.parse(value.created_at))) throw invalid();
   // Copy only the account contract; unexpected fields never enter React state.
@@ -72,7 +72,7 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
   function requireHttps() {
     let valid = false;
     try { const current = new URL(origin()); valid = current.protocol === 'https:' && current.origin === origin() && !current.username && !current.password; } catch { /* fail closed */ }
-    if (!valid) throw new AuthError('https-required', 'HTTPS is required for account access. Open the trusted HTTPS address to sign in. The demo is still available.');
+    if (!valid) throw new AuthError('https-required', 'Accounts need the secure address, which starts with https. The demo works here.');
   }
   async function send(path: string, method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', body?: Credentials | PreferenceInput | AddEntry | AmazonEntry | LabelUpdate | TrackingPatch | Record<string, string> | Record<string, never>, signal?: AbortSignal): Promise<unknown> {
     requireHttps();
@@ -89,7 +89,7 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (path === '/api/browser/auth/csrf') headers['X-StockTracker-CSRF'] = 'bootstrap';
     if (mutation) {
-      if (!csrfToken) throw new AuthError('csrf', 'Refresh account security before trying this action again.');
+      if (!csrfToken) throw new AuthError('csrf', 'Reload the page and try again.');
       headers['X-CSRF-Token'] = csrfToken;
       headers['Content-Type'] = 'application/json';
     }
@@ -98,7 +98,7 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
     try {
       const response = await transport(path, { method, headers, credentials: 'same-origin', cache: 'no-store', redirect: 'error', referrerPolicy: 'same-origin', signal: requestSignal, ...(mutation ? { body: JSON.stringify(body ?? {}) } : {}) });
       if (!response.ok) {
-        if (response.status === 401) { csrfToken = null; throw new AuthError(path === '/api/browser/auth/login' ? 'invalid-credentials' : 'session-expired', path === '/api/browser/auth/login' ? 'The email or password is incorrect.' : 'Your session has expired or was revoked. Sign in again.'); }
+        if (response.status === 401) { csrfToken = null; throw new AuthError(path === '/api/browser/auth/login' ? 'invalid-credentials' : 'session-expired', path === '/api/browser/auth/login' ? 'The email or password is incorrect.' : 'You have been signed out. Sign in again.'); }
         if (response.status === 403) {
           csrfToken = null;
           if (securityOperation && method === 'POST' && response.headers.get('content-type')?.split(';')[0].trim().toLowerCase() === 'application/json') {
@@ -107,11 +107,11 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
               if (object(detail) && Object.keys(detail).length === 1 && detail.detail === 'Current password is incorrect.') throw new AuthError('reauthentication', 'Your current password is incorrect.');
             } catch (error) { if (error instanceof AuthError) throw error; }
           }
-          throw new AuthError('csrf', 'The security check expired or was rejected. No automatic retry was made. Check your session, then try again deliberately.');
+          throw new AuthError('csrf', 'The security check expired. Try again.');
         }
-        if (securityOperation && response.status === 404) throw new AuthError('not-found', 'This session is no longer accessible. Refresh the session list.');
-        if (securityOperation && response.status === 409) throw new AuthError('conflict', 'The account change conflicts with current data. Choose a different new password or check your session.');
-        if (securityOperation && [413, 422].includes(response.status)) throw new AuthError('validation', 'Check the account fields. New passwords need 15–128 characters without control characters.');
+        if (securityOperation && response.status === 404) throw new AuthError('not-found', 'That browser is already signed out. Reload the page.');
+        if (securityOperation && response.status === 409) throw new AuthError('conflict', 'Choose a new password that is different from the old one.');
+        if (securityOperation && [413, 422].includes(response.status)) throw new AuthError('validation', 'Check what you typed. A new password needs 15 to 128 characters.');
         if (watchlistOperation && path !== '/api/watchlist' && response.status === 404) throw new AuthError('not-found', 'This watchlist entry is not accessible to your account or has been removed. Reload your watchlist.');
         if (watchlistOperation && path.endsWith('/tracking') && response.status === 409) throw new AuthError('conflict', 'Tracking settings cannot be changed in the current state. Real monitoring stays dormant. Reload your watchlist before another change.');
         if (watchlistOperation && path.endsWith('/tracking') && [413,422].includes(response.status)) throw new AuthError('validation', 'Use a whole-number interval from 60 to 2,147,483,647 seconds and an explicit pause choice.');
@@ -123,14 +123,14 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
         if (trackingRead && response.status === 422) throw new AuthError('validation', 'This saved context or page request is not supported. Select the context again.');
         if (alertOperation && response.status === 409) throw new AuthError('conflict', 'The preference change conflicted with current data. Reload settings before trying again.');
         if (response.status === 409) throw new AuthError('duplicate', 'An account with that email already exists. Try signing in.');
-        if (response.status === 422) throw new AuthError('validation', 'Check your email and password. Registration needs a password of 15–128 characters.');
+        if (response.status === 422) throw new AuthError('validation', 'Check your email and password. A new password needs 15 to 128 characters.');
         if (response.status === 429) {
           const raw = response.headers.get('Retry-After');
           const seconds = raw && /^\d+$/.test(raw) ? Number(raw) : raw ? Math.ceil((Date.parse(raw) - Date.now()) / 1000) : 60;
           const retry = Number.isFinite(seconds) ? Math.max(1, Math.min(86400, seconds)) : 60;
           throw new AuthError('rate-limited', `Too many attempts. Wait ${retry} seconds before trying again.`, retry);
         }
-        throw new AuthError(mutation ? 'uncertain' : 'unavailable', mutation ? 'We could not confirm whether this action completed. Check your session before making a new attempt. It was not retried.' : 'The account service is unavailable. Check your connection and try checking your session again.');
+        throw new AuthError(mutation ? 'uncertain' : 'unavailable', mutation ? 'No answer came back, so this may or may not have worked. Try again.' : 'The site did not answer. It can take a minute to wake up. Try again.');
       }
       if (securityOperation && mutation) {
         if (response.status !== 204) throw invalid();
@@ -147,7 +147,7 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
     } catch (error) {
       if (error instanceof AuthError) throw error;
       if (!mutation && signal?.aborted) throw new AuthError('canceled', 'The account check was canceled.');
-      throw new AuthError(mutation ? 'uncertain' : 'unavailable', mutation ? 'We could not confirm whether this action completed. Check your session before making a new attempt. It was not retried.' : 'Could not reach the account service. Check your connection and try checking your session again.');
+      throw new AuthError(mutation ? 'uncertain' : 'unavailable', mutation ? 'No answer came back, so this may or may not have worked. Try again.' : 'The site could not be reached. Check your connection and try again.');
     }
   }
   async function bootstrap(signal?: AbortSignal): Promise<void> {
@@ -195,15 +195,15 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
     return accountResponse(await send(path, 'GET', undefined, signal));
   }
   async function confirmOwner(expectedOwnerId: string, signal?: AbortSignal): Promise<void> {
-    if (typeof expectedOwnerId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(expectedOwnerId)) throw new AuthError('csrf', 'Check your signed-in account before another account action.');
+    if (typeof expectedOwnerId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(expectedOwnerId)) throw new AuthError('csrf', 'Reload the page and sign in again.');
     let account: AccountResponse;
     try { account = await request('/api/auth/me', signal); }
     catch (error) {
       if (error instanceof AuthError && ['session-expired', 'canceled'].includes(error.kind)) throw error;
-      throw new AuthError('csrf', 'Your signed-in account could not be confirmed. Check your session before another account action.');
+      throw new AuthError('csrf', 'Reload the page and sign in again.');
     }
     if (signal?.aborted) throw new AuthError('canceled', 'The account identity check was canceled.');
-    if (account.id !== expectedOwnerId) throw new AuthError('csrf', 'Your signed-in account changed. Check your session before another account action.');
+    if (account.id !== expectedOwnerId) throw new AuthError('csrf', 'You are signed in with another account now. Reload the page.');
   }
   async function credentialsAction(kind: 'login' | 'register', input: Credentials): Promise<AccountResponse> {
     const validated = validateCredentials(input, kind === 'register');

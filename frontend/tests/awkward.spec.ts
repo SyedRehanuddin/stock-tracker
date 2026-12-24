@@ -157,27 +157,27 @@ async function everyPage(page: Page, baseURL: string, label: string) {
     await look(page, `${label} public ${n + 1} ${item.name?.slice(0, 12) ?? 'no name'}`, wrong);
   }
   await page.goto(`${secure}/p/${link(99)}`);
-  await expect(page.locator('h1')).toHaveText('This link has ended.');
+  await expect(page.locator('h1')).toHaveText('This link no longer works.');
   await look(page, `${label} public ended`, wrong);
   for (const [name, shown] of [['empty', []], ['first five', cases.slice(0, 5)], ['last five', cases.slice(5)]] as [string, Case[]][]) {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await serve(page, baseURL, shown, false);
     await page.goto('about:blank'); await page.goto(secure + '/#/products');
-    await expect(page.locator('.board h1')).toBeVisible();
+    await expect(page.locator('.board h1, .door h1')).toBeVisible();
     await look(page, `${label} list ${name}`, wrong);
   }
   await page.goto(secure + '/#/settings');
   await page.getByRole('button', { name: 'Connect Telegram' }).click();
   await page.locator('details').evaluateAll(all => all.forEach(entry => { (entry as HTMLDetailsElement).open = true; }));
   await look(page, `${label} settings`, wrong);
-  for (const hash of ['/', '/#/demo', '/#/demo/memory', '/#/demo/updates', '/#/updates', '/#/login', '/#/register', '/#/forgot', '/#/reset/AbCdEfGh', '/#/nowhere']) {
+  for (const hash of ['/', '/#/demo', '/#/demo/keyboard', '/#/demo/updates', '/#/updates', '/#/login', '/#/register', '/#/forgot', '/#/reset/AbCdEfGh', '/#/nowhere']) {
     if (hash.includes('login')) { await page.unrouteAll({ behavior: 'ignoreErrors' }); await serve(page, baseURL, []); await page.route('**/api/auth/me', route => route.fulfill({ status: 401, json: { detail: 'no' } })); }
     await page.goto('about:blank'); await page.goto(secure + hash);
     await expect(page.locator('h1')).toBeVisible();
     if (hash === '/') await expect(page.locator('.photo:not(.photo-clean)')).toHaveCount(0);
     await look(page, `${label} ${hash}`, wrong);
     if (hash.includes('forgot')) {
-      await page.getByLabel('Email of your account').fill('a.very.long.address.that.somebody.really.uses.every.day@mail.department.example.com');
+      await page.getByLabel('Your account’s email').fill('a.very.long.address.that.somebody.really.uses.every.day@mail.department.example.com');
       await page.getByRole('button', { name: 'Send me a link' }).click();
       await expect(page.getByText('is on its way')).toBeVisible();
       await look(page, `${label} link sent`, wrong);

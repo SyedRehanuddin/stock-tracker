@@ -1,12 +1,15 @@
 """Plain answers from our own saved prices: is this a good price, and what changed?"""
 from datetime import timedelta, timezone
 from decimal import Decimal
-import re
+from math import ceil
 from statistics import median
+
+from .shops import code_in
 
 INDIA = timezone(timedelta(hours=5, minutes=30))
 WINDOW_DAYS = 90
 DAYS_NEEDED = 14
+TARGET_DAYS = Decimal('.1')  # A suggested price was reached on at least one day in ten.
 CLOSE = Decimal('.03')  # Within 3% of the usual price is the usual price.
 
 
@@ -15,7 +18,7 @@ def good_price(rows, *, price, available, list_price):
     daily = {at.astimezone(INDIA).date(): paid for at, paid in rows if paid is not None}
     seen = [paid for _, paid in rows if paid is not None]
     answer = {'kind': 'none', 'days': len(daily), 'days_needed': DAYS_NEEDED, 'usual': None, 'lowest': None,
-              'highest': None, 'list_price_seen': None}
+              'highest': None, 'list_price_seen': None, 'target': None, 'target_days': None}
     if not seen:
         return answer
     answer.update(lowest=min(seen), highest=max(seen))
@@ -26,6 +29,8 @@ def good_price(rows, *, price, available, list_price):
             answer['list_price_seen'] = max(seen) >= list_price
     if not available or price is None:
         return answer
+    if not early and (found := fair_target(rows, price)):
+        answer['target'], answer['target_days'] = found
     if early:
         answer['kind'] = 'early'
     elif price < usual * (1 - CLOSE):
@@ -33,6 +38,21 @@ def good_price(rows, *, price, available, list_price):
     else:
         answer['kind'] = 'high' if price > usual * (1 + CLOSE) else 'usual'
     return answer
+
+
+def fair_target(rows, price):
+    """The lowest price it really had on at least one day in ten, and on how many days. None when it is that low now."""
+    daily = {}
+    for at, paid in rows:
+        if paid is not None:
+            day = at.astimezone(INDIA).date()
+            daily[day] = min(paid, daily.get(day, paid))
+    prices = sorted(daily.values())
+    needed = max(2, ceil(len(prices) * TARGET_DAYS))
+    target = prices[needed - 1] if len(prices) >= needed else None
+    if target is None or target > price * (1 - CLOSE):
+        return None
+    return target, sum(paid <= target for paid in prices)
 
 
 def price_changes(rows, since):
@@ -61,5 +81,4 @@ def seller_changes(rows, since):
 
 
 def alert_product(message):
-    found = re.search(r'/dp/([A-Z0-9]{10})\b', message)
-    return found and found[1]
+    return code_in(message)

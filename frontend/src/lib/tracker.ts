@@ -11,11 +11,21 @@ export interface Product {
 export interface Point { checked_at: string; price: number | null; available: boolean }
 /** early: too few days to say. none: there is no price now. */
 export type PriceKind = 'early' | 'lowest' | 'low' | 'usual' | 'high' | 'none';
-export interface GoodPrice { kind: PriceKind; days: number; days_needed: number; usual: number | null; lowest: number | null; highest: number | null; /** Whether it ever cost as much as the crossed-out price. */ list_price_seen: boolean | null }
+export interface GoodPrice { kind: PriceKind; days: number; days_needed: number; usual: number | null; lowest: number | null; highest: number | null; /** Whether it ever cost as much as the crossed-out price. */ list_price_seen: boolean | null; /** A lower price it really had, on `target_days` days. */ target: number | null; target_days: number | null }
+export interface Topic { name: string; liked: number; disliked: number; about: string | null }
+export interface ShopPrice { name: string; price: number; rating: number | null; ratings: number | null }
+/** Read every few days only, so it has its own time. */
+export interface More { at: string; topics: Topic[]; shops: ShopPrice[]; versions: { asin: string; price: number }[]; /** Amazon warns that buyers often send it back. */ returned: boolean }
 export interface Details {
   checked_at: string | null; photos: string[]; features: string[]; specs: [string, string][]; /** People who gave 1, 2, 3, 4 and 5 stars. */ stars: number[] | null;
   bought: number | null; rank: { place: number; name: string } | null; seller: string | null; sellers: number | null; delivery: string[];
-  options: { asin: string; name: string }[]; good_price: GoodPrice;
+  options: { asin: string; name: string }[]; more: More | null; good_price: GoodPrice;
+}
+/** Something the person bought. usual, lowest and highest come from the prices saved until that day. */
+export interface Purchase {
+  id: string; asin: string; url: string; name: string | null; image_url: string | null; paid: number; bought_at: string;
+  usual: number | null; lowest: number | null; highest: number | null; days: number;
+  price: number | null; available: boolean | null; checked_at: string | null; /** Until then we say when it gets cheaper. */ follow_until: string | null;
 }
 export type UpdateKind = 'price' | 'sold-out' | 'back' | 'seller' | 'alert';
 export interface Update {
@@ -31,7 +41,7 @@ export interface AlertChoices { lowest: boolean; big_drop: boolean; new_seller: 
 export type TrackerSend = (method: TrackerMethod, path: string, body?: object, signal?: AbortSignal) => Promise<unknown>;
 
 const id = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
-const unexpected = () => new AuthError('invalid-response', 'The server sent an answer this page does not understand. Reload and try again.');
+const unexpected = () => new AuthError('invalid-response', 'Something went wrong on our side. Reload the page and try again.');
 const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 function number(value: unknown): number | null {
   if (value === null) return null;
@@ -47,21 +57,25 @@ const words = (value: unknown): string | null => {
   if (value !== null && typeof value !== 'string') throw unexpected();
   return value;
 };
-/** Only Amazon's own picture hosts are shown. Anything else falls back to a drawing. */
+const code = /^(?:[A-Z0-9]{10}|itm[a-z0-9]{13})$/;
+/** The code alone says which shop a product is from. */
+export const shopOf = (asin: string) => asin.startsWith('itm') ? 'Flipkart' as const : 'Amazon' as const;
+const address = (asin: string) => shopOf(asin) === 'Flipkart' ? 'https://www.flipkart.com/product/p/' + asin : 'https://www.amazon.in/dp/' + asin;
+/** Only the shops' own picture hosts are shown. Anything else falls back to a drawing. */
 export function photoUrl(value: string | null): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || !['m.media-amazon.com', 'images-eu.ssl-images-amazon.com'].includes(url.hostname)) return null;
+    if (url.protocol !== 'https:' || !['m.media-amazon.com', 'images-eu.ssl-images-amazon.com', 'rukminim1.flixcart.com', 'rukminim2.flixcart.com'].includes(url.hostname)) return null;
     return url.href.replace(/\._[^/]*_(?=\.(?:jpg|jpeg|png|webp)$)/i, '._SL800_');
   } catch { return null; }
 }
 const shareCode = (value: unknown): string | null => typeof value === 'string' && /^[A-Za-z0-9]{22}$/.test(value) ? value : null;
 export function product(value: unknown): Product {
-  if (!record(value) || typeof value.id !== 'string' || !new RegExp(`^${id}$`, 'i').test(value.id) || typeof value.asin !== 'string' || !/^[A-Z0-9]{10}$/.test(value.asin) ||
+  if (!record(value) || typeof value.id !== 'string' || !new RegExp(`^${id}$`, 'i').test(value.id) || typeof value.asin !== 'string' || !code.test(value.asin) ||
       value.available !== null && typeof value.available !== 'boolean' || typeof value.failed_checks !== 'number') throw unexpected();
   return {
-    id: value.id, asin: value.asin, url: 'https://www.amazon.in/dp/' + value.asin, name: words(value.name), image_url: photoUrl(words(value.image_url)),
+    id: value.id, asin: value.asin, url: address(value.asin), name: words(value.name), image_url: photoUrl(words(value.image_url)),
     price: number(value.price), list_price: number(value.list_price), available: value.available, rating: number(value.rating),
     ratings_count: number(value.ratings_count), checked_at: value.checked_at === null ? null : time(value.checked_at), failed_checks: value.failed_checks,
     lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true, share: shareCode(value.share),
@@ -95,6 +109,26 @@ function amount(value: unknown): number {
   if (parsed === null) throw unexpected();
   return parsed;
 }
+function more(value: unknown): More | null {
+  if (value === null || value === undefined) return null;
+  if (!record(value) || typeof value.returned !== 'boolean') throw unexpected();
+  const each = (row: unknown) => { if (!record(row)) throw unexpected(); return row; };
+  return {
+    at: time(value.at), returned: value.returned,
+    topics: listOf(value.topics, entry => { const row = each(entry); return { name: line(row.name), liked: amount(row.liked), disliked: amount(row.disliked), about: words(row.about) }; }),
+    shops: listOf(value.shops, entry => { const row = each(entry); return { name: line(row.name), price: amount(row.price), rating: number(row.rating), ratings: number(row.ratings) }; }),
+    versions: listOf(value.versions, entry => { const row = each(entry); return { asin: line(row.asin), price: amount(row.price) }; }),
+  };
+}
+function purchase(value: unknown): Purchase {
+  if (!record(value) || typeof value.id !== 'string' || !new RegExp(`^${id}$`, 'i').test(value.id) || typeof value.asin !== 'string' || !code.test(value.asin) || value.available !== null && typeof value.available !== 'boolean') throw unexpected();
+  const day = (when: unknown) => when === null ? null : time(when);
+  return {
+    id: value.id, asin: value.asin, url: address(value.asin), name: words(value.name), image_url: photoUrl(words(value.image_url)), paid: amount(value.paid), bought_at: time(value.bought_at),
+    usual: number(value.usual), lowest: number(value.lowest), highest: number(value.highest), days: amount(value.days),
+    price: number(value.price), available: value.available, checked_at: day(value.checked_at), follow_until: day(value.follow_until),
+  };
+}
 function details(value: unknown): Details {
   if (!record(value) || !record(value.good_price)) throw unexpected();
   const good = value.good_price, stars = value.stars === null ? null : listOf(value.stars, amount), rank = value.rank;
@@ -104,7 +138,7 @@ function details(value: unknown): Details {
     features: listOf(value.features, line), specs: listOf(value.specs, row => { const pair = listOf(row, line); if (pair.length !== 2) throw unexpected(); return [pair[0], pair[1]]; }),
     stars, bought: number(value.bought), rank: rank && { place: amount(rank.place), name: line(rank.name) }, seller: words(value.seller), sellers: number(value.sellers),
     delivery: listOf(value.delivery, line), options: listOf(value.options, row => { if (!record(row) || !/^[A-Z0-9]{10}$/.test(line(row.asin))) throw unexpected(); return { asin: line(row.asin), name: line(row.name) }; }),
-    good_price: { kind: oneOf(good.kind, ['early', 'lowest', 'low', 'usual', 'high', 'none']), days: amount(good.days), days_needed: amount(good.days_needed), usual: number(good.usual), lowest: number(good.lowest), highest: number(good.highest), list_price_seen: good.list_price_seen },
+    more: more(value.more), good_price: { kind: oneOf(good.kind, ['early', 'lowest', 'low', 'usual', 'high', 'none']), days: amount(good.days), days_needed: amount(good.days_needed), usual: number(good.usual), lowest: number(good.lowest), highest: number(good.highest), list_price_seen: good.list_price_seen, target: number(good.target ?? null), target_days: number(good.target_days ?? null) },
   };
 }
 function update(value: unknown): Update {
@@ -142,6 +176,10 @@ export function createTracker(send: TrackerSend) {
     check: async (watch: string) => product(await send('POST', at(watch) + '/check')),
     share: async (watch: string) => product(await send('POST', at(watch) + '/share')),
     unshare: async (watch: string) => product(await send('DELETE', at(watch) + '/share')),
+    buy: async (watch: string, paid: string) => purchase(await send('POST', at(watch) + '/bought', { paid })),
+    bought: async (signal?: AbortSignal) => listOf(await send('GET', '/api/tracker/bought', undefined, signal), purchase),
+    correct: async (bought: string, paid: string) => purchase(await send('PATCH', '/api/tracker/bought/' + bought, { paid })),
+    forget: async (bought: string) => { await send('DELETE', '/api/tracker/bought/' + bought); },
     telegramLink: async () => {
       const value = await send('POST', '/api/tracker/telegram/link');
       if (!record(value) || typeof value.url !== 'string' || !value.url.startsWith('https://t.me/') || typeof value.minutes !== 'number') throw unexpected();

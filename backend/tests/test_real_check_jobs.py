@@ -25,7 +25,7 @@ def test_fenced_claim_requires_bounded_typed_identity_and_hides_token():
 
 def test_jobs_revision_is_additive_seedless_and_preserves_old_metadata():
     scripts = ScriptDirectory.from_config(m.alembic_config())
-    assert scripts.get_heads() == ['20261224_0032']
+    assert scripts.get_heads() == ['20261224_0033']
     revision = scripts.get_revision('20261021_0013')
     assert revision.down_revision == '20261020_0012'
     output = StringIO()
@@ -39,11 +39,11 @@ def test_jobs_revision_is_additive_seedless_and_preserves_old_metadata():
     assert 'ADD COLUMN real_check_turn' in sql
     for old_revision in m.REVISION_TABLES:
         old = m.metadata_for_revision(old_revision)
-        if old_revision not in {m.REVISION, '20261101_0026', '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031', '20261027_0022','20261028_0024','20261029_0025','20261027_0023', '20261025_0021', '20261025_0020', '20261025_0019', '20261024_0018', '20261021_0013', '20261021_0014', '20261021_0015', '20261023_0016', '20261023_0017'}:
+        if old_revision not in {m.REVISION, '20261101_0026', '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032', '20261027_0022','20261028_0024','20261029_0025','20261027_0023', '20261025_0021', '20261025_0020', '20261025_0019', '20261024_0018', '20261021_0013', '20261021_0014', '20261021_0015', '20261023_0016', '20261023_0017'}:
             assert 'stocktracker.real_check_jobs' not in old.tables
             assert 'real_check_turn' not in old.tables['stocktracker.users'].c
     assert len(m.metadata_for_revision('20261020_0012').tables) == 17
-    assert len(m.metadata_for_revision(m.REVISION).tables) ==39
+    assert len(m.metadata_for_revision(m.REVISION).tables) ==40
 
 
 def test_job_lifecycle_is_not_a_network_or_observation_executor():

@@ -167,7 +167,7 @@ def test_connecting_happens_in_the_chat_and_the_website_sees_it(chat):
     assert 'Connected.' in texts[-2] and 'Start with one thing' in texts[-1]
     assert chat.world.call('POST', '/telegram/confirm').json() == {'linked': True}
     assert not any(r.url.path.endswith('getUpdates') for r in chat.phone.requests)
-    assert 'run out' in chat.write('/start ' + 'x' * 32)['text']
+    assert 'expired' in chat.write('/start ' + 'x' * 32)['text']
 
 
 def test_a_strangers_link_cannot_take_the_chat_without_a_yes(chat):
@@ -186,7 +186,7 @@ def test_a_shared_link_is_added_read_and_shown_with_its_photo(chat):
     assert card['photo'] == 'https://m.media-amazon.com/images/I/a._SL800_.jpg'
     assert [p['asin'] for p in items(chat)] == [ASIN]  # The website has it too.
     assert 'already watching' in chat.write(ASIN)['text'] and chat.phone.count('api.brightdata.com') == 1
-    assert 'not an Amazon.in product' in chat.write('https://www.amazon.com/dp/' + OTHER)['text']
+    assert 'n’t an Amazon.in or Flipkart product' in chat.write('https://www.amazon.com/dp/' + OTHER)['text']
 
 
 def test_the_limits_of_the_website_hold_in_the_chat(chat, monkeypatch):
@@ -355,8 +355,8 @@ def test_every_command_in_the_menu_answers(chat):
         before = max(chat.phone.chat)
         chat.write('/' + name + '@test_bot')
         assert max(chat.phone.chat) > before, name
-    assert 'did not understand' in chat.write('hello')['text']
-    assert 'did not understand' in chat.write('', photo=[{}])['text']
+    assert 'didn’t understand' in chat.write('hello')['text']
+    assert 'didn’t understand' in chat.write('', photo=[{}])['text']
 
 
 def test_an_unexpected_failure_says_sorry_and_is_not_repeated(chat, monkeypatch):

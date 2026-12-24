@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useAuth } from '../app/auth';
 import { AlertEmails, ChoosePassword, Forgot } from './Forgotten';
-import { PlainPage } from './Frame';
+import { Scene, useMember, Waiting } from './Frame';
+import { Bought } from './Bought';
 import { Home } from './Home';
-import { calm, Notice } from './parts';
+import { calm } from './parts';
+import { Privacy } from './Privacy';
 import { ProductPage } from './ProductPage';
 import { Products } from './Products';
 import { needsAccount, siteRoute, type SiteRoute } from './route';
@@ -14,7 +16,7 @@ import { SignIn } from './SignIn';
 import { AccountStore, DemoStore } from './source';
 import { Updates } from './Updates';
 
-const titles: Record<SiteRoute['page'], string> = { home: 'Is it a good price today?', products: 'My products', product: 'Product', updates: 'What changed', settings: 'Settings', login: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'New password', email: 'Price alerts by email', demo: 'Demo', 'demo-updates': 'Demo changes', 'demo-product': 'Demo product', missing: 'Page not found' };
+const titles: Record<SiteRoute['page'], string> = { home: 'Is it a good price today?', products: 'My products', product: 'Product', updates: 'What changed', bought: 'What you bought', settings: 'Settings', login: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'New password', email: 'Price alerts by email', demo: 'Demo', 'demo-updates': 'What changed in the demo', 'demo-product': 'Demo product', privacy: 'Privacy and terms', missing: 'Page not found' };
 function useHash() {
   const [hash, setHash] = useState(window.location.hash);
   useEffect(() => {
@@ -36,21 +38,22 @@ function useHash() {
   return hash;
 }
 function Page({ route }: { route: SiteRoute }) {
-  const auth = useAuth(), member = auth.status === 'authenticated' && auth.account;
+  const auth = useAuth(), member = auth.status === 'authenticated' && auth.account, signedIn = useMember();
   if (route.page === 'home') return <Home />;
   if (route.page === 'demo') return <Products />;
   if (route.page === 'demo-updates') return <Updates />;
   if (route.page === 'demo-product') return <ProductPage id={route.id} />;
   if (route.page === 'login' || route.page === 'register') return <SignIn key={route.page} register={route.page === 'register'} />;
+  if (route.page === 'privacy') return <Privacy />;
   if (route.page === 'forgot') return <Forgot />;
   if (route.page === 'reset') return <ChoosePassword key={route.code} code={route.code} />;
   if (route.page === 'email') return <AlertEmails key={route.action + route.code} action={route.action} code={route.code} />;
   if (needsAccount(route)) {
-    if (member) return route.page === 'product' ? <ProductPage id={route.id} /> : route.page === 'updates' ? <Updates /> : route.page === 'settings' ? <Settings /> : <Products />;
-    if (auth.status === 'checking') return <PlainPage><p role="status">Checking your sign-in…</p></PlainPage>;
-    return <PlainPage><h1 tabIndex={-1} className="headline">Not signed in.</h1>{auth.error && <Notice tone="error">{auth.error.message}</Notice>}<div className="actions"><button className="button" disabled={auth.checking} onClick={() => void auth.refresh()}>{auth.checking ? 'Looking…' : 'Try again'}</button><a className="button button-line" href="#/demo">Open the demo</a></div></PlainPage>;
+    if (member) return route.page === 'product' ? <ProductPage id={route.id} /> : route.page === 'updates' ? <Updates /> : route.page === 'bought' ? <Bought /> : route.page === 'settings' ? <Settings /> : <Products />;
+    if (auth.status === 'checking') return <Waiting words="Checking your sign-in." />;
+    return <Scene title="Not signed in." words={auth.error?.message ?? 'Sign in to see your products.'} tone="none" line="cut"><div className="actions"><button className="button" disabled={auth.checking} onClick={() => void auth.refresh()}>{auth.checking ? 'Looking…' : 'Try again'}</button><a className="button button-line" href="#/">Go to the home page</a></div></Scene>;
   }
-  return <PlainPage><h1 tabIndex={-1} className="headline">Nothing here.</h1><p>This address does not lead to a page.</p><a className="button" href="#/">Go to the home page</a></PlainPage>;
+  return <Scene title="Nothing here." words="This page doesn’t exist. The address may have a typing mistake." tone="none" line="cut"><div className="actions">{signedIn ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/">Go to the home page</a>}{signedIn ? <a className="button button-line" href="#/">Go to the home page</a> : <a className="button button-line" href="#/demo">Open the demo</a>}</div></Scene>;
 }
 export function Site() {
   // A public page has a real address, because LinkedIn and WhatsApp cannot read what comes after a #.
@@ -73,5 +76,5 @@ function Pages() {
   const page = <Page route={route} />;
   // The demo keeps its changes while moving between its pages. An account's data is dropped when the account changes.
   return <><a className="skip" href="#main" onClick={event => { event.preventDefault(); const main = document.getElementById('main'); main?.setAttribute('tabindex', '-1'); main?.focus(); }}>Skip to the page</a>
-    <DemoStore>{member && needsAccount(route) ? <AccountStore key={member}>{page}</AccountStore> : page}</DemoStore></>;
+    <DemoStore open={route.page.startsWith('demo')}>{member && needsAccount(route) ? <AccountStore key={member}>{page}</AccountStore> : page}</DemoStore></>;
 }
