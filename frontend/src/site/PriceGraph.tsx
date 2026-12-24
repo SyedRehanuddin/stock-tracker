@@ -43,7 +43,7 @@ export function PriceGraph({ points, target, name, sample = false }: { points: P
   });
   const lines = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const dates = small || span < 4 * DAY ? [begin, last] : [0, 1, 2, 3].map(n => begin + span * n / 3);
-  const now = priced.at(-1)!, current = picked === null ? null : shown[Math.min(picked, shown.length - 1)];
+  const now = priced.at(-1)!, word = shown.at(-1)!.price === null ? 'last' : 'now', current = picked === null ? null : shown[Math.min(picked, shown.length - 1)];
   const lowest = priced.findIndex(point => point.price === low);
   const lowEnd = priced.slice(lowest).findIndex(point => point.price !== low), lowMiddle = (Date.parse(priced[lowest].checked_at) + Date.parse(priced[lowEnd < 0 ? priced.length - 1 : lowest + lowEnd].checked_at)) / 2;
   const nowY = y(now.price) + 5, targetY = showTarget ? y(target) + 5 : 0, crowded = showTarget && Math.abs(nowY - targetY) < 22;
@@ -64,14 +64,14 @@ export function PriceGraph({ points, target, name, sample = false }: { points: P
   return <div className="graph">
     <div className="graph-bar"><p className="graph-read" aria-live="polite">{current ? <><b>{current.price === null ? 'Sold out' : inr(current.price)}</b> {moment(current.checked_at)}</> : <><b>{inr(low)}</b> lowest, <b>{inr(high)}</b> highest</>}</p>
       {total > 7 && <div className="choices" role="group" aria-label="Time shown">{ranges.filter(range => !range.days || range.days < total).map(range => <button key={range.name} type="button" aria-pressed={days === range.days} onClick={() => { setDays(range.days); setPicked(null); }}>{range.name}</button>)}</div>}</div>
-    <div ref={box} className={'graph-box' + (seen ? ' graph-seen' : '')}>{width > 0 && <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" tabIndex={0} aria-label={`${sample ? 'Sample price history' : 'Price history'} of ${name}. Lowest ${inr(low)}, highest ${inr(high)}, now ${inr(now.price)}${target === null ? '' : `, target ${inr(target)}`}. Use the arrow keys to read each check.`} onPointerMove={point} onPointerDown={point} onPointerLeave={() => setPicked(null)} onKeyDown={key} onBlur={() => setPicked(null)}>
+    <div ref={box} className={'graph-box' + (seen ? ' graph-seen' : '')}>{width > 0 && <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} role="img" tabIndex={0} aria-label={`${sample ? 'Sample price history' : 'Price history'} of ${name}. Lowest ${inr(low)}, highest ${inr(high)}, ${word} ${inr(now.price)}${target === null ? '' : `, target ${inr(target)}`}. Use the arrow keys to read each check.`} onPointerMove={point} onPointerDown={point} onPointerLeave={() => setPicked(null)} onKeyDown={key} onBlur={() => setPicked(null)}>
       {lines.map(value => <g key={value}><line className="graph-grid" x1={left} x2={width - right} y1={y(value)} y2={y(value)} /><text className="graph-axis" x={small ? 0 : left - 14} y={y(value) + (small ? -7 : 5)} textAnchor={small ? 'start' : 'end'}>{plain(value)}</text></g>)}
       {dates.map((time, index) => <text key={index} className="graph-axis" x={x(time)} y={height - 8} textAnchor={index === 0 ? 'start' : index === dates.length - 1 ? 'end' : 'middle'}>{span < DAY ? moment(time) : day(time)}</text>)}
       {showTarget && <line className="graph-target" x1={left} x2={width - right} y1={y(target)} y2={y(target)} />}
       <path key={days} className="graph-line" d={line} pathLength={1} />
       {!small && high !== low && low !== now.price && <text className="graph-note" x={Math.max(left + 60, x(lowMiddle))} y={y(low) + 24} textAnchor="middle">Lowest {inr(low)}</text>}
       <circle className="graph-now" cx={x(now.checked_at)} cy={y(now.price)} r={6} />
-      {!small && <><text className="graph-note graph-strong" x={width - right + 12} y={crowded && nowY <= targetY ? nowY - 10 : crowded ? nowY + 10 : nowY}>{inr(now.price)} now</text>{showTarget && <text className="graph-note" x={width - right + 12} y={crowded && nowY <= targetY ? targetY + 10 : crowded ? targetY - 10 : targetY}>{inr(target)} target</text>}</>}
+      {!small && <><text className="graph-note graph-strong" x={width - right + 12} y={crowded && nowY <= targetY ? nowY - 10 : crowded ? nowY + 10 : nowY}>{inr(now.price)} {word}</text>{showTarget && <text className="graph-note" x={width - right + 12} y={crowded && nowY <= targetY ? targetY + 10 : crowded ? targetY - 10 : targetY}>{inr(target)} target</text>}</>}
       {current && <g aria-hidden><line className="graph-cross" x1={x(current.checked_at)} x2={x(current.checked_at)} y1={top - 10} y2={bottom} />{current.price !== null && <circle className="graph-now" cx={x(current.checked_at)} cy={y(current.price)} r={6} />}</g>}
     </svg>}</div>
     {small && showTarget && <p className="graph-key"><span aria-hidden /> Your target, {inr(target)}</p>}

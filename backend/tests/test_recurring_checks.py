@@ -25,7 +25,7 @@ def test_claimed_request_still_cannot_execute_without_exact_true_dispatch_permis
 
 
 def test_recurring_schema_preserves_frozen_thirteen_and_legacy_nullable_observations():
-    assert ScriptDirectory.from_config(m.alembic_config()).get_heads() == ['20261224_0031']
+    assert ScriptDirectory.from_config(m.alembic_config()).get_heads() == ['20261224_0032']
     old = m.metadata_for_revision('20261021_0013')
     assert len(old.tables) == 18
     assert 'real_job_id' not in old.tables['stocktracker.stock_check_attempts'].c

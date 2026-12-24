@@ -9,6 +9,7 @@ import { ProductPage } from './ProductPage';
 import { Products } from './Products';
 import { needsAccount, siteRoute, type SiteRoute } from './route';
 import { Settings } from './Settings';
+import { SharedPage } from './SharedPage';
 import { SignIn } from './SignIn';
 import { AccountStore, DemoStore } from './source';
 import { Updates } from './Updates';
@@ -52,6 +53,11 @@ function Page({ route }: { route: SiteRoute }) {
   return <PlainPage><h1 tabIndex={-1} className="headline">Nothing here.</h1><p>This address does not lead to a page.</p><a className="button" href="#/">Go to the home page</a></PlainPage>;
 }
 export function Site() {
+  // A public page has a real address, because LinkedIn and WhatsApp cannot read what comes after a #.
+  const place = /^\/p\/([^/]+)$/.exec(window.location.pathname);
+  return place ? <SharedPage code={place[1]} /> : <Pages />;
+}
+function Pages() {
   const auth = useAuth(), route = siteRoute(useHash()), key = JSON.stringify(route), shown = useRef(key);
   const member = auth.status === 'authenticated' && auth.account ? auth.account.id : null;
   useEffect(() => {

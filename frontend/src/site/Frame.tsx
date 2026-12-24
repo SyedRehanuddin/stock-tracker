@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
 import { useAuth } from '../app/auth';
 
-export function Brand() {
-  return <a className="brand" href="#/" aria-label="Stock Tracker, home"><svg viewBox="0 0 30 30" width="30" height="30" aria-hidden><path d="M2 7h9v8h9v8h8" fill="none" stroke="currentColor" strokeWidth="5" /></svg><span>Stock Tracker</span></a>;
+export const Brand = () => <Mark href="#/" />;
+export function Mark({ href }: { href: string }) {
+  return <a className="brand" href={href} aria-label="Stock Tracker, home"><svg viewBox="0 0 30 30" width="30" height="30" aria-hidden><path d="M2 7h9v8h9v8h8" fill="none" stroke="currentColor" strokeWidth="5" /></svg><span>Stock Tracker</span></a>;
 }
 export function Header({ demo = false, current }: { demo?: boolean; current?: 'products' | 'updates' | 'settings' }) {
   const { status } = useAuth(), member = status === 'authenticated' && !demo;

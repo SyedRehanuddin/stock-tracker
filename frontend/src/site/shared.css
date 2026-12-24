@@ -1,0 +1,9 @@
+/* A public page. The price takes the place of the answer, and gets smaller when it has more digits. */
+.shared .one-answer .answer { font-size: min(22cqi, 34svh, calc(150cqi / var(--letters))); }
+.shared .one-main { padding-top: 24px; }
+.shared .one-tools { align-items: center; margin-top: clamp(28px, 6vh, 64px); font-weight: 500; }
+.shared-worth > .worth { padding-top: 0; padding-bottom: clamp(72px, 9vw, 140px); }
+.last > p { max-width: 34em; font-size: 1.111rem; font-weight: 500; }
+.top-shared .button { white-space: nowrap; }
+@media (max-width: 760px) { .top-shared { flex-wrap: wrap; gap: 6px 12px; padding-block: 10px; } .top-shared .button { padding-inline: 18px; } .shared .one-tools { align-items: flex-start; } .shared .one-tools .button { padding-inline: 26px; } }
+@media (max-width: 370px) { .top-shared .brand span { display: none; } }

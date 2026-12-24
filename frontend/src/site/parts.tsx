@@ -72,3 +72,12 @@ export function Photo({ product, className = '', morph = true }: { product: Prod
 export function Notice({ children, tone = 'plain' }: { children: ReactNode; tone?: 'plain' | 'error' }) {
   return <p className={'notice notice-' + tone} role={tone === 'error' ? 'alert' : 'status'}>{children}</p>;
 }
+/** Words to paste somewhere else. */
+export function CopyLine({ text, label }: { text: string; label: string }) {
+  const field = useRef<HTMLInputElement>(null), [note, setNote] = useState('');
+  async function copy() {
+    try { await navigator.clipboard.writeText(text); setNote('Copied.'); }
+    catch { field.current?.select(); setNote('Press Ctrl and C to copy it.'); }
+  }
+  return <><div className="copy-line"><input ref={field} readOnly value={text} aria-label={label} onFocus={event => event.target.select()} /><button type="button" className="button button-line" onClick={() => void copy()}>Copy</button></div><p className="small" role="status">{note}</p></>;
+}

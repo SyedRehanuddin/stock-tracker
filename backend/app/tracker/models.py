@@ -90,6 +90,17 @@ class TrackerWatch(IdentityMixin, CreatedMixin, Base):
     paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
 
 
+class TrackerShare(CreatedMixin, Base):
+    """The public link of one watched product. It goes with the watch, and a new link always gets a new code."""
+    __tablename__ = 'tracker_shares'
+    __table_args__ = (
+        UniqueConstraint('code', name='uq_tracker_shares_code'),
+        CheckConstraint("code ~ '^[A-Za-z0-9]{22}$'", name='code'),
+    )
+    watch_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey('stocktracker.tracker_watches.id', ondelete='CASCADE'), primary_key=True)
+    code: Mapped[str] = mapped_column(String(22), nullable=False)
+
+
 class TrackerAlert(IdentityMixin, CreatedMixin, Base):
     """A message to deliver by Telegram, email or both. Kept until sent, so a failed send is tried again."""
     __tablename__ = 'tracker_alerts'

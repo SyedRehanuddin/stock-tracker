@@ -49,7 +49,7 @@ export function Products() {
     {items.length > 1 && <div className="sort wrap"><span id="sort-by">Sort by</span><div className="choices" role="group" aria-labelledby="sort-by">{orders.map(({ id, name }) => <button key={id} type="button" aria-pressed={order === id} onClick={() => arrange(id)}>{name}</button>)}</div></div>}
     {items.length > 0 && <Strips products={items} order={order} sample={demo} history={history} href={item => `${base}/${item.id}`} />}
     {demo ? <section className="after wrap"><div><h2>This is a demo.</h2><p>The names, photos and prices were read from Amazon.in on {demoDate}. The targets, PIN codes and price history are samples. Nothing you change here is saved.</p></div><div className="actions"><a className="button" href="#/register">Create a free account</a><button className="button button-line" onClick={reload}>Reset the demo</button></div></section>
-      : <>{!telegram_linked && !email_alerts && items.length > 0 && <section className="nudge"><p><strong>You will not get any messages yet.</strong> Connect Telegram once and every product can reach you.</p><a className="button" href="#/settings">Connect Telegram</a></section>}
+      : <>{!telegram_linked && !email_alerts && items.length > 0 && <section className="nudge"><p><strong>You will not get any messages yet.</strong> Connect Telegram or turn on email once, and every product can reach you.</p><a className="button" href="#/settings">Open Settings</a></section>}
         <section className="after wrap">{items.length < capacity ? <AddProduct first={!items.length} /> : <div><h2>Your list is full.</h2><p>You can watch {capacity} products. Remove one to make room.</p></div>}</section></>}
   </>;
 }

@@ -3,7 +3,7 @@ import type { Point, Product } from '../lib/tracker';
 import { ago, answer, inr, plain, readAmount, shortName } from './answer';
 import { FullDetails, GoodPriceSection, useDetails } from './Details';
 import { Header, PlainPage } from './Frame';
-import { AnswerWords, Field, Notice, Photo } from './parts';
+import { AnswerWords, CopyLine, Field, Notice, Photo } from './parts';
 import { PriceGraph } from './PriceGraph';
 import { message, useStore } from './source';
 import { Stage } from './Stage';
@@ -39,6 +39,18 @@ function Messages({ product }: { product: Product }) {
   const { change } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   async function turn() { setBusy(true); setError(''); try { await change(product.id, { paused: !product.paused }); } catch (failure) { setError(message(failure)); } finally { setBusy(false); } }
   return <div className="messages"><p role="status">{product.paused ? 'Messages about this product are paused. Its price is still checked.' : 'You get messages about this product.'}</p><button className="button button-line" disabled={busy} onClick={() => void turn()}>{product.paused ? 'Start messages again' : 'Pause messages'}</button>{error && <Notice tone="error">{error}</Notice>}</div>;
+}
+function Share({ product }: { product: Product }) {
+  const { share } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false), [note, setNote] = useState('');
+  async function turn(on: boolean) {
+    setBusy(true); setError(''); setNote('');
+    try { await share(product.id, on); setNote(on ? '' : 'Stopped. The old link does not open any more.'); } catch (failure) { setError(message(failure)); } finally { setBusy(false); }
+  }
+  const link = product.share && `${window.location.origin}/p/${product.share}`;
+  return <div className="share"><h3>Public page</h3>
+    {link ? <><p>Anyone with this link can open it, without an account.</p><CopyLine text={link} label="Link to the public page" /><div className="actions"><a className="button button-line" href={link} target="_blank" rel="noreferrer">See the page</a><button className="button button-line" disabled={busy} onClick={() => void turn(false)}>Stop sharing</button></div></>
+      : <><p>Share the price and its history with a link. Your target, PIN code, name and other products stay private.</p><button className="button button-line" disabled={busy} onClick={() => void turn(true)}>{busy ? 'One moment…' : 'Make a public link'}</button></>}
+    <p role="status" className="share-note">{note}</p>{error && <Notice tone="error">{error}</Notice>}</div>;
 }
 function Remove({ product }: { product: Product }) {
   const { remove, base } = useStore(), [sure, setSure] = useState(false), [error, setError] = useState('');
@@ -107,7 +119,7 @@ function Open({ product: saved }: { product: Product }) {
     {more?.found && <GoodPriceSection product={product} found={more.found} />}
     <section className="past wrap"><h2>Every check, up close.</h2>{points ? <PriceGraph points={points} target={product.target} name={shortName(product)} sample={demo} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{demo && <p className="small">This history is a sample.</p>}</section>
     {more?.found ? <FullDetails product={product} found={more.found} /> : more?.error && <section className="full wrap"><Notice tone="error">{more.error}</Notice></section>}
-    <section className="more wrap"><div><h2>About it</h2><p>{product.name}</p><Facts product={product} rating={!more?.found?.checked_at} /></div><div><h2>Your settings</h2><Pin product={product} /><Messages product={product} />{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
+    <section className="more wrap"><div><h2>About it</h2><p>{product.name}</p><Facts product={product} rating={!more?.found?.checked_at} /></div><div><h2>Your settings</h2><Pin product={product} /><Messages product={product} />{!demo && <Share product={product} />}{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
   </>;
 }
 export function ProductPage({ id }: { id: string }) {

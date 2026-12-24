@@ -19,7 +19,7 @@ from ..live_prices import ProductError, expand_short_link, parse_target
 from .. import mail
 from . import insight, limits, telegram
 from .checker import KEEP_TRYING, SEND_ATTEMPTS, Checker, LimitReached
-from .models import TrackerAlert, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerTelegram, TrackerWatch
+from .models import TrackerAlert, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerShare, TrackerTelegram, TrackerWatch
 from .providers import CheckFailed, http_client, load_keys
 
 router = APIRouter(prefix='/api/tracker', tags=['tracker'])
@@ -66,6 +66,7 @@ class ProductView(BaseModel):
     pin: str | None
     target: Decimal | None
     paused: bool
+    share: str | None  # The code in the address of its public page, while there is one.
 
 
 class PricePoint(BaseModel):
@@ -197,11 +198,29 @@ def views(session, rows):
     ranges = {item_id: (low, high) for item_id, low, high in session.execute(
         select(TrackerPrice.item_id, func.min(TrackerPrice.price), func.max(TrackerPrice.price))
         .where(TrackerPrice.item_id.in_([item.id for _, item in rows])).group_by(TrackerPrice.item_id))}
+    shared = dict(session.execute(select(TrackerShare.watch_id, TrackerShare.code)
+                                  .where(TrackerShare.watch_id.in_([watch.id for watch, _ in rows]))).all())
     return [ProductView(id=watch.id, asin=item.asin, url=f'https://www.amazon.in/dp/{item.asin}', name=item.name,
         image_url=item.image_url, price=item.price, list_price=item.list_price, available=item.available,
         rating=item.rating, ratings_count=item.ratings_count, checked_at=item.checked_at, failed_checks=item.failures,
         lowest=ranges.get(item.id, (None, None))[0], highest=ranges.get(item.id, (None, None))[1],
-        pin=watch.pin, target=watch.target_price, paused=watch.paused) for watch, item in rows]
+        pin=watch.pin, target=watch.target_price, paused=watch.paused,
+        share=shared.get(watch.id)) for watch, item in rows]
+
+
+def price_points(session, item):
+    rows = session.scalars(select(TrackerPrice).where(TrackerPrice.item_id == item.id)
+                           .order_by(TrackerPrice.checked_at.desc()).limit(HISTORY_LIMIT)).all()
+    return [PricePoint(checked_at=r.checked_at, price=r.price, available=r.available) for r in reversed(rows)]
+
+
+def all_details(session, item):
+    rows = session.execute(select(TrackerPrice.checked_at, TrackerPrice.price).where(
+        TrackerPrice.item_id == item.id, TrackerPrice.checked_at > utc_now() - timedelta(days=insight.WINDOW_DAYS))
+        .order_by(TrackerPrice.checked_at)).all()
+    saved = session.get(TrackerDetail, item.id)
+    return Details(**(saved.data | {'checked_at': saved.checked_at} if saved else {}), good_price=insight.good_price(
+        rows, price=item.price, available=item.available, list_price=item.list_price))
 
 
 @router.get('/products', response_model=ProductList)
@@ -278,21 +297,14 @@ def remove(watch_id: UUID, token: str = Depends(require_token), tracker: Service
 def history(watch_id: UUID, token: str = Depends(require_token), tracker: Service = Depends(service)):
     with tracker.scope() as session:
         _, item = owned(session, tracker.user(session, token), watch_id)
-        rows = session.scalars(select(TrackerPrice).where(TrackerPrice.item_id == item.id)
-                               .order_by(TrackerPrice.checked_at.desc()).limit(HISTORY_LIMIT)).all()
-        return [PricePoint(checked_at=r.checked_at, price=r.price, available=r.available) for r in reversed(rows)]
+        return price_points(session, item)
 
 
 @router.get('/products/{watch_id}/details', response_model=Details)
 def product_details(watch_id: UUID, token: str = Depends(require_token), tracker: Service = Depends(service)):
     with tracker.scope() as session:
         _, item = owned(session, tracker.user(session, token), watch_id)
-        rows = session.execute(select(TrackerPrice.checked_at, TrackerPrice.price).where(
-            TrackerPrice.item_id == item.id, TrackerPrice.checked_at > utc_now() - timedelta(days=insight.WINDOW_DAYS))
-            .order_by(TrackerPrice.checked_at)).all()
-        saved = session.get(TrackerDetail, item.id)
-        return Details(**(saved.data | {'checked_at': saved.checked_at} if saved else {}), good_price=insight.good_price(
-            rows, price=item.price, available=item.available, list_price=item.list_price))
+        return all_details(session, item)
 
 
 @router.get('/updates', response_model=list[Update])

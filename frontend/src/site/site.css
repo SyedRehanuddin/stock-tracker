@@ -219,6 +219,8 @@ label { font-weight: 600; }
 .line-form { grid-template-columns: minmax(0, 220px) auto; justify-content: start; align-items: end; gap: 12px; margin-bottom: 26px; }
 .line-form p { grid-column: 1 / -1; }
 .more > div > .text-button, .remove { display: block; }
+.share { margin-block: 26px; padding-block: 22px; border-block: 1px solid var(--line); }
+.share h3 { font-size: 1.111rem; font-weight: 750; line-height: 1.25; } .share > * + * { margin-top: 12px; } .share-note:empty { margin: 0; }
 .remove { margin-top: 6px; }
 .remove p { margin-bottom: 14px; font-weight: 600; }
 

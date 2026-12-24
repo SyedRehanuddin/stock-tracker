@@ -19,6 +19,8 @@ export interface Store {
   change: (id: string, settings: WatchSettings) => Promise<Product>;
   remove: (id: string) => Promise<void>;
   check: (id: string) => Promise<Product>;
+  /** Make or stop the public page of a product. */
+  share: (id: string, on: boolean) => Promise<Product>;
   setTelegram: (linked: boolean) => void;
   setEmail: (on: boolean) => void;
 }
@@ -64,6 +66,7 @@ export function AccountStore({ children }: { children: ReactNode }) {
     change: async (id, settings) => { const next = await guard(tracker.change(id, settings)); setList(old => swap(old, next)); return next; },
     remove: async id => { await guard(tracker.remove(id)); setList(old => old && { ...old, items: old.items.filter(item => item.id !== id) }); },
     check: async id => { const next = await guard(tracker.check(id)); setList(old => swap(old, next)); return next; },
+    share: async (id, on) => { const next = await guard(on ? tracker.share(id) : tracker.unshare(id)); setList(old => swap(old, next)); return next; },
     setTelegram: linked => setList(old => old && { ...old, telegram_linked: linked }),
     setEmail: on => setList(old => old && { ...old, email_alerts: on }),
   }), [list, error, reload, history, details, updates, guard, tracker]);
@@ -78,7 +81,7 @@ export function DemoStore({ children }: { children: ReactNode }) {
   const store = useMemo<Store>(() => ({
     demo: true, base: '#/demo', list: { items, capacity: 5, telegram_linked: true, email_alerts: false, email_ready: false }, error: '', reload: () => setItems(demoProducts),
     history: sampleHistory, details: sampleDetails, updates: async () => demoUpdates(items),
-    add: refuse, check: refuse,
+    add: refuse, check: refuse, share: refuse,
     change: async (id, settings) => {
       const current = items.find(item => item.id === id);
       if (!current) throw new AuthError('not-found', 'This product is not in the demo.');

@@ -29,6 +29,7 @@ The screenshots show the demo: real names, photos and prices from 23 December 20
 - Sends alerts for target prices, restocks, and price drops on products without a target, on Telegram, by email or both.
 - Works from the Telegram chat too: share a product to the bot to add it, then change its target, see its price chart, pause its messages or remove it with buttons. It is the same account as the website.
 - Can also tell you about the lowest price so far, a drop of 10% or more, or a new seller, and send a weekly summary. Each is off until you turn it on in Settings or with `/alerts` in the chat. Quiet hours hold messages back until they end.
+- Can make a public page for one product: a link anyone can open without an account, with a preview for LinkedIn and WhatsApp. It shows the price history and nothing about you, and it stops when you say so.
 - Looks the price up again for your PIN code before a target or restock alert, while free lookups last. If it can't, the message says so.
 
 ## How it works

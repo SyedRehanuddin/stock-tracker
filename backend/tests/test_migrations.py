@@ -75,7 +75,7 @@ def test_initial_revision_is_discoverable_and_offline_sql_has_all_six_tables():
     buffer=StringIO()
     config=m.alembic_config(output_buffer=buffer)
     scripts=ScriptDirectory.from_config(config)
-    assert scripts.get_heads()==['20261224_0031']
+    assert scripts.get_heads()==['20261224_0032']
     command.upgrade(config,'head',sql=True)
     sql=buffer.getvalue()
     for table in ('users','products','user_subscriptions','stock_check_attempts','notification_outbox','user_settings','alembic_version'):

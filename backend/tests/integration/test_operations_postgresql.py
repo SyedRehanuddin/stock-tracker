@@ -22,12 +22,12 @@ def inspect(target,action,**kwargs):
 def test_database_diagnostics_reuse_actual_schema_and_permission_checks(databases,role):
     target=databases.app_target if role=='application' else databases.migration_target
     result=inspect(target,'database')
-    assert result['revision']=='20261224_0031' and len(result['tables'])==38
-    assert result['constraints']==290 and result['non_primary_indexes']==78
+    assert result['revision']=='20261224_0032' and len(result['tables'])==39
+    assert result['constraints']==294 and result['non_primary_indexes']==79
     assert result['database']=='stocktracker_v2_test' and result['current_role']==target.role==result['session_role']
     assert result['read_only'] is True and result['drift'] is False and result['permissions']=='RESTRICTED'
     assert result['server_version']=='18.6'
-    assert len(result['constraint_names'])==290 and len(result['index_names'])==78
+    assert len(result['constraint_names'])==294 and len(result['index_names'])==79
 
 
 @pytest.mark.parametrize('action',['status','database','scheduler','notifications','retention'])
@@ -114,7 +114,7 @@ def test_dual_ledgers_and_legacy_email_ambiguity_count_work_once(email_graph):
     assert result['ambiguity_review_work']==1 and result['channels']['EMAIL']['ambiguous_needs_review']==1
     retention=inspect(w.databases.app_target,'retention')
     assert retention['deletions_planned']==0 and retention['unresolved_ambiguities_retained']==1
-    assert retention['retained']['shared_observations']==3 and len(retention['storage'])==38
+    assert retention['retained']['shared_observations']==3 and len(retention['storage'])==39
 
 
 def test_wrong_authenticated_target_rejected_without_changes(databases):

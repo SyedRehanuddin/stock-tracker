@@ -84,8 +84,8 @@ def test_missing_or_duplicate_usd_diagnostics_fail_closed(name):
 def test_usd_migration_keeps_sixteen_historical_billing_shapes_unchanged():
     from alembic.script import ScriptDirectory
     from backend.app.database import migrations as m
-    assert ScriptDirectory.from_config(m.alembic_config()).get_heads() == ['20261224_0031']
-    for revision in (r for r in m.REVISION_TABLES if r not in {'20261023_0017','20261024_0018','20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261027_0023','20261028_0024','20261029_0025','20261101_0026', '20261223_0027','20261224_0028','20261224_0029','20261224_0030',m.REVISION}):
+    assert ScriptDirectory.from_config(m.alembic_config()).get_heads() == ['20261224_0032']
+    for revision in (r for r in m.REVISION_TABLES if r not in {'20261023_0017','20261024_0018','20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261027_0023','20261028_0024','20261029_0025','20261101_0026', '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031',m.REVISION}):
         old = m.metadata_for_revision(revision)
         for name in ('provider_quota_windows','provider_quota_reservations'):
             if 'stocktracker.'+name in old.tables:
@@ -98,7 +98,7 @@ def test_usd_migration_keeps_sixteen_historical_billing_shapes_unchanged():
         for name in ('provider_quota_windows','provider_quota_reservations'))
     old = m.metadata_for_revision('20261023_0016')
     assert 'source_origin' in old.tables['stocktracker.real_check_jobs'].c
-    assert len(old.tables) == 22 and len(latest.tables) ==38
+    assert len(old.tables) == 22 and len(latest.tables) ==39
     previous=m.metadata_for_revision('20261023_0017')
     assert len(previous.tables)==22 and all('billing_unit' in previous.tables['stocktracker.'+name].c for name in ('provider_quota_windows','provider_quota_reservations'))
 

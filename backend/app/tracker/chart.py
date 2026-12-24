@@ -24,11 +24,17 @@ class Pen:
             font.set_variation_by_axes([weight, width])
         return self.fonts[spec]
 
+    def parts(self, words, size, weight, width):
+        """The rupee sign is in the second font file."""
+        return [(part, self.font('latin-ext' if part == '₹' else 'latin', size, weight, width))
+                for part in words.replace('₹', '\0₹\0').split('\0') if part]
+
+    def length(self, words, size, weight, width):
+        return sum(font.getlength(part) for part, font in self.parts(words, size, weight, width)) / FINE
+
     def text(self, x, y, words, size, weight=500, width=100, right=False):
-        """The rupee sign is in the second font file. y is the line the letters stand on."""
-        parts = [(part, self.font('latin-ext' if part == '₹' else 'latin', size, weight, width))
-                 for part in words.replace('₹', '\0₹\0').split('\0') if part]
-        length = sum(font.getlength(part) for part, font in parts) / FINE
+        """y is the line the letters stand on."""
+        parts, length = self.parts(words, size, weight, width), self.length(words, size, weight, width)
         x -= length if right else 0
         for part, font in parts:
             self.draw.text((x * FINE, y * FINE), part, INK, font, anchor='ls')
@@ -37,6 +43,11 @@ class Pen:
 
     def line(self, points, width):
         self.draw.line([(x * FINE, y * FINE) for x, y in points], INK, width * FINE, joint='curve')
+
+
+def plain_name(name):
+    """Without the letters and signs the font does not have."""
+    return ' '.join(''.join(c for c in name if ord(c) < 0x180 or c in '–—’‘“”').split())
 
 
 def nice_step(span):
@@ -57,8 +68,7 @@ def draw(product, points):
     tone, words, _ = answer(product)
     image = Image.new('RGB', (WIDTH * FINE, HEIGHT * FINE), TONES[tone])
     pen = Pen(image)
-    name = ''.join(c for c in short_name(product.name, product.asin) if ord(c) < 0x180 or c in '–—’‘“”')  # What the font has.
-    pen.text(SIDE, 92, ' '.join(name.split()), 38, 600)
+    pen.text(SIDE, 92, plain_name(short_name(product.name, product.asin)), 38, 600)
     pen.text(SIDE - 6, 226, words, 136, 900, {'buy': 125, 'near': 112, 'wait': 84}.get(tone, 80))
     facts = [('Now' if product.available else 'Last price', product.price), ('Target', product.target), ('Lowest', min(p.price for p in points if p.price is not None))]
     for index, (name, value) in enumerate((name, value) for name, value in facts if value is not None):

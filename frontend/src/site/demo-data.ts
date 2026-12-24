@@ -3,7 +3,7 @@ import { photoUrl, type Point, type Product } from '../lib/tracker';
 /** Names, photos, prices and ratings were read from Amazon.in on 23 December 2026. Targets, PIN codes and the price history are samples. */
 export const demoDate = '23 December 2026';
 const checked = '2026-12-23T16:15:00Z';
-const base = { available: true, checked_at: checked, failed_checks: 0, paused: false };
+const base = { available: true, checked_at: checked, failed_checks: 0, paused: false, share: null };
 type Step = [daysAgo: number, price: number];
 const samples: { product: Omit<Product, 'lowest' | 'highest' | 'url' | 'id'> & { id: string }; steps: Step[] }[] = [
   { product: { ...base, id: 'earbuds', asin: 'B0GQTSHLLR', name: 'OnePlus Nord Buds 4 Pro', image_url: photoUrl('https://m.media-amazon.com/images/I/51LRQwB1VhL._SL1500_.jpg'), price: 4599, list_price: 4999, rating: 4.2, ratings_count: 3227, pin: '110001', target: 4399 },

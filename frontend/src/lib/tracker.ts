@@ -6,6 +6,7 @@ export interface Product {
   price: number | null; list_price: number | null; available: boolean | null;
   rating: number | null; ratings_count: number | null; checked_at: string | null; failed_checks: number;
   lowest: number | null; highest: number | null; pin: string | null; target: number | null; /** No messages about it. The price is still checked. */ paused: boolean;
+  /** The code in the address of its public page, while there is one. */ share: string | null;
 }
 export interface Point { checked_at: string; price: number | null; available: boolean }
 /** early: too few days to say. none: there is no price now. */
@@ -21,6 +22,8 @@ export interface Update {
   kind: UpdateKind; at: string; product_id: string | null; name: string | null; before: number | null; after: number | null;
   seller_before: string | null; seller: string | null; text: string | null; status: 'sent' | 'waiting' | 'not-sent' | null; /** How a message was sent. */ by: ('telegram' | 'email')[];
 }
+/** A public page: everything anyone with the link may see. */
+export interface Shared { product: Product; points: Point[]; details: Details }
 export interface ProductList { items: Product[]; capacity: number; telegram_linked: boolean; email_alerts: boolean; /** Whether this site can send email at all. */ email_ready: boolean }
 export interface WatchSettings { pin?: string | null; target?: string | null; paused?: boolean }
 /** What a person hears about besides their target and restocks. Quiet hours are whole hours in India, both set or neither. */
@@ -53,6 +56,7 @@ export function photoUrl(value: string | null): string | null {
     return url.href.replace(/\._[^/]*_(?=\.(?:jpg|jpeg|png|webp)$)/i, '._SL800_');
   } catch { return null; }
 }
+const shareCode = (value: unknown): string | null => typeof value === 'string' && /^[A-Za-z0-9]{22}$/.test(value) ? value : null;
 export function product(value: unknown): Product {
   if (!record(value) || typeof value.id !== 'string' || !new RegExp(`^${id}$`, 'i').test(value.id) || typeof value.asin !== 'string' || !/^[A-Z0-9]{10}$/.test(value.asin) ||
       value.available !== null && typeof value.available !== 'boolean' || typeof value.failed_checks !== 'number') throw unexpected();
@@ -60,7 +64,7 @@ export function product(value: unknown): Product {
     id: value.id, asin: value.asin, url: 'https://www.amazon.in/dp/' + value.asin, name: words(value.name), image_url: photoUrl(words(value.image_url)),
     price: number(value.price), list_price: number(value.list_price), available: value.available, rating: number(value.rating),
     ratings_count: number(value.ratings_count), checked_at: value.checked_at === null ? null : time(value.checked_at), failed_checks: value.failed_checks,
-    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true,
+    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true, share: shareCode(value.share),
   };
 }
 function productList(value: unknown): ProductList {
@@ -119,6 +123,12 @@ function choices(value: unknown): AlertChoices {
   if ((from === null) !== (until === null) || [from, until].some(hour => hour !== null && (!Number.isInteger(hour) || hour > 23))) throw unexpected();
   return { lowest: on('lowest'), big_drop: on('big_drop'), new_seller: on('new_seller'), weekly: on('weekly'), quiet_from: from, quiet_until: until };
 }
+/** Read without signing in. The product gets a made-up id and no settings, because it is nobody's in particular here. */
+export function shared(value: unknown): Shared {
+  if (!record(value) || !record(value.product)) throw unexpected();
+  const nobody = { id: '00000000-0000-4000-8000-000000000000', failed_checks: 0, pin: null, target: null, paused: false, share: null };
+  return { product: product({ ...value.product, ...nobody }), points: points(value.points), details: details(value.details) };
+}
 export function createTracker(send: TrackerSend) {
   const at = (watch: string) => '/api/tracker/products/' + watch;
   return {
@@ -130,6 +140,8 @@ export function createTracker(send: TrackerSend) {
     change: async (watch: string, settings: WatchSettings) => product(await send('PATCH', at(watch), settings)),
     remove: async (watch: string) => { await send('DELETE', at(watch)); },
     check: async (watch: string) => product(await send('POST', at(watch) + '/check')),
+    share: async (watch: string) => product(await send('POST', at(watch) + '/share')),
+    unshare: async (watch: string) => product(await send('DELETE', at(watch) + '/share')),
     telegramLink: async () => {
       const value = await send('POST', '/api/tracker/telegram/link');
       if (!record(value) || typeof value.url !== 'string' || !value.url.startsWith('https://t.me/') || typeof value.minutes !== 'number') throw unexpected();

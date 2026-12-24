@@ -38,8 +38,10 @@ const cases: Case[] = [
   { name: 'Steel Water Bottle', price: '1000.00', target: '1000.00', image: 'usual', history: 30, lowest: '100.00', highest: '1000.00' },
 ];
 const now = Date.parse('2026-12-23T10:00:00Z');
+/** The code in the address of a public page. */
+const link = (n: number) => String(n).padStart(22, 'aB3');
 const row = (item: Case, n: number) => ({ id: uuid(n), asin: 'B0TEST' + String(n).padStart(4, '0'), url: '', name: item.name, image_url: item.image && `${photos}${item.image}.png`, price: item.price, list_price: item.list ?? null, available: item.available === undefined ? true : item.available,
-  rating: 4.3, ratings_count: 1234567, checked_at: item.checked === false ? null : new Date(now).toISOString(), failed_checks: n % 2, lowest: item.lowest ?? item.price, highest: item.highest ?? item.price, pin: null, target: item.target });
+  rating: 4.3, ratings_count: 1234567, checked_at: item.checked === false ? null : new Date(now).toISOString(), failed_checks: n % 2, lowest: item.lowest ?? item.price, highest: item.highest ?? item.price, pin: null, target: item.target, share: n % 2 ? link(n) : null });
 const past = (item: Case) => Array.from({ length: item.history }, (_, k) => ({ checked_at: new Date(now - (item.history - 1 - k) * 6 * 3600_000).toISOString(), price: item.price === null ? null : k === item.history - 1 ? item.price : Math.floor(k / Math.max(1, item.history / 20)) % 3 ? item.highest ?? item.price : item.lowest ?? item.price, available: item.price !== null }));
 
 /** The longest, the emptiest and the usual reply for the lower part of the product page. */
@@ -62,6 +64,7 @@ async function serve(page: Page, baseURL: string, shown: Case[], linked = true) 
   await page.route(secure + '/**', async route => {
     const url = new URL(route.request().url()), path = url.pathname, reply = (json: unknown, status = 200) => route.fulfill({ status, json });
     if (!path.startsWith('/api/')) { const file = await fetch(baseURL + path + url.search); return route.fulfill({ status: file.status, contentType: file.headers.get('content-type') ?? undefined, body: Buffer.from(await file.arrayBuffer()) }); }
+    if (path.startsWith('/api/tracker/shared/')) { const n = cases.findIndex((_, k) => path.endsWith(link(k + 1))) + 1; return n ? reply({ product: row(cases[n - 1], n), points: past(cases[n - 1]), details: { ...more(n, cases[n - 1]), delivery: [], options: [] } }) : reply({ detail: 'x' }, 404); }
     if (path.endsWith('/csrf')) return reply({ csrf_token: 'x' });
     if (path === '/api/auth/me') return reply({ id: uuid(99), email: 'a.very.long.address.that.somebody.really.uses.every.day@mail.department.example.com', role: 'MEMBER', status: 'ACTIVE', created_at: '2026-10-19T10:00:00Z' });
     if (path === '/api/auth/sessions') return reply({ items: [1, 2].map(n => ({ id: uuid(n), created_at: '2026-12-20T10:00:00Z', expires_at: '2027-01-20T10:00:00Z', revoked_at: null, current: n === 1, status: 'ACTIVE' })), next_cursor: null });
@@ -146,6 +149,16 @@ async function everyPage(page: Page, baseURL: string, label: string) {
     await expect(page.locator('.one-photo .photo')).toHaveClass(new RegExp('photo-' + ({ missing: 'failed', pale: 'plain', coloured: 'plain', transparent: 'plain' }[item.image ?? 'missing'] ?? 'clean')));
     await look(page, `${label} product ${n + 1} ${item.name?.slice(0, 12) ?? 'no name'}`, wrong);
   }
+  for (const [n, item] of cases.entries()) {
+    await page.goto(`${secure}/p/${link(n + 1)}`);
+    await expect(page.locator('.shared h1')).toBeVisible();
+    await expect(page.locator('.worth-words')).toBeVisible();
+    await page.evaluate(() => document.querySelectorAll('details').forEach(part => { part.open = true; }));
+    await look(page, `${label} public ${n + 1} ${item.name?.slice(0, 12) ?? 'no name'}`, wrong);
+  }
+  await page.goto(`${secure}/p/${link(99)}`);
+  await expect(page.locator('h1')).toHaveText('This link has ended.');
+  await look(page, `${label} public ended`, wrong);
   for (const [name, shown] of [['empty', []], ['first five', cases.slice(0, 5)], ['last five', cases.slice(5)]] as [string, Case[]][]) {
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await serve(page, baseURL, shown, false);

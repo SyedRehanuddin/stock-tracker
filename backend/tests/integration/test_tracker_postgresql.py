@@ -402,7 +402,7 @@ def test_two_runs_at_once_do_not_check_twice(world):
     assert world.checker().run()['checked'] == 1 and world.checker().run()['due'] == 0
 
 
-@pytest.mark.parametrize('before', ['20261224_0028','20261224_0029','20261224_0030', '20261223_0027', '20261101_0026'])
+@pytest.mark.parametrize('before', ['20261224_0028','20261224_0029','20261224_0030','20261224_0031', '20261223_0027', '20261101_0026'])
 def test_downgrade_and_upgrade_only_touch_the_new_tables(databases, before):
     from alembic import command
     with databases.migration.connect() as c:

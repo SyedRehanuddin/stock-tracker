@@ -1,0 +1,167 @@
+"""A public page for one product, made and stopped by the person who watches it.
+
+Whoever has the link sees what Amazon shows everyone plus our saved prices. Nothing about the person is read
+here, and nothing here asks a price service.
+"""
+from datetime import datetime
+from decimal import Decimal
+from html import escape
+import re
+import secrets
+import string
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Response
+from pydantic import BaseModel
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+
+from ..auth.dependencies import require_token
+from ..auth.service import AuthFailure
+from ..database.models import AccountStatus, User
+from ..database.session import build_session_factory, session_scope
+from . import cards, poster
+from .models import TrackerItem, TrackerShare, TrackerWatch
+from .routes import Details, PricePoint, ProductView, Service, all_details, owned, price_points, service, views
+
+router = APIRouter(prefix='/api/tracker', tags=['public pages'])
+# Letters and digits only: chat apps leave a `-` or `_` at the end out of the link. 22 of them cannot be guessed.
+LETTERS, LENGTH = string.ascii_letters + string.digits, 22
+CODE = re.compile(f'[A-Za-z0-9]{{{LENGTH}}}')
+
+
+class SharedProduct(BaseModel):
+    """Not ProductView: a field added there for its owner must never appear here by itself."""
+    asin: str
+    name: str | None
+    image_url: str | None
+    price: Decimal | None
+    list_price: Decimal | None
+    available: bool | None
+    rating: Decimal | None
+    ratings_count: int | None
+    checked_at: datetime | None
+    lowest: Decimal | None
+    highest: Decimal | None
+
+
+class Shared(BaseModel):
+    product: SharedProduct
+    points: list[PricePoint]
+    details: Details
+
+
+def find(session, code):
+    """The product behind a link, or None. A closed account's links stop too."""
+    return session.scalar(select(TrackerItem).join(TrackerWatch, TrackerWatch.item_id == TrackerItem.id)
+        .join(TrackerShare, TrackerShare.watch_id == TrackerWatch.id).join(User, User.id == TrackerWatch.user_id)
+        .where(TrackerShare.code == code, User.status == AccountStatus.ACTIVE)) if CODE.fullmatch(code) else None
+
+
+def read(session, item):
+    points, details = price_points(session, item), all_details(session, item)
+    details.delivery, details.options = [], []  # Delivery depends on the place, and other versions are for members.
+    known = [point.price for point in points if point.price is not None]
+    return Shared(points=points, details=details, product=SharedProduct(asin=item.asin, name=item.name,
+        image_url=item.image_url, price=item.price, list_price=item.list_price, available=item.available,
+        rating=item.rating, ratings_count=item.ratings_count, checked_at=item.checked_at,
+        lowest=min(known, default=None), highest=max(known, default=None)))
+
+
+@router.get('/shared/{code}', response_model=Shared)
+def shared(code: str, tracker: Service = Depends(service)):
+    with tracker.scope() as session:
+        item = find(session, code)
+        if item is None:
+            raise AuthFailure(404, 'This link does not work any more.')
+        return read(session, item)
+
+
+@router.post('/products/{watch_id}/share', response_model=ProductView)
+def start(watch_id: UUID, token: str = Depends(require_token), tracker: Service = Depends(service)):
+    """Asking again gives the same link."""
+    with tracker.scope() as session:
+        row = owned(session, tracker.user(session, token), watch_id)
+        session.execute(insert(TrackerShare).values(watch_id=watch_id, code=''.join(secrets.choice(LETTERS) for _ in range(LENGTH)))
+                        .on_conflict_do_nothing(index_elements=[TrackerShare.watch_id]))
+        return views(session, [row])[0]
+
+
+@router.delete('/products/{watch_id}/share', response_model=ProductView)
+def stop(watch_id: UUID, token: str = Depends(require_token), tracker: Service = Depends(service)):
+    with tracker.scope() as session:
+        row = owned(session, tracker.user(session, token), watch_id)
+        session.execute(delete(TrackerShare).where(TrackerShare.watch_id == watch_id))
+        return views(session, [row])[0]
+
+
+def verdict(product, good):
+    """Its colour and one sentence. The page says the same (frontend/src/site/SharedPage.tsx)."""
+    if product.checked_at is None or not product.available or product.price is None:
+        return 'none', 'There is no price right now.' if product.checked_at else 'The first price is on its way.'
+    return {
+        'lowest': ('buy', f'The lowest price in {good.days} days.'), 'low': ('buy', 'Less than it usually costs.'),
+        'usual': ('wait', 'About what it usually costs.'), 'high': ('wait', 'More than it usually costs.'),
+    }.get(good.kind, ('none', 'Too early to say if that is a good price.'))
+
+
+def headline(product):
+    """What the picture says in the largest letters."""
+    if product.checked_at is None:
+        return 'No price yet'
+    return cards.inr(product.price) if product.available and product.price is not None else 'Sold out'
+
+
+def tags(found, address):
+    """What LinkedIn, WhatsApp and others read. They keep a copy for days, so the price carries its date."""
+    product, day = found.product, found.product.checked_at and poster.day(found.product.checked_at)
+    name = cards.short_name(product.name, product.asin)
+    title = f'{name}: {headline(product)}' + (f' on {day}' if day else '')
+    words = verdict(product, found.details.good_price)[1]
+    if product.lowest is not None and product.lowest != product.highest:
+        words += f' Between {cards.inr(product.lowest)} and {cards.inr(product.highest)} so far.'
+    words += ' See the price history on Amazon.in, checked about every six hours.'
+    picture = f'{address}.png?v={int(product.checked_at.timestamp()) if product.checked_at else 0}'
+    pairs = [('name', 'description', words), ('name', 'robots', 'noindex'), ('property', 'og:type', 'website'),
+             ('property', 'og:site_name', 'Stock Tracker'), ('property', 'og:title', title), ('property', 'og:description', words),
+             ('property', 'og:url', address), ('property', 'og:image', picture), ('property', 'og:image:type', 'image/png'),
+             ('property', 'og:image:width', str(poster.WIDTH)), ('property', 'og:image:height', str(poster.HEIGHT)),
+             ('property', 'og:image:alt', f'{title}. {words}'), ('name', 'twitter:card', 'summary_large_image')]
+    return f'<title>{escape(title)} | Stock Tracker</title>' + ''.join(
+        f'<meta {kind}="{key}" content="{escape(value)}">' for kind, key, value in pairs)
+
+
+def pages(index, engine, origin):
+    """The page and its preview picture. The page is the usual one with its title and preview filled in."""
+    routes = APIRouter()
+    plain = re.sub(r'<title>.*?</title>|<meta name="description"[^>]*>', '', index, flags=re.S)
+
+    def look(code):
+        with session_scope(build_session_factory(engine())) as session:
+            item = find(session, code)
+            return item and read(session, item)
+
+    def picture(code: str):
+        found = look(code)
+        if found is None:
+            return Response(status_code=404)
+        return Response(poster.draw(cards.short_name(found.product.name, found.product.asin), headline(found.product),
+            *verdict(found.product, found.details.good_price), found.product.checked_at,
+            tuple((point.checked_at, point.price) for point in found.points)), media_type='image/png')
+
+    def page(code: str):
+        status, head = 200, ''
+        try:
+            found = look(code) if CODE.fullmatch(code) else None
+            if found is None:
+                status, head = 404, '<title>Link not working | Stock Tracker</title><meta name="robots" content="noindex">'
+            else:
+                head = tags(found, f'{origin}/p/{code}')
+        except Exception as error:  # The page still opens and says that the server had a problem.
+            print(f'A public page could not be read ({type(error).__name__}).', flush=True)
+            status, head = 503, '<title>Stock Tracker</title>'
+        return Response(plain.replace('</head>', head + '</head>', 1), status, media_type='text/html')
+
+    routes.add_api_route('/p/{code}.png', picture, methods=['GET', 'HEAD'], include_in_schema=False)
+    routes.add_api_route('/p/{code}', page, methods=['GET', 'HEAD'], include_in_schema=False)
+    return routes

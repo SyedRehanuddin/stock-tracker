@@ -25,7 +25,7 @@ from .database.config import DatabaseSettings
 from .database.safety import Target, assert_permissions, hosted_database
 from .database.session import build_engine
 from .main import create_app
-from .tracker import telegram
+from .tracker import sharing, telegram
 from .tracker.checker import Checker
 from .tracker.providers import http_client, load_keys
 
@@ -37,12 +37,15 @@ ALLOWED = [(set(methods.split()), re.compile(path)) for methods, path in (
     ('POST', r'/api/browser/auth/(?:register|login|logout)'),
     ('POST', r'/api/browser/auth/password/(?:forgot|reset)'),
     ('POST', r'/api/browser/auth/email/(?:confirm|stop)'),
+    ('GET HEAD', r'/p/[A-Za-z0-9._-]{1,80}'),  # Anything in that shape gets a page, so a link cut short is explained.
     ('GET', r'/api/auth/(?:me|sessions)'),
     ('DELETE', rf'/api/auth/sessions/{ID}'),
     ('POST', r'/api/auth/(?:logout-all|change-password|deactivate)'),
     ('GET POST', r'/api/tracker/products'),
     ('PATCH DELETE', rf'/api/tracker/products/{ID}'),
     ('GET', rf'/api/tracker/products/{ID}/(?:history|details)'),
+    ('POST DELETE', rf'/api/tracker/products/{ID}/share'),
+    ('GET', r'/api/tracker/shared/[A-Za-z0-9]{22}'),
     ('GET', r'/api/tracker/updates'),
     ('POST', rf'/api/tracker/products/{ID}/check'),
     ('POST', r'/api/tracker/telegram/(?:link|confirm)'),
@@ -300,6 +303,7 @@ def create(environ=None, pages=PAGES):
     index = (pages / 'index.html').read_text(encoding='utf-8')  # Also turns Windows line ends into plain ones.
     router.add_api_route('/', lambda: Response(index, media_type='text/html'), methods=['GET', 'HEAD'])
     application.include_router(router)
+    application.include_router(sharing.pages(index, engine, origin.rstrip('/')))
     application.mount('/', StaticFiles(directory=pages))
     application.state.stop_runs = Event()
     if runs.on:

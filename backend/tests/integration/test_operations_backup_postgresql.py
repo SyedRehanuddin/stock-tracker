@@ -20,14 +20,14 @@ def test_real_empty_test_dump_has_migration_data_and_full_offline_readability(da
     assert result['backup_produced'] is True and result['integrity']=='HASH_MATCH'
     assert result['archive_readability']=='OFFLINE_FULL_READ_PASSED'
     assert result['actual_restore']=='ACTUAL_RESTORE_NOT_TESTED' and result['restore_executed'] is False
-    assert result['schema_tables']==result['table_data_entries']==39
-    assert result['key_constraint_entries']==85  # includes Alembic PK in addition to 84 application keys
-    assert result['foreign_key_entries']==54 and result['explicit_index_entries']==32
+    assert result['schema_tables']==result['table_data_entries']==40
+    assert result['key_constraint_entries']==87  # includes Alembic PK in addition to 86 application keys
+    assert result['foreign_key_entries']==55 and result['explicit_index_entries']==32
     assert result['tools']=={'pg_dump':'18.6','pg_restore':'18.6'}
     folder=backup.safe_destination(label,must_exist=True)
     assert {p.name for p in folder.iterdir()}=={'archive.dump','manifest.json'}
     manifest=json.loads((folder/'manifest.json').read_text())
-    assert manifest['business_rows']==0 and manifest['revision']=='20261224_0031'
+    assert manifest['business_rows']==0 and manifest['revision']=='20261224_0032'
     private_value_absent=databases.app_target.settings.url.password not in json.dumps(manifest)
     assert private_value_absent, 'Private connection material found; details withheld.'
     from backend.app.operations.cli import main
