@@ -79,7 +79,7 @@ describe('account security transport', () => {
     const actions = [
       { kind: 'logout-all' as const, current_password: 'shared password' },
       { kind: 'change-password' as const, current_password: 'shared password', new_password: 'new private password' },
-      { kind: 'deactivate' as const, current_password: 'shared password', confirmation: 'DEACTIVATE' as const },
+      { kind: 'delete-account' as const, current_password: 'shared password', confirmation: 'DELETE' as const },
       { kind: 'revoke' as const, sessionId: id, current: true },
     ];
     for (const action of actions) {
@@ -142,11 +142,11 @@ describe('account security transport', () => {
   it('sends the exact password-change and deactivation inputs without retaining action metadata', async () => {
     const { client, seen } = fixture([csrf(), json(account), noContent(), csrf(), json(account), noContent()]);
     await client.securityAction({ kind: 'change-password', current_password: 'old', new_password: '  new long password  ' }, id);
-    await client.securityAction({ kind: 'deactivate', current_password: 'private', confirmation: 'DEACTIVATE' }, id);
+    await client.securityAction({ kind: 'delete-account', current_password: 'private', confirmation: 'DELETE' }, id);
     expect(seen[2].path).toBe('/api/auth/change-password');
     expect(JSON.parse(String(seen[2].init.body))).toEqual({ current_password: 'old', new_password: '  new long password  ' });
-    expect(seen[5].path).toBe('/api/auth/deactivate');
-    expect(JSON.parse(String(seen[5].init.body))).toEqual({ current_password: 'private', confirmation: 'DEACTIVATE' });
+    expect(seen[5].path).toBe('/api/auth/delete-account');
+    expect(JSON.parse(String(seen[5].init.body))).toEqual({ current_password: 'private', confirmation: 'DELETE' });
   });
 });
 
@@ -175,9 +175,9 @@ describe('account security session state', () => {
   it('clears stale React identity without writing or replaying when cookies silently changed owner', async () => {
     const { session, seen } = fixture([csrf(), json(account), csrf(), json({ ...account, id: other })]);
     await session.refresh();
-    expect(await session.securityAction({ kind: 'deactivate', current_password: 'shared password', confirmation: 'DEACTIVATE' })).toBe(false);
+    expect(await session.securityAction({ kind: 'delete-account', current_password: 'shared password', confirmation: 'DELETE' })).toBe(false);
     expect(session.getSnapshot()).toMatchObject({ status: 'unavailable', account: null, needsCheck: true, busy: false });
-    expect(await session.securityAction({ kind: 'deactivate', current_password: 'shared password', confirmation: 'DEACTIVATE' })).toBe(false);
+    expect(await session.securityAction({ kind: 'delete-account', current_password: 'shared password', confirmation: 'DELETE' })).toBe(false);
     expect(seen.map(call => call.init.method)).toEqual(['GET', 'GET', 'GET', 'GET']);
   });
   it.each([
@@ -247,7 +247,7 @@ describe('account security session state', () => {
   it.each([
     { kind: 'logout-all' as const, current_password: 'private' },
     { kind: 'change-password' as const, current_password: 'private', new_password: 'new private password' },
-    { kind: 'deactivate' as const, current_password: 'private', confirmation: 'DEACTIVATE' as const },
+    { kind: 'delete-account' as const, current_password: 'private', confirmation: 'DELETE' as const },
   ])('clears authenticated state on a confirmed all-session action', async input => {
     const { session, seen } = fixture([csrf(), json(account), csrf(), json(account), noContent()]);
     await session.refresh();

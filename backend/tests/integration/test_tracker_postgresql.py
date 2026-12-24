@@ -37,6 +37,7 @@ class Internet:
     def __init__(self):
         self.price, self.stock, self.pin_price = 1000, 'In stock', None
         self.left, self.telegram_works, self.clair_works, self.asa_works = 5000, True, True, True
+        self.variant = 'ACCFIRSTONESHOWN'  # What Flipkart shows when a link names no colour or size.
         self.requests, self.messages, self.updates, self.more = [], [], [], {}
         self.fuller, self.fuller_works, self.fuller_asked = {}, True, 0
 
@@ -52,7 +53,8 @@ class Internet:
         if host == 'api.brightdata.com':
             asin = json.loads(request.content)[0]['url'].rsplit('/', 1)[1]
             if asin.startswith('itm'):
-                return httpx2.Response(200, json=[{'sku': asin[3:].upper(), 'name': 'Flipkart product', 'price': price, 'currency': 'INR',
+                asin, _, variant = asin.partition('?pid=')
+                return httpx2.Response(200, json=[{'sku': asin[3:].upper(), 'variant_id': variant or self.variant, 'name': 'Flipkart product', 'price': price, 'currency': 'INR',
                                                    'availability': 1 if price else 2}])
             fuller = request.url.params['dataset_id'] == providers.BRIGHTDATA_FULLER
             self.fuller_asked += fuller
@@ -459,16 +461,47 @@ def test_flipkart_products_are_watched_like_the_others(world):
         assert world.add(product=wrong).status_code == 422, wrong
     world.link()
     mine = world.add(product='Look: ' + link, target='950').json()
-    assert (mine['asin'], mine['url']) == (code, f'https://www.flipkart.com/product/p/{code}')
+    asin, address = code + '-ACCHH98VEHBAHRYH', f'https://www.flipkart.com/product/p/{code}?pid=ACCHH98VEHBAHRYH'
+    assert (mine['asin'], mine['url']) == (asin, address)
     assert world.add(product=f'https://dl.flipkart.com/dl/x/p/{code.upper()}'.replace('ITM', 'itm')).status_code == 409
     assert world.call('PATCH', '/products/' + mine['id'], json={'pin': PIN}).status_code == 422
     world.run(); world.run()
     assert world.internet.fuller_asked == 0 and world.call('GET', '/products').json()['items'][0]['price'] == '1000.00'
     world.internet.price = 940
     world.run()
-    assert world.internet.messages[-1][1].endswith(f'https://www.flipkart.com/product/p/{code}')
+    assert world.internet.messages[-1][1].endswith(address)
     alert = next(u for u in world.call('GET', '/updates').json() if u['kind'] == 'alert')
     assert alert['product_id'] == mine['id'] and alert['name'] == 'Flipkart product'
+
+
+def test_each_flipkart_colour_or_size_is_its_own_product(world):
+    link = 'https://www.flipkart.com/samsung-galaxy-m35/p/itm94360d23ec184'
+    grey, blue = (f'itm94360d23ec184-{pid}' for pid in ('MOBH2ZAYYUN63FV7', 'MOBH2Z9ZNJKYDE4D'))
+    assert world.add(product=link + '?pid=MOBH2Z9ZNJKYDE4D&cmpid=product.share.pp').json()['asin'] == blue
+    assert world.add(product=link + '?lid=LSTMOB&amp;pid=MOBH2ZAYYUN63FV7').json()['asin'] == grey
+    assert world.add(product=link).status_code == 409 and world.add(product=blue).status_code == 409
+    assert world.add(1, product=link).json()['asin'] in (blue, grey)  # Joins one that is checked already.
+    world.run()
+    asked = {json.loads(r.content)[0]['url'].split('pid=')[1] for r in world.internet.requests if r.url.path.endswith('/scrape')}
+    assert asked == {'MOBH2ZAYYUN63FV7', 'MOBH2Z9ZNJKYDE4D'}
+
+
+def test_a_flipkart_link_without_a_colour_keeps_the_first_one_it_showed(world):
+    world.link()
+    code, first = 'itm44a79f0efcfdd', 'itm44a79f0efcfdd-ACCFIRSTONESHOWN'
+    assert world.add(product=f'https://www.flipkart.com/tee/p/{code}', target='1000').json()['asin'] == code
+    world.run()
+    assert world.call('GET', '/products').json()['items'][0]['asin'] == first
+    assert world.internet.messages[-1][1].endswith('?pid=ACCFIRSTONESHOWN')
+    assert next(u for u in world.call('GET', '/updates').json() if u['kind'] == 'alert')['product_id']
+    world.internet.variant = 'ACCANOTHERCOLOUR'
+    world.run()
+    assert world.call('GET', '/products').json()['items'][0]['asin'] == first
+    # The first one shown is followed already: this one waits as it is instead of stopping the run.
+    world.internet.variant = 'ACCFIRSTONESHOWN'
+    with world.databases.application.begin() as c:
+        c.execute(TrackerItem.__table__.insert().values(id=uuid4(), asin=code, failures=0, next_check_at=datetime.now(UTC)))
+    assert world.run()['failed'] == 0
 
 
 def test_updates_list_what_changed_for_this_person(world):

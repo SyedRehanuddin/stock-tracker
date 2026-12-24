@@ -25,10 +25,11 @@ The screenshots show the demo: real names, photos and prices from 24 December 20
 - Sorts your products by distance from target, price, biggest drop or newest, each with a small price graph.
 - Draws the price history with its lowest and highest price. Once it has prices from 14 days, it says whether today's price is good compared with the usual one, and suggests a target that is worth waiting for.
 - Shows photos, features, ratings and the seller, and for Amazon products also what buyers like and dislike and what other sellers and versions cost, when Amazon gives it.
+- Follows the colour or size you chose when the Flipkart link names one. If it doesn't, it stays with the first one it sees.
 - Lists what changed on an **Updates** page: prices, stock, sellers and alerts.
 - Remembers what you bought and what you paid, compares it with the usual price, and tells you if it gets clearly cheaper soon after.
 - Sends alerts for target prices, restocks, and price drops on products without a target, on Telegram, by email or both. Email starts only after you confirm the address, and every email has a link that stops it.
-- Works from the Telegram chat too: share a product to the bot to add it, then change its target, see its price chart, pause its messages or remove it with buttons. It is the same account as the website.
+- Works from the Telegram chat too: share a product to the bot to add it, then set a target with one press, save what you paid with **I bought it**, see its price chart, pause its messages or remove it. It is the same account as the website.
 - Can also tell you about the lowest price so far, a drop of 10% or more, or a new seller, and send a weekly summary. Each is off until you turn it on in Settings or with `/alerts` in the chat. Quiet hours hold messages back until they end.
 - Can make a public page for one product: a link anyone can open without an account, with a preview for LinkedIn and WhatsApp. It shows the price history and nothing about you, and it stops when you say so.
 - Looks an Amazon price up again for your PIN code before a target or restock alert, while free lookups last. If it can't, the message says so.
@@ -71,6 +72,7 @@ Two problems shaped the design:
 - A forgotten password is replaced through a link sent by email or Telegram. It works once, for 30 minutes. The answer never tells whether an email has an account, and no link is stored.
 - The site's [privacy and terms page](https://stock-tracker-v2-mzcr.onrender.com/#/privacy) says in plain words what is saved and which services see it.
 - Price alerts are emailed only after someone opens the link sent to that address, and they stop at 100 emails a day so password links always have room.
+- **Delete my account** in Settings erases your email address, password, products, targets, PIN codes, purchases, messages and Telegram connection at once. Only the shared product prices stay, because they name nobody. Backups and messages already delivered can still hold your data.
 - Every product request checks its owner. The public server answers only a short list of addresses.
 - Keys are kept in the host's settings, not in this repository.
 

@@ -2,7 +2,7 @@ export type AccountSecurityAction =
   | { kind: 'revoke'; sessionId: string; current: boolean }
   | { kind: 'logout-all'; current_password: string }
   | { kind: 'change-password'; current_password: string; new_password: string }
-  | { kind: 'deactivate'; current_password: string; confirmation: 'DEACTIVATE' };
+  | { kind: 'delete-account'; current_password: string; confirmation: 'DELETE' };
 export interface AccountSession {
   id: string;
   created_at: string;
@@ -16,11 +16,11 @@ const uuid = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
 const validId = (value: unknown): value is string => typeof value === 'string' && new RegExp('^' + uuid + '$').test(value);
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const invalid = () => new Error('Invalid account security contract');
-export const accountSecurityProxyPattern = '^/api/auth/(?:sessions(?:\\?limit=20(?:&cursor=' + uuid + ')?|/' + uuid + ')?|logout-all|change-password|deactivate)$';
+export const accountSecurityProxyPattern = '^/api/auth/(?:sessions(?:\\?limit=20(?:&cursor=' + uuid + ')?|/' + uuid + ')?|logout-all|change-password|delete-account)$';
 export function accountSecurityPathAllowed(method: string | undefined, path: string): boolean {
   if (method === 'GET') return new RegExp('^/api/auth/sessions(?:\\?limit=20(?:&cursor=' + uuid + ')?)?$').test(path);
   if (method === 'DELETE') return new RegExp('^/api/auth/sessions/' + uuid + '$').test(path);
-  return method === 'POST' && ['/api/auth/logout-all', '/api/auth/change-password', '/api/auth/deactivate'].includes(path);
+  return method === 'POST' && ['/api/auth/logout-all', '/api/auth/change-password', '/api/auth/delete-account'].includes(path);
 }
 export function accountSessionsPath(cursor?: string | null): string {
   if (cursor !== undefined && cursor !== null && !validId(cursor)) throw invalid();
@@ -37,7 +37,7 @@ export function accountSecurityRequest(action: AccountSecurityAction): { method:
   if (!password(action.current_password)) throw invalid();
   if (action.kind === 'logout-all' && keys === 'current_password,kind') return { method: 'POST', path: '/api/auth/logout-all', body: { current_password: action.current_password } };
   if (action.kind === 'change-password' && keys === 'current_password,kind,new_password' && password(action.new_password, true) && action.new_password !== action.current_password) return { method: 'POST', path: '/api/auth/change-password', body: { current_password: action.current_password, new_password: action.new_password } };
-  if (action.kind === 'deactivate' && keys === 'confirmation,current_password,kind' && action.confirmation === 'DEACTIVATE') return { method: 'POST', path: '/api/auth/deactivate', body: { current_password: action.current_password, confirmation: 'DEACTIVATE' } };
+  if (action.kind === 'delete-account' && keys === 'confirmation,current_password,kind' && action.confirmation === 'DELETE') return { method: 'POST', path: '/api/auth/delete-account', body: { current_password: action.current_password, confirmation: 'DELETE' } };
   throw invalid();
 }
 const timestamp = (value: unknown): value is string => typeof value === 'string' && value.length <= 40 && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));

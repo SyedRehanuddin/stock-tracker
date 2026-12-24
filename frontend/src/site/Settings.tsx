@@ -23,7 +23,7 @@ function Sessions() {
   return <ul className="sessions">{active.map(session => <li key={session.id}><span><strong>{session.current ? 'This browser' : 'Another browser'}</strong>Signed in {moment(session.created_at)}</span>{!session.current && <button className="text-button" disabled={busy || checking} onClick={() => void securityAction({ kind: 'revoke', sessionId: session.id, current: false }).then(ok => { if (ok) setRound(n => n + 1); })}>Sign it out</button>}</li>)}</ul>;
 }
 /** One form for the three actions that need the password again. */
-function Confirmed({ title, warning, button, kind }: { title: string; warning: string; button: string; kind: 'change-password' | 'logout-all' | 'deactivate' }) {
+function Confirmed({ title, warning, button, kind }: { title: string; warning: string; button: string; kind: 'change-password' | 'logout-all' | 'delete-account' }) {
   const auth = useAuth(), [error, setError] = useState('');
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -31,15 +31,15 @@ function Confirmed({ title, warning, button, kind }: { title: string; warning: s
     const next = String(values.get('next') ?? '');
     form.reset(); setError('');
     if (kind === 'change-password' && next !== values.get('again')) { setError('The two new passwords don’t match. Type them again.'); return; }
-    if (kind === 'deactivate' && values.get('word') !== 'DEACTIVATE') { setError('Type DEACTIVATE in capital letters to go on.'); return; }
-    const action: AccountSecurityAction = kind === 'change-password' ? { kind, current_password, new_password: next } : kind === 'deactivate' ? { kind, current_password, confirmation: 'DEACTIVATE' } : { kind, current_password };
+    if (kind === 'delete-account' && values.get('word') !== 'DELETE') { setError('Type DELETE in capital letters to go on.'); return; }
+    const action: AccountSecurityAction = kind === 'change-password' ? { kind, current_password, new_password: next } : kind === 'delete-account' ? { kind, current_password, confirmation: 'DELETE' } : { kind, current_password };
     try { accountSecurityRequest(action); } catch { setError(kind === 'change-password' ? 'The new password needs 15 to 128 characters and must be different from the old one.' : 'Type your current password.'); return; }
     if (!await auth.securityAction(action)) setError('That didn’t work. Check your current password and try again.');
   }
   return <details className="guarded"><summary>{title}</summary><form onSubmit={event => void submit(event)}><p>{warning}</p>
     <label>Current password<input name="current" type="password" autoComplete="current-password" required maxLength={256} /></label>
     {kind === 'change-password' && <><label>New password, at least 15 characters<input name="next" type="password" autoComplete="new-password" required maxLength={256} /></label><label>New password again<input name="again" type="password" autoComplete="new-password" required maxLength={256} /></label></>}
-    {kind === 'deactivate' && <label>Type DEACTIVATE<input name="word" autoComplete="off" required maxLength={10} /></label>}
+    {kind === 'delete-account' && <label>Type DELETE<input name="word" autoComplete="off" required maxLength={6} /></label>}
     <button className="button" disabled={auth.busy || auth.checking}>{auth.busy ? 'Working…' : button}</button>{error && <Notice tone="error">{auth.error?.message ?? error}</Notice>}</form></details>;
 }
 const Row = ({ title, children }: { title: string; children: ReactNode }) => <section className="setting"><h2>{title}</h2><div>{children}</div></section>;
@@ -53,6 +53,6 @@ export function Settings() {
     <Row title="Appearance"><div className="choices" role="group" aria-label="Appearance">{looks.map(([value, name]) => <button key={value} type="button" aria-pressed={preference === value} onClick={() => setPreference(value)}>{name}</button>)}</div></Row>
     <Row title="Account"><p>Signed in as <strong className="email">{auth.account?.email}</strong></p><button className="button" disabled={auth.busy} onClick={() => void auth.logout()}>Sign out</button></Row>
     <Row title="Where you are signed in"><Sessions /></Row>
-    <Row title="Security"><Confirmed kind="change-password" title="Change password" button="Change password" warning="This signs you out in every browser, this one too. Then sign in with the new password." /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="This signs you out in every browser, this one too." /><Confirmed kind="deactivate" title="Close my account" button="Close my account" warning="This signs you out everywhere and stops all checks and messages. You can’t sign in again, and you can’t undo this yourself." /></Row>
+    <Row title="Security"><Confirmed kind="change-password" title="Change password" button="Change password" warning="This signs you out in every browser, this one too. Then sign in with the new password." /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="This signs you out in every browser, this one too." /><Confirmed kind="delete-account" title="Delete my account" button="Delete my account" warning="This deletes your email address, password, products, targets, PIN codes, purchases, messages and Telegram connection. Links you shared stop working. You can’t undo this." /></Row>
   </PlainPage>;
 }

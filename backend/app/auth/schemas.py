@@ -77,6 +77,10 @@ class DeactivateInput(ReauthenticateInput):
     confirmation: Literal['DEACTIVATE']
 
 
+class DeleteAccountInput(ReauthenticateInput):
+    confirmation: Literal['DELETE']
+
+
 class SessionResponse(BaseModel):
     id: UUID
     created_at: datetime

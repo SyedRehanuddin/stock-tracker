@@ -22,7 +22,7 @@ def inspect(target,action,**kwargs):
 def test_database_diagnostics_reuse_actual_schema_and_permission_checks(databases,role):
     target=databases.app_target if role=='application' else databases.migration_target
     result=inspect(target,'database')
-    assert result['revision']=='20261224_0033' and len(result['tables'])==40
+    assert result['revision']=='20261224_0034' and len(result['tables'])==40
     assert result['constraints']==298 and result['non_primary_indexes']==81
     assert result['database']=='stocktracker_v2_test' and result['current_role']==target.role==result['session_role']
     assert result['read_only'] is True and result['drift'] is False and result['permissions']=='RESTRICTED'

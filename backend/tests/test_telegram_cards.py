@@ -9,7 +9,7 @@ from PIL import Image
 import pytest
 
 from backend.app.auth.service import AuthFailure
-from backend.app.tracker import cards, chart
+from backend.app.tracker import cards, chart, checker
 from backend.app.tracker.bot import amount
 from backend.app.tracker.routes import product_code
 
@@ -36,7 +36,8 @@ def test_amounts_people_type(typed, read):
 
 @pytest.mark.parametrize('text', ['B0TESTAAA1', ' b0testaaa1 ', 'https://www.amazon.in/dp/B0TESTAAA1',
     'https://www.amazon.in/OnePlus-Buds/dp/B0TESTAAA1/ref=sr_1_1?crid=2&keywords=buds%20pro&th=1&psc=1', 'amazon.in/gp/product/B0TESTAAA1?x=1',
-    'Buds 4 Pro https://m.amazon.in/gp/aw/d/B0TESTAAA1/?social_share=cm_sw. Bye', 'https://www.amazon.in/%E0%A4%AC/dp/B0TESTAAA1'])
+    'Buds 4 Pro https://m.amazon.in/gp/aw/d/B0TESTAAA1/?social_share=cm_sw. Bye', 'https://www.amazon.in/%E0%A4%AC/dp/B0TESTAAA1',
+    'https://www.amazon.in/clp/B0TESTAAA1?lv=shuf&dplnk=Y&ref=cm_sw_r_cso_cp_apan_clp_X1'])
 def test_a_product_is_found_in_any_of_its_links(text):
     assert product_code(text) == 'B0TESTAAA1'
 
@@ -71,3 +72,71 @@ def test_a_chart_needs_two_checks_and_one_price():
     for prices in ((4999, 4599), (None, 5, None, 5), ('0.01', 99999999), (500,) * 1500):
         image = Image.open(BytesIO(chart.draw(product(name='बड्स Buds'), points(*prices))))
         assert image.size == (1200, 1000) and image.format == 'PNG'
+
+
+def pressed(card):
+    return [b['text'] for row in card.buttons for b in row]
+
+
+def good(**more):
+    return SimpleNamespace(seller=None, good_price=SimpleNamespace(**{'kind': 'low', 'days': 60, 'usual': D('4799'), 'lowest': D('4299'), 'highest': D('4999'),
+        'list_price_seen': True, 'target': D('4299'), 'target_days': 6} | more))
+
+
+def test_a_product_without_a_target_offers_prices_at_once():
+    card = cards.product(product(target=None), good())
+    assert pressed(card)[:2] == ['₹4,299, worth waiting for', '₹4,130, 10% less']  # 5% less is too much like the first.
+    assert 'on 6 of 60 days' in card.text and 'What do you want to pay?' in card.text
+    assert pressed(cards.product(product(target=None)))[:2] == ['₹4,360, 5% less', '₹4,130, 10% less']
+    assert 'worth waiting for' not in cards.target(product(target=D('4299')), good()).text
+    assert len(cards.product(product(), good()).buttons) == 4
+    assert 'What do you want to pay?' not in cards.product(product(target=None, available=False), good()).text
+
+
+def test_an_advertised_price_it_never_had_is_not_shown():
+    assert '<s>₹9,999</s>' in cards.product(product(list_price=D('9999')), good()).text
+    assert '9,999' not in cards.product(product(list_price=D('9999')), good(list_price_seen=False)).text
+
+
+def test_the_list_starts_with_what_is_closest_to_buying():
+    kinds = [product(available=False), product(target=None), product(), product(price=D('4000'))]
+    assert sorted(kinds, key=cards.closeness) == kinds[::-1]
+    assert 'All 5 places are used' in cards.products(kinds + kinds[:1], 5, 'https://x').text
+
+
+@pytest.mark.parametrize('before, after, words', [({}, {}, 'still the same'), ({'price': D('4799')}, {}, 'It was ₹4,799 before.'),
+    ({'available': False}, {}, 'back in stock'), ({}, {'available': False}, 'It sold out'), ({'checked_at': None, 'price': None}, {}, 'From now on')])
+def test_a_check_says_what_it_found(before, after, words):
+    assert words in cards.checked(product(**before), product(**after))
+
+
+def purchase(**more):
+    return product(**{'paid': D('4599'), 'usual': D('4799'), 'bought_at': NOW, 'follow_until': NOW + timedelta(days=10), 'days': 60} | more)
+
+
+def test_purchases_say_how_good_the_price_was():
+    assert 'You paid ₹4,599.' in cards.was_bought(purchase(), 'https://x').text and '3 January' in cards.was_bought(purchase(), 'https://x').text
+    assert 'cheaper' not in cards.was_bought(purchase(follow_until=None), 'https://x').text
+    assert [cards.on_the_day(purchase(**m)) for m in ({}, {'paid': D('4799')}, {'paid': D('5000')}, {'usual': None, 'highest': D('4999')}, {'usual': None})] == [
+        '₹200 less than its usual price', 'Its usual price', '₹201 more than its usual price', '₹400 below the highest price I saw', None]
+    many = cards.purchases([purchase(name='A very long name ' * 9, price=D('4000'))] * 100, 'https://x').text
+    assert 'You saved ₹20,000.' in many and 'The other 90 are on the website' in many and len(many) < 4096
+    assert 'You saved' not in cards.purchases([purchase(paid=D('9999'))], 'https://x').text
+
+
+def test_an_alert_about_something_bought_has_its_photo_and_no_dead_buttons():
+    message = 'Cheaper than you paid\nBuds 4 Pro | 55dB\nPrice: ₹4,099.00\nYou paid: ₹4,599.00\nIf you can still return it.\nhttps://www.amazon.in/dp/B0TESTAAA1'
+    card = cards.alert(message, None, product(image_url='https://m.media-amazon.com/images/I/a.jpg'), D('4099'), None)
+    assert card.text.startswith('<b>Cheaper than you paid: ₹4,099</b>\nBuds 4 Pro\n') and card.photo
+    assert pressed(card) == ['Open on Amazon', 'What you bought']
+
+
+@pytest.mark.parametrize('reason, headline', [('At or below your target price', 'Buy it'), ('Back in stock', 'Back in stock'),
+    ('Price dropped', 'The price dropped'), ('Cheaper than you paid', 'Cheaper than you paid'), ('New seller', 'New seller'),
+    ('Lowest price in the 9 days we have checked', 'Lowest price in the 9 days we have checked')])
+def test_the_price_joins_the_headline_only_in_the_chat(reason, headline):
+    """The Updates page reads the saved text, whose first line must stay the bare reason."""
+    saved = checker.alert_text(reason, 'B0TESTAAA1', 'Buds 4 Pro', D('4099'), D('4100'), None, False)
+    assert saved.split('\n')[:3] == [reason, 'Buds 4 Pro', 'Price: ₹4,099.00']
+    first = cards.alert(saved, SimpleNamespace(id=uuid4()), product(), None, None).text.split('\n')[0]
+    assert f'<b>{headline}: ₹4,099</b>' in first

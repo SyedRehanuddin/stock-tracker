@@ -6,7 +6,7 @@ import re
 from unicodedata import normalize
 from urllib.parse import urlsplit
 
-PHOTO_HOSTS = {'m.media-amazon.com', 'images-eu.ssl-images-amazon.com', 'rukminim1.flixcart.com', 'rukminim2.flixcart.com'}
+PHOTO_HOSTS = {'m.media-amazon.com', 'images-eu.ssl-images-amazon.com', 'rukmini1.flixcart.com', 'rukmini2.flixcart.com', 'rukminim1.flixcart.com', 'rukminim2.flixcart.com'}
 # Shown elsewhere on the page, or long postal addresses nobody shops by.
 SKIP_SPEC = re.compile(r'contact|best sellers rank|customer reviews|^asin$|unit of measure|^date first'
                        r'|^manufacturer$|^number of (items|packs)$|^item type name$|^global trade|^unit count$', re.I)

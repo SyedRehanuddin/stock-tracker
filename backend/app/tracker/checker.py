@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.exc import IntegrityError
 
 from .. import mail
 from ..database.base import utc_now
@@ -173,6 +174,7 @@ class Checker:
             item = session.get(TrackerItem, item_id)
             if item is None:
                 raise CheckFailed('The product is no longer tracked')
+            asin = self._pin_down(session, item, seen)
             was_available, old_price, before = item.available, item.price, item.checked_at
             people = [(w.id, w.user_id, w.pin, w.target_price, w.pin_rejected_price,
                        decide(was_available=was_available, old_price=old_price, alerted_price=w.alerted_price,
@@ -202,6 +204,10 @@ class Checker:
             message = alert and alert_text(alert, asin, seen.name, price, target, pin, confirmed, more)
             results.append((watch_id, target, pin, message, remember, new_rejected))
         with self._scope() as session:
+            # People first, as everywhere: someone who is closing their account must not stop this check for the others.
+            session.execute(select(User.id).where(User.id.in_(select(TrackerWatch.user_id).where(TrackerWatch.item_id == item_id)
+                .union(select(TrackerPurchase.user_id).where(TrackerPurchase.item_id == item_id)))).order_by(User.id)
+                .with_for_update(read=True, key_share=True))
             item = session.scalar(select(TrackerItem).where(TrackerItem.id == item_id).with_for_update())
             if item is None:
                 raise CheckFailed('The product is no longer tracked')
@@ -229,6 +235,18 @@ class Checker:
             if seen.available:
                 self._tell_buyers(session, item, now)
         return seen
+
+    @staticmethod
+    def _pin_down(session, item, seen):
+        """A Flipkart address without a colour or size could show another one next time. The first one seen stays."""
+        if seen.code and seen.code != item.asin and session.scalar(select(TrackerItem.id).where(TrackerItem.asin == seen.code)) is None:
+            try:
+                with session.begin_nested():
+                    session.execute(update(TrackerItem).where(TrackerItem.id == item.id).values(asin=seen.code))
+            except IntegrityError:
+                return item.asin  # Someone added that one just now.
+            return seen.code
+        return item.asin
 
     @staticmethod
     def _extras(session, item_id, user_ids, seen):
@@ -271,12 +289,12 @@ class Checker:
 
     @staticmethod
     def _about(session, alert):
-        """The product an alert is about, as this person watches it now, with its lowest price and newest seller."""
-        row = session.execute(select(TrackerWatch, TrackerItem).join(TrackerItem, TrackerItem.id == TrackerWatch.item_id)
-            .where(TrackerWatch.user_id == alert.user_id, TrackerItem.asin == insight.alert_product(alert.message))).one_or_none()
-        if row is None:
+        """The product an alert is about, with its lowest price and newest seller. `watch` is None when this person
+        bought it or removed it."""
+        item = session.scalar(select(TrackerItem).where(TrackerItem.asin == insight.alert_product(alert.message)))
+        if item is None:
             return None, None, None, None
-        watch, item = row
+        watch = session.scalar(select(TrackerWatch).where(TrackerWatch.user_id == alert.user_id, TrackerWatch.item_id == item.id))
         lowest = session.scalar(select(func.min(TrackerPrice.price)).where(TrackerPrice.item_id == item.id))
         detail = session.get(TrackerDetail, item.id)
         return watch, item, lowest, detail and detail.data.get('seller')
@@ -294,7 +312,7 @@ class Checker:
         due = (TrackerChoices.weekly_since < slot, User.status == AccountStatus.ACTIVE)
         people = select(TrackerChoices).join(User, User.id == TrackerChoices.user_id).where(*due)
         with self._scope() as session:
-            for row in session.scalars(people.with_for_update(skip_locked=True, of=TrackerChoices)).all():
+            for row in session.scalars(people.with_for_update(skip_locked=True, key_share=True, of=(TrackerChoices, User))).all():
                 row.weekly_since = now
                 message = choices.week_message(session, row.user_id, now) if now - slot < choices.SUMMARY_LATE else None
                 if message:
@@ -394,6 +412,7 @@ class Checker:
     def _run(self):
         with self._scope() as session:
             showcase.keep(session)
+            limits.forget(session)
             due = session.execute(select(TrackerItem.id, TrackerItem.asin).where(
                 TrackerItem.next_check_at <= utc_now(), followed()).order_by(TrackerItem.next_check_at)
                 .limit(limits.PRODUCTS_IN_TOTAL)).all()

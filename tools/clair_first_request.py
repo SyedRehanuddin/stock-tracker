@@ -77,7 +77,7 @@ def readonly(target):
             session.execute(text("SET LOCAL statement_timeout='10s'"))
             assert_permissions(session.connection(), target)
             heads=m.migration_context(session.connection()).get_current_heads()
-            offline_current=(target.name=='test' and target.database=='stocktracker_v2_test' and heads in {('20261028_0024',),('20261029_0025',),('20261101_0026',),('20261223_0027',),('20261224_0028',),('20261224_0029',),('20261224_0030',),('20261224_0031',),('20261224_0032',),('20261224_0033',)})
+            offline_current=(target.name=='test' and target.database=='stocktracker_v2_test' and heads in {('20261028_0024',),('20261029_0025',),('20261101_0026',),('20261223_0027',),('20261224_0028',),('20261224_0029',),('20261224_0030',),('20261224_0031',),('20261224_0032',),('20261224_0033',),('20261224_0034',)})
             require(offline_current or heads in {('20261025_0020',),('20261025_0021',),('20261027_0022',)},
                     'Expected reviewed revision 20261025_0020, 20261025_0021 or 20261027_0022; stop for schema review.')
             yield session

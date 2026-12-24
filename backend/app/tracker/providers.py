@@ -47,6 +47,7 @@ class Reading:
     image_url: str | None = None
     rating: Decimal | None = None
     ratings_count: int | None = None
+    code: str | None = None  # Flipkart's full code, when only its address was known.
     details: dict = field(default_factory=dict, compare=False)  # See details.py. Never decides an alert.
 
 
@@ -141,14 +142,17 @@ def brightdata(client, key, asin, *, fuller=False, wait=sleep):
 
 
 def flipkart(code, item):
-    if item.get('sku') != code.removeprefix('itm').upper():
+    address, _, chosen = code.partition('-')
+    variant = item.get('variant_id')
+    if item.get('sku') != address.removeprefix('itm').upper() or (chosen and variant != chosen):
         raise CheckFailed('Bright Data answered about a different product')
     found = details.read_flipkart(item)
     same = {'asin': code, 'title': item.get('name'), 'currency': item.get('currency'), 'rating': item.get('average_customer_review')}
     seen = reading('Bright Data', code, same, price=item.get('price'), list_price=item.get('list_price'),
                    available={1: True, 2: False}.get(item.get('availability')), image=next(iter(found.get('photos', ())), None),
                    count=item.get('number_of_customer_ratings'))
-    return replace(seen, details=found)
+    known = isinstance(variant, str) and re.fullmatch('[A-Z0-9]{16}', variant)
+    return replace(seen, details=found, code=f'{address}-{variant}' if known else None)
 
 
 def scrape(client, key, dataset, code, wait):

@@ -90,7 +90,7 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
       const signsOut = receipt.signedOut;
       if (signsOut) {
         recognizedSession = false;
-        const notice = input.kind === 'change-password' ? 'Password changed, and every browser is signed out. Sign in with your new password.' : input.kind === 'deactivate' ? 'Your account is closed.' : input.kind === 'logout-all' ? 'Every browser is signed out, this one too.' : 'You are signed out here.';
+        const notice = input.kind === 'change-password' ? 'Password changed, and every browser is signed out. Sign in with your new password.' : input.kind === 'delete-account' ? 'Your account and everything in it are deleted.' : input.kind === 'logout-all' ? 'Every browser is signed out, this one too.' : 'You are signed out here.';
         update({ status: 'anonymous', account: null, needsCheck: false, notice });
       } else update({ notice: 'That browser is signed out.' });
       return true;

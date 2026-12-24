@@ -81,7 +81,7 @@ def test_prior_nineteen_revisions_keep_exact_evidence_shape():
     for revision in m.REVISION_TABLES:
         window=m.metadata_for_revision(revision).tables.get('stocktracker.provider_quota_windows')
         if window is not None:
-            assert ('evidence_mode' in window.c)==(revision in {'20261025_0020','20261025_0021','20261027_0022','20261028_0024','20261029_0025','20261027_0023','20261101_0026', '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032',m.REVISION})
+            assert ('evidence_mode' in window.c)==(revision in {'20261025_0020','20261025_0021','20261027_0022','20261028_0024','20261029_0025','20261027_0023','20261101_0026', '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033',m.REVISION})
     assert ScriptDirectory.from_config(m.alembic_config()).get_revision('20261025_0020').down_revision=='20261025_0019'
     output=StringIO()
     command.upgrade(m.alembic_config(output_buffer=output),'20261025_0019:20261025_0020',sql=True)

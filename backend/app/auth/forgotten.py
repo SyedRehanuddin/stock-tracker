@@ -108,7 +108,7 @@ def send_link(site, email, key, origin):
     with site.scope() as session:
         user = session.scalar(select(User).where(User.email == email, User.status == AccountStatus.ACTIVE))
         credential = session.get(PasswordCredential, user.id) if user is not None else None
-        if credential is None or not limits.take(session, f'password-link:{user.id}:{utc_now():%Y-%m-%d}',
+        if credential is None or not limits.take(session, f'password-link:{limits.address(user.email)}:{utc_now():%Y-%m-%d}',
                                                  limits.PASSWORD_LINKS_PER_DAY):
             return
         user_id, code = user.id, make_code(key, user.id, credential.password_hash)

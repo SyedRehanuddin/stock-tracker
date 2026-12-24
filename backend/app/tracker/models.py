@@ -21,11 +21,11 @@ class TrackerItem(IdentityMixin, CreatedMixin, Base):
     __tablename__ = 'tracker_items'
     __table_args__ = (
         UniqueConstraint('asin', name='uq_tracker_items_asin'),
-        CheckConstraint("asin ~ '^([A-Z0-9]{10}|itm[a-z0-9]{13})$'", name='asin'),
+        CheckConstraint("asin ~ '^([A-Z0-9]{10}|itm[a-z0-9]{13}(-[A-Z0-9]{16})?)$'", name='asin'),
         CheckConstraint('failures >= 0', name='failures'),
         Index('ix_tracker_items_next_check_at', 'next_check_at'),
     )
-    asin: Mapped[str] = mapped_column(String(16), nullable=False)  # Amazon's code, or Flipkart's, which starts with itm
+    asin: Mapped[str] = mapped_column(String(33), nullable=False)  # Amazon's code, or Flipkart's, see shops.py
     name: Mapped[str | None] = mapped_column(String(512))
     image_url: Mapped[str | None] = mapped_column(String(2048))
     price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))

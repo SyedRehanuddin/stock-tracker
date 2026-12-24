@@ -9,12 +9,12 @@ describe('account method and path boundary', () => {
     ['GET', '/api/auth/sessions?limit=20', true],
     ['GET', '/api/auth/sessions?limit=20&cursor=' + id, true],
     ['DELETE', '/api/auth/sessions/' + id, true],
-    ['POST', '/api/auth/logout-all', true], ['POST', '/api/auth/change-password', true], ['POST', '/api/auth/deactivate', true],
+    ['POST', '/api/auth/logout-all', true], ['POST', '/api/auth/change-password', true], ['POST', '/api/auth/delete-account', true],
     ['GET', '/api/auth/logout-all', false], ['POST', '/api/auth/sessions/' + id, false],
     ['DELETE', '/api/auth/sessions/' + id + '?owner=other', false],
     ['GET', '/api/auth/sessions?limit=100', false], ['GET', '/api/auth/sessions?limit=20&limit=20', false],
     ['GET', '/api/auth/sessions?limit=20&cursor=' + id + '&owner=other', false],
-    ['POST', '/api/auth/change-password/extra', false], ['POST', '/api/auth/deactivate?confirmed=true', false],
+    ['POST', '/api/auth/change-password/extra', false], ['POST', '/api/auth/delete-account?confirmed=true', false],
     ['GET', '/api/auth/sessions?cursor=' + id + '&limit=20', false], ['GET', '/api/auth/sessions?limit=20&cursor=%30' + id.slice(1), false],
   ])('accepts only an exact supported operation %s %s', (method, path, allowed) => {
     expect(accountSecurityPathAllowed(method, path)).toBe(allowed);

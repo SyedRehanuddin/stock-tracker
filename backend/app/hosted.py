@@ -40,7 +40,7 @@ ALLOWED = [(set(methods.split()), re.compile(path)) for methods, path in (
     ('GET HEAD', r'/p/[A-Za-z0-9._-]{1,80}'),  # Anything in that shape gets a page, so a link cut short is explained.
     ('GET', r'/api/auth/(?:me|sessions)'),
     ('DELETE', rf'/api/auth/sessions/{ID}'),
-    ('POST', r'/api/auth/(?:logout-all|change-password|deactivate)'),
+    ('POST', r'/api/auth/(?:logout-all|change-password|delete-account)'),
     ('GET POST', r'/api/tracker/products'),
     ('PATCH DELETE', rf'/api/tracker/products/{ID}'),
     ('GET', rf'/api/tracker/products/{ID}/(?:history|details)'),
@@ -151,7 +151,7 @@ def page_headers(index):
     return [(name.encode(), value.encode()) for name, value in (
         ('content-security-policy', '; '.join((
             "default-src 'self'", f"script-src 'self'{hashes}", "style-src 'self'",
-            "img-src 'self' data: https://m.media-amazon.com https://images-eu.ssl-images-amazon.com https://rukminim1.flixcart.com https://rukminim2.flixcart.com",
+            "img-src 'self' data: https://m.media-amazon.com https://images-eu.ssl-images-amazon.com https://rukmini1.flixcart.com https://rukmini2.flixcart.com https://rukminim1.flixcart.com https://rukminim2.flixcart.com",
             "object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'", "form-action 'self'"))),
         ('strict-transport-security', 'max-age=31536000'),
         ('referrer-policy', 'same-origin'),
@@ -275,10 +275,18 @@ def switch_bot(environ, origin, key, client=http_client, wait=sleep):
                 else:
                     telegram.switch_off(http, token)
             print(f'The Telegram bot is {wanted}.', flush=True)
-            return True
+            break
         except Exception as error:  # Only the kind: the address holds the key.
             print(f'The Telegram bot could not be switched {wanted} ({type(error).__name__}).', flush=True)
-    return False
+    else:
+        return False
+    if wanted == 'on':
+        try:
+            with client() as http:
+                telegram.introduce(http, token)
+        except Exception as error:  # Only its looks: the bot itself works.
+            print(f'The bot kept its old picture and description ({type(error).__name__}).', flush=True)
+    return True
 
 
 def with_preview(index, origin):

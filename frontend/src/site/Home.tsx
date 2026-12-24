@@ -13,8 +13,8 @@ const crossed = demoProducts.find(item => item.id === 'keyboard')!, crossedHisto
 
 /** The same lines and buttons as the real one (backend/app/tracker/cards.py). */
 function Message({ name, price, target, pin }: { name: string; price: number; target: number; pin: string }) {
-  return <figure className="message"><div className="message-bubble"><p>Buy it.</p><p>{name}</p><p>Price: <b>{inr(price)}</b></p><p>Your target: {inr(target)}</p><p>{/^[1-9]\d{5}$/.test(pin) ? `Confirmed for PIN ${pin}` : 'Confirmed for your PIN'}</p></div>
-    <div className="message-buttons" aria-hidden><span>Open on Amazon</span><span>Price chart</span><span>Change target</span></div><figcaption>An example of the message in Telegram</figcaption></figure>;
+  return <figure className="message"><div className="message-bubble"><p>🟢 Buy it: {inr(price)}</p><p>{name}</p><p>Your target: {inr(target)}</p><p>{/^[1-9]\d{5}$/.test(pin) ? `Confirmed for PIN ${pin}` : 'Confirmed for your PIN'}</p></div>
+    <div className="message-buttons" aria-hidden><span>Open on Amazon</span><span>I bought it</span><span>Price chart</span></div><figcaption>An example of the message in Telegram</figcaption></figure>;
 }
 export function Home() {
   const member = useMember();

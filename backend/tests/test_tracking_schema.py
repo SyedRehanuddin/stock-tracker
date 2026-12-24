@@ -10,7 +10,7 @@ from backend.app.database import migrations as m, models
 
 def test_tracking_revision_is_additive_and_keeps_previous_head_frozen():
     scripts = ScriptDirectory.from_config(m.alembic_config())
-    assert scripts.get_heads() == ['20261224_0033']
+    assert scripts.get_heads() == ['20261224_0034']
     assert scripts.get_revision('20261020_0011').down_revision == '20261017_0010'
     from backend.app.database.tracking_schema import STREAM_CHECKS, ATTEMPT_CHECKS
     frozen = scripts.get_revision('20261020_0011').module

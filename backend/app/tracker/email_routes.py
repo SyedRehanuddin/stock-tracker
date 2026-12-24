@@ -38,7 +38,7 @@ def turn_on(token: str = Depends(require_token), tracker: Service = Depends(serv
         if row is not None:  # The address was confirmed before.
             row.since = row.since or utc_now()
             return State(on=True)
-        if not limits.take(session, f'email-ask:{user.id}:{utc_now():%Y-%m-%d}', limits.ADDRESS_CHECKS_PER_DAY):
+        if not limits.take(session, f'email-ask:{limits.address(user.email)}:{utc_now():%Y-%m-%d}', limits.ADDRESS_CHECKS_PER_DAY):
             raise AuthFailure(429, 'The link was already sent several times today. Look in Spam, or try again tomorrow.')
         user_id, email = user.id, user.email
     with tracker.client() as client:

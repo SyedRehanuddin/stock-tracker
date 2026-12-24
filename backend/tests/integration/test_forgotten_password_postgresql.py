@@ -174,7 +174,7 @@ def test_two_uses_at_once_only_one_wins(site):
 def test_asking_is_limited_per_address_and_per_day(site):
     assert [site.forgot().status_code for _ in range(4)] == [202, 202, 202, 429]
     assert len(site.mails) == 3
-    site.change(update(TrackerUsage).where(TrackerUsage.name.like(f'password-link:{site.user}:%')).values(used=limits.PASSWORD_LINKS_PER_DAY))
+    site.change(update(TrackerUsage).where(TrackerUsage.name.like('password-link:%')).values(used=limits.PASSWORD_LINKS_PER_DAY))
     site.change(delete(AuthRateLimit).where(AuthRateLimit.window_started_at > func.now() - func.make_interval(0, 0, 0, 0, 1)))
     assert site.forgot().status_code == 202 and len(site.mails) == 3
     site.change(delete(TrackerUsage).where(TrackerUsage.name.like('password-link:%')))

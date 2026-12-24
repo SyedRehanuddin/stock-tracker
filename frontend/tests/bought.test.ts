@@ -13,6 +13,7 @@ describe('what was bought', () => {
   it('is read with an address made from the code, never from the answer', async () => {
     const calls: unknown[] = [], tracker = createTracker(async (...call) => { calls.push(call.slice(0, 3)); return call[0] === 'GET' ? [row, { ...row, asin: flipkart }] : row; });
     expect((await tracker.bought()).map(item => item.url)).toEqual(['https://www.amazon.in/dp/B0GQTSHLLR', 'https://www.flipkart.com/product/p/' + flipkart]);
+    expect((await createTracker(async () => [{ ...row, asin: flipkart + '-MOBH2Z9ZNJKYDE4D' }]).bought())[0].url).toBe('https://www.flipkart.com/product/p/' + flipkart + '?pid=MOBH2Z9ZNJKYDE4D');
     expect(await tracker.buy(id, '4099')).toMatchObject({ paid: 4099, usual: 4599 });
     expect(calls[1]).toEqual(['POST', `/api/tracker/products/${id}/bought`, { paid: '4099' }]);
   });
@@ -65,6 +66,12 @@ describe('a link shared from another app', () => {
   it('is found in the words and taken out of the address', () => {
     expect(open('?title=Buds&text=' + encodeURIComponent('Look at this https://www.amazon.in/dp/B0GQTSHLLR?ref=x now'))).toBe('/#/products');
     expect(takeShared()).toBe('https://www.amazon.in/dp/B0GQTSHLLR?ref=x');
+    // As the Flipkart app sends it: the name first, then an address whose "pid" says which colour or size.
+    const shared = 'https://dl.flipkart.com/dl/samsung-galaxy-m35/p/itm94360d23ec184?pid=MOBH2Z9ZNJKYDE4D&cmpid=product.share.pp&_refId=PP.1.MOBH2Z9ZNJKYDE4D';
+    open('?title=&text=' + encodeURIComponent('Samsung Galaxy M35 5G (DayBreak Blue, 256 GB)\n\n' + shared) + '&url=');
+    expect(takeShared()).toBe(shared);
+    open('?text=' + encodeURIComponent('Kalpveda Juice 300ml https://amzn.in/d/07DtOyFO'));
+    expect(takeShared()).toBe('https://amzn.in/d/07DtOyFO');
     doneSharing();
     expect(takeShared()).toBe('');
   });

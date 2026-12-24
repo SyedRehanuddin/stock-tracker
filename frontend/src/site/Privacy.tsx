@@ -10,7 +10,7 @@ export function Privacy() {
       <li>Your email address, and your password in a scrambled form that nobody can read back.</li>
       <li>The products you watch or bought, your target prices, what you paid, your message choices, and your PIN code if you add one.</li>
       <li>Your Telegram chat number if you connect Telegram, and the messages sent to you.</li>
-      <li>When you signed in, and scrambled forms of your email and internet address. They slow down anyone who tries to guess a password.</li>
+      <li>When you signed in, and scrambled forms of your email and internet address. They slow down anyone who tries to guess a password, and are deleted after two to three days.</li>
     </ul><p>It never asks for your name, phone number, street address or payment details.</p></Part>
     <Part title="Who else sees some of it"><ul className="dots">
       <li><b>Bright Data</b> looks up the prices. It gets the product, and nothing about you.</li>
@@ -21,8 +21,8 @@ export function Privacy() {
     </ul></Part>
     <Part title="In your browser"><p>One cookie keeps you signed in and safe from forged requests. Your browser also remembers light or dark, and how you sort your list.</p></Part>
     <Part title="Public links"><p>If you make a public link for a product, anyone with that link sees the product, its price and its price history. Your target, PIN code, email address and other products are never on it. You can stop sharing at any time.</p></Part>
-    <Part title="Leaving"><p>Removing a product deletes its target and PIN code. You can disconnect Telegram or stop the emails in Settings.</p><p>Closing your account signs you out everywhere and stops all checks and messages for you. It doesn’t erase what was saved before.</p></Part>
+    <Part title="Leaving"><p>Removing a product deletes its target and PIN code. You can disconnect Telegram or stop the emails in Settings.</p><p>You can delete your account in Settings. That erases your email address, password, products, targets, PIN codes, purchases, messages and Telegram chat number at once, and it can’t be undone. Your public links stop working. Prices of products stay, because they say nothing about you.</p><p>The safety copies can still hold your data after that. So can the messages that Telegram and Brevo already delivered.</p></Part>
     <Part title="What to expect"><p>Prices are read a few times a day, so they can be late or wrong, and a message can fail to arrive. Always look at the price in the shop before you pay. Stock Tracker never buys anything for you.</p><p>It isn’t connected to Amazon or Flipkart. It is free, comes without a guarantee, and can change or stop. Please use it for your own shopping and don’t try to overload it.</p></Part>
-    <Part title="Questions"><p>Ask on <a href="https://github.com/SyedRehanuddin/stock-tracker/issues" target="_blank" rel="noreferrer">GitHub</a>. Everyone can read what you write there, so leave out private details.</p><p className="small">Last changed on 24 December 2026.</p></Part>
+    <Part title="Questions"><p>Ask on <a href="https://github.com/SyedRehanuddin/stock-tracker/issues" target="_blank" rel="noreferrer">GitHub</a>. Everyone can read what you write there, so leave out private details.</p><p className="small">Last changed on 25 December 2026.</p></Part>
   </PlainPage>;
 }

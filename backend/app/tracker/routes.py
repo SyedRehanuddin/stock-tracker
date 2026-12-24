@@ -202,8 +202,8 @@ def target_price(value):
 
 def product_code(words):
     """The code of the first product in a link, a shared text, or a code typed on its own."""
-    if found := shops.FLIPKART.search(words):
-        return found[1].lower()
+    if code := shops.flipkart_code(words):
+        return code
     if shops.FLIPKART_SHORT.search(words):
         raise AuthFailure(422, 'Flipkart\'s short links hide the product. Open the link, then copy the address from your browser.')
     try:
@@ -286,6 +286,9 @@ def add(data: NewProduct, token: str = Depends(require_token), tracker: Service 
         user_id = tracker.user(session, token, lock=True)
         mine = session.scalars(select(TrackerItem.asin).join(TrackerWatch, TrackerWatch.item_id == TrackerItem.id)
                                .where(TrackerWatch.user_id == user_id)).all()
+        if shops.is_flipkart(asin) and '-' not in asin:  # No colour or size was named, so one that is followed already will do.
+            same = select(TrackerItem.asin).where(TrackerItem.asin.like(asin + '-%')).order_by(TrackerItem.asin.in_(mine).desc(), TrackerItem.created_at)
+            asin = session.scalar(same.limit(1)) or asin
         if asin in mine:
             raise AuthFailure(409, 'You’re already watching this product.')
         if len(mine) >= limits.PRODUCTS_PER_USER:

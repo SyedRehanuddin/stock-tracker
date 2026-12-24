@@ -8,11 +8,12 @@ import httpx2
 import pytest
 from sqlalchemy import delete, func, select, update
 
+from backend.app.auth.models import AuthRateLimit
 from backend.app.browser.config import BrowserSettings
 from backend.app.database.base import utc_now
 from backend.app.tracker import bot, cards, limits, telegram
 from backend.app.tracker.checker import Checker
-from backend.app.tracker.models import TrackerBotUpdate, TrackerItem, TrackerTelegram
+from backend.app.tracker.models import TrackerAlert, TrackerBotUpdate, TrackerItem, TrackerTelegram
 from backend.tests.integration.test_tracker_postgresql import ASIN, KEYS, MORE, OTHER, PIN, Internet, world  # noqa: F401
 
 pytestmark = pytest.mark.db_integration
@@ -61,7 +62,7 @@ class Phone(Internet):
             self.toasts.append(body['text'])
             return httpx2.Response(200, json={'ok': True, 'result': True})
         if method == 'deleteMessage':
-            del self.chat[body['message_id']]
+            self.chat.pop(body['message_id'], None)
             return httpx2.Response(200, json={'ok': True, 'result': True})
         media = body.get('media') or {}
         text = media.get('caption') or body.get('caption') or body.get('text')
@@ -119,7 +120,8 @@ class Chat:
         """Answer the question the bot just asked, as Telegram's reply box does."""
         asked = self.newest()
         assert asked['markup']['force_reply'] is True
-        return self.write(text, reply_to_message={'entities': [{'type': 'text_link', 'url': u} for u in asked['links']]})
+        number = max(self.phone.chat)
+        return self.write(text, reply_to_message={'message_id': number, 'entities': [{'type': 'text_link', 'url': u} for u in asked['links']]})
 
 
 @pytest.fixture
@@ -132,12 +134,15 @@ def chat(world, monkeypatch):  # noqa: F811
     world.internet, world.http = phone, client
     monkeypatch.setattr(bot, 'VISITS', bot.Visits())
     monkeypatch.setattr(limits, 'BOT_MESSAGES_PER_MINUTE', 1000)
+    with world.databases.application.begin() as c:
+        before = set(c.scalars(select(AuthRateLimit.key_digest)))
     try:
         yield Chat(world, 100)
     finally:
         client.close()
         with world.databases.application.begin() as c:
             c.execute(delete(TrackerBotUpdate))
+            c.execute(delete(AuthRateLimit).where(AuthRateLimit.key_digest.not_in(before)))
 
 
 def connect(chat, who=0):
@@ -160,11 +165,11 @@ def test_only_telegram_can_bring_messages(chat):
 
 
 def test_connecting_happens_in_the_chat_and_the_website_sees_it(chat):
-    assert 'Connect your account first' in chat.write('/list')['text']
-    assert 'Connect your account first' in chat.write('https://amzn.in/d/abc123')['text'] and chat.phone.count('amzn.in') == 0
+    assert 'Create a free account' in chat.write('/list')['text']
+    assert 'Create a free account' in chat.write('https://amzn.in/d/abc123')['text'] and chat.phone.count('amzn.in') == 0
     connect(chat)
     texts = [m['text'] for m in chat.phone.chat.values()]
-    assert 'Connected.' in texts[-2] and 'Start with one thing' in texts[-1]
+    assert 'Connected.' in texts[-1] and 'Start with one thing' in texts[-1]
     assert chat.world.call('POST', '/telegram/confirm').json() == {'linked': True}
     assert not any(r.url.path.endswith('getUpdates') for r in chat.phone.requests)
     assert 'expired' in chat.write('/start ' + 'x' * 32)['text']
@@ -183,10 +188,12 @@ def test_a_shared_link_is_added_read_and_shown_with_its_photo(chat):
     chat.phone.more = MORE | {'image_url': 'https://m.media-amazon.com/images/I/a.jpg'}
     card = chat.write(f'Look at this: https://www.amazon.in/Some-Name/dp/{ASIN}/ref=sr_1_3?crid=1&keywords=x%20y&th=1 nice')
     assert '<b>₹1,000</b>' in card['text'] and 'Your call.' in card['text'] and 'Sold by Shop A' in card['text']
+    assert 'What do you want to pay?' in card['text'] and 'From now on I check it' in card['text']
     assert card['photo'] == 'https://m.media-amazon.com/images/I/a._SL800_.jpg'
     assert [p['asin'] for p in items(chat)] == [ASIN]  # The website has it too.
     assert 'already watching' in chat.write(ASIN)['text'] and chat.phone.count('api.brightdata.com') == 1
     assert 'n’t an Amazon.in or Flipkart product' in chat.write('https://www.amazon.com/dp/' + OTHER)['text']
+    assert 'only watch products from' in chat.write('https://www.myntra.com/shoes/1')['text']
 
 
 def test_the_limits_of_the_website_hold_in_the_chat(chat, monkeypatch):
@@ -198,48 +205,60 @@ def test_the_limits_of_the_website_hold_in_the_chat(chat, monkeypatch):
     assert 'times a day' in chat.write('/check')['text'] and chat.phone.count('api.brightdata.com') == used == limits.CHECK_NOW_PER_DAY
     monkeypatch.setattr(limits, 'PRODUCTS_PER_USER', 1)
     assert 'up to 1 products' in chat.write('/add ' + OTHER)['text']
+    assert 'All 1 places are used' in chat.write('/add')['text'] and 'All 1 places are used' in chat.write('/list')['text']
 
 
 def test_the_target_can_be_picked_typed_and_removed(chat):
     connect(chat); chat.write(ASIN)
-    screen = chat.press('Target price')
+    assert 'Almost.' in chat.press('₹950')['text'] and items(chat)[0]['target'] == '950.00'  # One press, straight from the product.
+    chat.write('/target'); chat.press('Remove the target')
+    assert items(chat)[0]['target'] is None
+    screen = chat.press('Another target')
     offers = [b['text'] for row in screen['markup']['inline_keyboard'] for b in row]
     assert offers[:3] == ['₹950, 5% less', '₹900, 10% less', '₹800, 20% less']
     assert 'Not yet.' in chat.press('10% less')['text'] and items(chat)[0]['target'] == '900.00'
     assert chat.phone.toasts[-1] == 'Target saved: ₹900.'
-    chat.press('Target price'); chat.press('Type a price')
-    assert 'only the amount' in [chat.reply('cheap'), *chat.phone.chat.values()][-2]['text']
-    assert 'Buy it.' in chat.reply('₹1,200')['text'] and items(chat)[0]['target'] == '1200.00'
+    chat.press('Change target'); chat.press('Type a price')
+    assert 'only the amount' in chat.reply('cheap')['text']
+    question = max(chat.phone.chat)
+    assert 'Buy it.' in chat.reply('₹1,200')['text'] and items(chat)[0]['target'] == '1200.00' and question not in chat.phone.chat
     chat.write('/target 1,100')
     assert items(chat)[0]['target'] == '1100.00'
-    assert 'which product' in chat.write('950')['text']
-    chat.press('Test product')
+    chat.write('950')  # One product, so nothing has to be chosen.
     assert items(chat)[0]['target'] == '950.00'
-    chat.press('Target price'); chat.press('No target')
-    assert items(chat)[0]['target'] is None
+    assert 'which product' in chat.write('700001')['text'] and items(chat)[0]['target'] == '950.00'  # Above its price: perhaps a PIN code.
+    chat.write(OTHER)
+    assert 'which product' in chat.write('940')['text']
+    chat.press('Test product')
+    assert '940.00' in [p['target'] for p in items(chat)]
+
+
+def test_a_product_opens_by_a_part_of_its_name(chat):
+    connect(chat); chat.write(ASIN)
+    assert 'Your call.' in chat.write('test PROD')['text']
+    chat.write(OTHER)
+    assert 'Which one?' in chat.write('test prod')['text'] and 'Your call.' in chat.press('Test product')['text']
 
 
 def test_the_pin_code_is_set_and_removed(chat):
     connect(chat); chat.write(ASIN)
-    chat.press('PIN code'); chat.press('Type a PIN code')
-    chat.reply('12')
+    chat.press('More'); chat.press('Add a PIN code')
+    assert 'six digits' in chat.reply('12')['text']
     assert f'PIN code {PIN}' in chat.reply('700 001')['text'] and items(chat)[0]['pin'] == PIN
-    chat.press('PIN code'); chat.press('Remove the PIN code')
+    chat.press('More'); chat.press('Change PIN code'); chat.press('Remove PIN code')
     assert items(chat)[0]['pin'] is None
 
 
 def test_paused_products_are_checked_but_send_nothing(chat):
     connect(chat); chat.write(ASIN); chat.write(OTHER)
-    assert 'which product' in chat.write('/pause')['text']
-    chat.press('Pause all')
-    assert [p['paused'] for p in items(chat)] == [True, True] and '🔕' in chat.newest()['text']
+    chat.write('/pause'); chat.press('Pause all')
+    assert [p['paused'] for p in items(chat)] == [True, True] and '🔕' in chat.write('/list')['text']
     world, before = chat.world, len(chat.phone.chat)
     world.internet.price = 900
     world_run(chat)
     assert len(chat.phone.chat) == before and items(chat)[0]['price'] == '900.00'
-    assert 'already paused' in chat.write('/pause')['text']
-    chat.write('/resume'); chat.press('Test product')
-    assert sorted(p['paused'] for p in items(chat)) == [False, True]
+    chat.write('/resume'); chat.press('🔕 Test product')
+    assert sorted(p['paused'] for p in items(chat)) == [False, True] and chat.phone.toasts[-1] == 'Messages are on again.'
     world.internet.price = 800
     assert world_run(chat)['alerts_sent'] == 1
 
@@ -252,10 +271,11 @@ def world_run(chat):
 
 def test_removing_asks_first(chat):
     connect(chat); chat.write(ASIN)
-    assert 'Stop watching' in chat.press('Remove')['text']
+    chat.press('More')
+    assert 'Stop watching' in chat.press('Stop watching')['text']
     chat.press('Keep it')
     assert len(items(chat)) == 1
-    chat.press('Remove'); chat.press('Yes, stop')
+    chat.press('More'); chat.press('Stop watching'); chat.press('Yes, stop')
     assert items(chat) == [] and 'stopped watching' in chat.newest()['text']
 
 
@@ -265,7 +285,7 @@ def test_the_chart_is_a_picture_and_leads_back(chat):
     assert 'second price' in chat.phone.toasts[-1]
     chat.phone.price = 900
     world_run(chat)
-    card = max(n for n, m in chat.phone.chat.items() if 'Checked' in m['text'])
+    card = max(n for n, m in chat.phone.chat.items() if 'Checked 2' in m['text'] or 'Checked 1' in m['text'] or 'Checked 3' in m['text'])
     assert chat.press('Price chart', card)['photo'].startswith(b'\x89PNG')
     assert 'Checked' in chat.press('Back', card)['text']
     chat.press('All products')
@@ -279,8 +299,8 @@ def test_an_alert_is_dressed_up_and_its_buttons_leave_it_alone(chat):
     chat.phone.price = 899.5
     assert world_run(chat)['alerts_sent'] == 1
     number, alert = max(chat.phone.chat), chat.newest()
-    assert alert['text'].startswith('<b>Buy it.</b>\nTom &amp; &lt;Jerry&gt; buds') and alert['photo']
-    assert 'Price: <b>₹899.50</b>' in alert['text'] and 'Your target: ₹900' in alert['text'] and 'Lowest seen: ₹899.50' in alert['text']
+    assert alert['text'].startswith('🟢 <b>Buy it: ₹899.50</b>\nTom &amp; &lt;Jerry&gt; buds') and alert['photo']
+    assert 'Your target: ₹900' in alert['text'] and 'Lowest seen: ₹899.50' in alert['text']
     chat.press('Change target', number); chat.press('Price chart', number); chat.press('Pause messages', number)
     assert chat.phone.chat[number] == alert and items(chat)[0]['paused'] is True
     saved = next(u for u in chat.world.call('GET', '/updates').json() if u['kind'] == 'alert')
@@ -296,7 +316,34 @@ def test_an_alert_survives_a_picture_telegram_cannot_open_and_an_outage(chat):
     assert world_run(chat)['alerts_waiting'] == 1 and len(chat.phone.chat) == before
     chat.phone.telegram_works, chat.phone.pictures_work = True, False
     assert world_run(chat)['alerts_sent'] == 1
-    assert chat.newest()['photo'] is None and 'Buy it.' in chat.newest()['text']
+    assert chat.newest()['photo'] is None and 'Buy it: ₹850' in chat.newest()['text']
+
+
+def test_buying_saves_the_price_and_a_cheaper_one_is_told(chat):
+    connect(chat)
+    chat.phone.more = {'image_url': 'https://m.media-amazon.com/images/I/a.jpg'}
+    chat.write(ASIN)
+    assert 'What did you pay' in chat.press('I bought it')['text']
+    done = chat.press('today’s price')
+    assert 'You paid ₹1,000.' in done['text'] and 'gets clearly cheaper before' in done['text'] and items(chat) == []
+    listed = chat.press('What you bought')
+    assert '<b>What you bought</b>' in listed['text'] and '₹1,000 on ' in listed['text']
+    chat.phone.price = 800
+    assert world_run(chat)['alerts_sent'] == 1
+    alert = chat.newest()
+    assert alert['text'].startswith('<b>Cheaper than you paid: ₹800</b>\nTest product') and 'You paid: ₹1,000' in alert['text'] and alert['photo']
+    chat.press('What you bought')  # An alert stays as it is, so the answer is a new message.
+    assert 'At my last check: ₹800, ₹200 less' in chat.newest()['text']
+
+
+def test_an_amount_paid_can_be_typed_and_an_old_button_buys_nothing_twice(chat):
+    connect(chat); chat.write(ASIN)
+    number, id = max(chat.phone.chat), items(chat)[0]['id'].replace('-', '')
+    chat.press('I bought it'); chat.press('Another amount')
+    assert 'only the amount' in chat.reply('cheap')['text']
+    assert 'You paid ₹940.50.' in chat.reply('940.50')['text']
+    chat.push(f'b:{id}:900', number)
+    assert 'not' in chat.phone.toasts[-1].lower() and len(chat.world.call('GET', '/bought').json()) == 1
 
 
 def test_without_the_bot_alerts_stay_as_they_were(chat):
@@ -327,19 +374,80 @@ def test_nobody_can_press_a_button_for_another_persons_product(chat):
     chat.world.add(1, product=OTHER, target='500')
     theirs = items(chat, 1)[0]['id'].replace('-', '')
     for data in (f'p:{theirs}', f'c:{theirs}', f'g:{theirs}', f't:{theirs}:1', f's:{theirs}:1', f'r:{theirs}:1', f'z:{theirs}:0', f'y:{theirs}',
+                 f'b:{theirs}:1', f'b:{theirs}', f'w:{theirs}', f'o:{theirs}', f'm:{theirs}:1', 'm:all:1',
                  'p:x', 'k:' + 'a' * 32, '', 'zz', 'p:' + 'g' * 32, "t:'; drop"):
         chat.push(data)
     left = items(chat, 1)[0]
     assert left['target'] == '500.00' and not left['paused'] and chat.phone.count('api.brightdata.com') == 0
 
 
+def test_the_updates_page_gives_the_reason_of_old_and_new_alerts(chat):
+    connect(chat); chat.write(ASIN)
+    link = 'https://www.amazon.in/dp/' + ASIN
+    old = ['At or below your target price\nTest product\nPrice: ₹850.00\nYour target: ₹900.00\n' + link, 'Price dropped\nTest product\nPrice: ₹850.00\n' + link,
+           'Back in stock\nTest product\nPrice: ₹850.00\nConfirmed for PIN 700001\n' + link]
+    with chat.world.databases.application.begin() as c:
+        for message in old:
+            c.execute(TrackerAlert.__table__.insert().values(user_id=chat.world.users[0], message=message, sent_at=utc_now()))
+    chat.write('/target 900'); chat.phone.price = 850
+    assert world_run(chat)['alerts_sent'] == 1 and 'Buy it: ₹850' in chat.newest()['text']
+    chat.write('/bought'); chat.press('All products'); chat.press('Test product'); chat.press('I bought it'); chat.press('today’s price')
+    chat.phone.price = 700
+    assert world_run(chat)['alerts_sent'] == 1 and 'Cheaper than you paid: ₹700' in chat.newest()['text']
+    told = [u for u in chat.world.call('GET', '/updates').json() if u['kind'] == 'alert']
+    assert sorted(u['text'] for u in told) == sorted([m.split('\n')[0] for m in old] + ['At or below your target price', 'Cheaper than you paid'])
+    assert {u['name'] for u in told} == {'Test product'} and {u['status'] for u in told} == {'sent'}
+
+
+def test_old_buttons_do_nothing_after_the_account_is_deleted(chat):
+    connect(chat); chat.write(ASIN); chat.write('/target 900')
+    chat.phone.price = 850
+    assert world_run(chat)['alerts_sent'] == 1
+    mine, checks = items(chat)[0]['id'].replace('-', ''), chat.phone.count('api.brightdata.com')
+    chat.press('Change target'); chat.press('Type a price')
+    question = max(chat.phone.chat)
+    gone = chat.world.client.post('/api/auth/delete-account', headers={'Authorization': 'Bearer ' + chat.world.tokens[0]},
+                                  json={'current_password': 'Fictional tracker password 42!', 'confirmation': 'DELETE'})
+    assert gone.status_code == 204
+    for data in ('l', 'a', 'i', 'h', 'e:weekly:1', 'm:all:1', f'm:{mine}:1', *(f'{plus}{verb}:{mine}{value}' for plus in ('', '+')
+                 for verb, value in [(v, '') for v in 'pcgtzyxwobr'] + [('t', ':800'), ('z', ':0'), ('b', ':800'), ('s', ':1'), ('r', ':1')])):
+        chat.push(data)
+        assert 'Create a free account' in chat.newest()['text'], data
+    chat.press('Change target', next(n for n, m in chat.phone.chat.items() if 'Buy it: ₹850' in m['text']))
+    assert 'Create a free account' in chat.newest()['text']
+    chat.write('800', reply_to_message={'message_id': question, 'entities': [{'type': 'text_link', 'url': u} for u in chat.phone.chat[question]['links']]})
+    assert 'Create a free account' in chat.newest()['text']
+    chat.write('/list')
+    assert 'Create a free account' in chat.newest()['text'] and chat.phone.count('api.brightdata.com') == checks
+
+
+def test_two_colours_of_one_flipkart_product_are_kept_apart(chat):
+    connect(chat)
+    link, blue, grey = 'https://www.flipkart.com/galaxy/p/itm94360d23ec184', 'MOBH2Z9ZNJKYDE4D', 'MOBH2ZAYYUN63FV7'
+    chat.write(f'{link}?pid={blue}'); card = chat.write(f'{link}?lid=x&pid={grey}')
+    assert 'Open on Flipkart' in str(card['markup']) and len(items(chat)) == 2
+    assert 'already watching' in chat.write(link)['text']
+    chat.write(f'{link}?pid={grey}')
+    for screen in ('More', 'Back', 'Another target'):  # The made-up Telegram refuses button data over 64 bytes.
+        chat.press(screen)
+    chat.press('Type a price'); chat.reply('900')
+    assert {p['asin'][-16:]: p['target'] for p in items(chat)} == {blue: None, grey: '900.00'}
+    chat.press('I bought it'); chat.press('Another amount'); chat.reply('950')
+    assert [p['asin'][-16:] for p in items(chat)] == [blue]
+    chat.write('/target 800'); chat.phone.price = 790
+    assert world_run(chat)['alerts_sent'] >= 1
+    alert = next(n for n, m in chat.phone.chat.items() if 'Buy it: ₹790' in m['text'])
+    chat.press('Change target', alert)
+    assert 'What do you want to pay?' in chat.newest()['text']
+
+
 def test_two_accounts_left_in_one_chat_must_connect_again(chat):
     with chat.world.databases.application.begin() as c:
         for who in (0, 1):
             c.execute(TrackerTelegram.__table__.insert().values(user_id=chat.world.users[who], chat_id=100))
-    assert 'Connect your account first' in chat.write('/list')['text']
+    assert 'Create a free account' in chat.write('/list')['text']
     connect(chat, 0); chat.press('Move it')
-    assert 'Start with one thing' in chat.newest()['text']
+    assert 'Connected.' in chat.newest()['text'] and 'Start with one thing' in chat.newest()['text']
 
 
 def test_a_flood_is_ignored(chat, monkeypatch):

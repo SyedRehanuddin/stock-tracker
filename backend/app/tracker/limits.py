@@ -1,8 +1,13 @@
 """Hard limits. A use is counted before the request is sent, so a crash can never overspend."""
+from datetime import timedelta
+from hashlib import sha256
 from math import ceil
 
+from sqlalchemy import delete, func
 from sqlalchemy.dialects.postgresql import insert
 
+from ..auth.models import AuthRateLimit
+from ..database.base import utc_now
 from .models import TrackerUsage
 
 PRODUCTS_PER_USER = 5
@@ -40,6 +45,19 @@ BOT_MESSAGES_PER_MINUTE = 30  # From one chat. More are ignored.
 def check_every(products):
     """Hours between two checks of one product, so that all of them together stay within CHECKS_PER_DAY."""
     return max(CHECK_EVERY_HOURS, ceil(products * 24 / CHECKS_PER_DAY))
+
+
+def address(email):
+    """Names an address in a counter without showing it. A new account for the same address does not start again at 0."""
+    return sha256(('counter\0' + email).encode()).hexdigest()[:32]
+
+
+def forget(session):
+    """Daily counters and sign-in limits that ended long ago. They can still point at a person who has left."""
+    before = utc_now() - timedelta(days=2)
+    session.execute(delete(TrackerUsage).where(TrackerUsage.name.regexp_match(r':\d{4}-\d\d-\d\d$'),
+                                               func.right(TrackerUsage.name, 10) < f'{before:%Y-%m-%d}'))
+    session.execute(delete(AuthRateLimit).where(AuthRateLimit.window_started_at < before))
 
 
 def take(session, name, limit):

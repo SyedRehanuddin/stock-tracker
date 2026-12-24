@@ -57,16 +57,16 @@ const words = (value: unknown): string | null => {
   if (value !== null && typeof value !== 'string') throw unexpected();
   return value;
 };
-const code = /^(?:[A-Z0-9]{10}|itm[a-z0-9]{13})$/;
+const code = /^(?:[A-Z0-9]{10}|itm[a-z0-9]{13}(?:-[A-Z0-9]{16})?)$/;
 /** The code alone says which shop a product is from. */
 export const shopOf = (asin: string) => asin.startsWith('itm') ? 'Flipkart' as const : 'Amazon' as const;
-const address = (asin: string) => shopOf(asin) === 'Flipkart' ? 'https://www.flipkart.com/product/p/' + asin : 'https://www.amazon.in/dp/' + asin;
+const address = (asin: string) => shopOf(asin) === 'Flipkart' ? 'https://www.flipkart.com/product/p/' + asin.replace('-', '?pid=') : 'https://www.amazon.in/dp/' + asin;
 /** Only the shops' own picture hosts are shown. Anything else falls back to a drawing. */
 export function photoUrl(value: string | null): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' || !['m.media-amazon.com', 'images-eu.ssl-images-amazon.com', 'rukminim1.flixcart.com', 'rukminim2.flixcart.com'].includes(url.hostname)) return null;
+    if (url.protocol !== 'https:' || !['m.media-amazon.com', 'images-eu.ssl-images-amazon.com', 'rukmini1.flixcart.com', 'rukmini2.flixcart.com', 'rukminim1.flixcart.com', 'rukminim2.flixcart.com'].includes(url.hostname)) return null;
     return url.href.replace(/\._[^/]*_(?=\.(?:jpg|jpeg|png|webp)$)/i, '._SL800_');
   } catch { return null; }
 }

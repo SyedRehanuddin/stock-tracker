@@ -6,6 +6,7 @@ limits, ownership and wording are the same in both places.
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from decimal import Decimal
 import hmac
 import re
 from threading import Lock
@@ -20,7 +21,7 @@ from ..auth.dependencies import get_runtime
 from ..auth.service import AuthFailure
 from ..database.base import utc_now
 from ..database.models import AccountStatus, User
-from . import cards, chart, choice_routes, limits, routes, telegram
+from . import bought, cards, chart, choice_routes, limits, routes, telegram
 from .models import TrackerBotUpdate, TrackerTelegram
 from .providers import CheckFailed
 from .routes import Changes, NewProduct, Service
@@ -28,6 +29,7 @@ from .routes import Changes, NewProduct, Service
 router = APIRouter(prefix='/api/tracker/telegram', tags=['telegram bot'])
 CHECKS = ThreadPoolExecutor(3, thread_name_prefix='bot-check')  # A check can take over a minute.
 REMEMBER = timedelta(days=2)  # Telegram gives up after one.
+ASKS = {'y': 'target', 'x': 'pin', 'z': 'pin', 'w': 'paid'}  # The button that asks each question
 SORRY = 'Something went wrong here. Try again in a minute.'
 AMOUNT = re.compile(r'(?:₹|rs\.?|inr)?\s*(\d[\d,]{0,12}(?:\.\d{1,2})?)\s*(?:/-)?', re.I)
 
@@ -108,7 +110,9 @@ class Bot:
     # What the account has
 
     def list(self):
-        return routes.products(self.chat, self.service)
+        mine = routes.products(self.chat, self.service)
+        mine.items.sort(key=cards.closeness)
+        return mine
 
     def product(self, id):
         found = next((p for p in self.list().items if p.id == id), None)
@@ -117,7 +121,14 @@ class Bot:
         return found
 
     def card(self, id, note=None):
-        return cards.product(self.product(id), routes.product_details(id, self.chat, self.service), note)
+        return cards.product(self.product(id), self.details(id), note)
+
+    def details(self, id):
+        return routes.product_details(id, self.chat, self.service)
+
+    def named(self, code):
+        """The watched product with this shop code. The part after a dash, which names a colour or size, may be missing."""
+        return next((p for p in self.list().items if code in (p.asin, p.asin.partition('-')[0])), None)
 
     def change(self, id, **values):
         return routes.change(id, Changes(**values), self.chat, self.service)
@@ -141,7 +152,7 @@ class Bot:
         except AuthFailure as error:
             words = error.detail
             if not press:
-                self.say(telegram.Card(cards.escape(words)))
+                self.say(cards.unknown(words))
         finally:
             if press:  # Until this answer the button shows that it is waiting.
                 try:
@@ -157,44 +168,46 @@ class Bot:
             return self.command(command[1].lower(), (command[2] or '').strip())
         question = cards.asked(message.get('reply_to_message'))
         if question and text:
-            return self.replied(*question, text)
+            return self.replied(*question, text, message['reply_to_message'].get('message_id'))
         if re.search(r'amazon\.|amzn\.|flipkart\.', text, re.I) or re.fullmatch('B0[A-Z0-9]{8}', text):
             return self.add(text)
         items = self.list().items
+        if re.search(r'https?://', text, re.I):
+            return self.say(cards.unknown('I can only watch products from Amazon.in and Flipkart.'))
         price = amount(text)
         if price and items:
+            # With one product there is nothing to choose, unless the number is above its price and so may mean something else.
+            if len(items) == 1 and items[0].price is not None and Decimal(price) <= items[0].price:
+                return self.act('t', items[0].id, price, None)
             return self.say(cards.pick(f'Set {cards.inr(price)} as the target for which product?', items, 't', f':{price}'))
-        self.say(telegram.Card('I didn’t understand that. Send me an Amazon.in or Flipkart link to watch it, or press a button.',
-                               cards.help_card(self.origin).buttons))
+        found = [p for p in items if len(text) > 2 and text.casefold() in (p.name or '').casefold()]
+        if len(found) == 1:
+            return self.say(self.card(found[0].id))
+        if found:
+            return self.say(cards.pick('Which one?', found, 'p'))
+        self.say(cards.unknown('I didn’t understand that. Send me a product link from Amazon.in or Flipkart, or press a button.'))
 
     def command(self, name, rest):
         if name == 'start' and telegram.CODE.fullmatch(rest):
             return self.connect(rest)
-        if name in ('start', 'help', 'menu'):
-            self.list()  # Someone without an account is shown how to connect one.
-            return self.say(cards.help_card(self.origin))
+        if name in ('help', 'menu'):
+            return self.help()
         if name == 'add':
-            self.list()
-            return self.add(rest) if rest else self.say(cards.how_to_add())
-        if name in ('list', 'status'):
+            return self.add(rest) if rest else self.how_to_add()
+        if name in ('start', 'list', 'status'):
             return self.show_list()
         if name == 'alerts':
             return self.choose('', '', None)
-        verb = {'check': 'c', 'target': 't', 'chart': 'g', 'pause': 's', 'resume': 's', 'remove': 'r'}.get(name)
+        if name == 'bought':
+            return self.show_bought()
+        verb = {'check': 'c', 'target': 't', 'chart': 'g', 'pause': 'm', 'resume': 'm', 'remove': 'r'}.get(name)
         if verb is None:
-            return self.say(cards.help_card(self.origin))
+            return self.help()
         items = self.list().items
         if not items:
             return self.show_list()
-        if verb == 's':
-            pausing = name == 'pause'
-            left = [p for p in items if p.paused != pausing]
-            if not left:
-                return self.say(telegram.Card('All messages are already paused.' if pausing else 'No messages are paused.',
-                                              [[cards.button('‹ All products', 'l')]]))
-            if len(left) > 1:
-                return self.say(cards.pause_which(left, pausing))
-            return self.act('s', left[0].id, str(int(pausing)), None)
+        if verb == 'm':
+            return self.say(cards.mute(items))
         value = ''
         if verb == 't' and rest:
             if amount(rest) is None:
@@ -219,15 +232,15 @@ class Bot:
         elif verb == 'l':
             self.show_list(old)
         elif verb == 'a':
-            self.say(cards.how_to_add(), old)
+            self.how_to_add(old)
+        elif verb == 'i':
+            self.help(old)
+        elif verb == 'h':
+            self.show_bought(old)
         elif verb == 'e':
             return self.choose(id, value, old)
-        elif verb == 's' and id == 'all':
-            for p in self.list().items:
-                if p.paused != (value == '1'):
-                    self.change(p.id, paused=value == '1')
-            self.show_list(old)
-            return 'All messages are paused.' if value == '1' else 'Messages are on again.'
+        elif verb == 'm':
+            return self.mute(id, value, old)
         elif re.fullmatch('[0-9a-f]{32}', id):
             return self.act(verb, UUID(id), value, old)
         return None
@@ -243,21 +256,27 @@ class Bot:
             png = chart.draw(p, routes.history(id, self.chat, self.service))
             if png is None:
                 raise AuthFailure(409, 'The chart starts with the second price, 6 to 12 hours after the first.')
-            self.say(cards.chart(p, png), old)
+            self.say(cards.chart(p, png, self.details(id)), old)
         elif verb == 't' and value:
             p = self.change(id, target=None if value == '0' else value)
             self.say(self.card(id), old)
             return 'Target removed.' if p.target is None else f'Target saved: {cards.inr(p.target)}.'
         elif verb == 't':
-            self.say(cards.target(self.product(id)), old)
+            self.say(cards.target(self.product(id), self.details(id)), old)
         elif verb == 'z' and value == '0':
             self.change(id, pin=None)
             self.say(self.card(id), old)
             return 'PIN code removed.'
-        elif verb == 'z':
+        elif verb == 'z' and self.product(id).pin:
             self.say(cards.pin(self.product(id)), old)
-        elif verb in ('y', 'x'):
-            self.say(cards.ask(self.product(id), 'target' if verb == 'y' else 'pin'))
+        elif verb in ASKS:
+            self.say(cards.ask(self.product(id), ASKS[verb]))
+        elif verb == 'o':
+            self.say(cards.more(self.product(id), self.origin), old)
+        elif verb == 'b' and value:
+            self.buy(id, value, old)
+        elif verb == 'b':
+            self.say(cards.bought(self.product(id)), old)
         elif verb == 's':
             self.change(id, paused=value == '1')
             self.say(self.card(id), old)
@@ -269,6 +288,10 @@ class Bot:
         elif verb == 'r':
             self.say(cards.remove(self.product(id)), old)
         return None
+
+    def help(self, old=None):
+        self.list()  # Someone without an account, or who deleted it, is shown how to connect one.
+        self.say(cards.help_card(self.origin), old)
 
     def choose(self, name, value, old):
         """Shows the choices, after changing one of them if a button named it."""
@@ -282,37 +305,63 @@ class Bot:
         self.say(cards.choices(mine), old)
         return ('Turned on.' if value == '1' else 'Turned off.') if given else None
 
-    def show_list(self, old=None):
-        mine = self.list()
-        self.say(cards.products(mine.items, mine.capacity, self.origin), old)
+    def mute(self, name, value, old):
+        for p in self.list().items if value else ():
+            if name in ('all', p.id.hex) and p.paused != (value == '1'):
+                self.change(p.id, paused=value == '1')
+        self.say(cards.mute(self.list().items), old)
+        return {'1': 'Messages paused.', '0': 'Messages are on again.'}.get(value)
 
-    def replied(self, asin, what, text):
-        p = next((p for p in self.list().items if p.asin == asin), None)
+    def show_list(self, old=None, news=None):
+        mine = self.list()
+        self.say(cards.products(mine.items, mine.capacity, self.origin, news), old)
+
+    def show_bought(self, old=None):
+        self.say(cards.purchases(bought.purchases(self.chat, self.service), self.origin), old)
+
+    def how_to_add(self, old=None):
+        mine = self.list()
+        self.say(cards.how_to_add() if len(mine.items) < mine.capacity else cards.full(mine.capacity), old)
+
+    def buy(self, id, paid, old=None):
+        self.say(cards.was_bought(bought.buy(id, bought.Paid(paid=paid), self.chat, self.service), self.origin), old)
+
+    def replied(self, code, what, text, question):
+        self.answered(code, what, text)
+        if type(question) is int:  # Answered, so it need not stay in the chat.
+            try:
+                self.call('deleteMessage', chat_id=self.chat, message_id=question)
+            except CheckFailed:
+                pass
+
+    def answered(self, code, what, text):
+        p = self.named(code)
         if p is None:
             raise AuthFailure(404, 'You’re no longer watching that product.')
         if what == 'pin':
             digits = re.sub(r'\s', '', text)
             if not re.fullmatch('[1-9][0-9]{5}', digits):
-                self.say(telegram.Card('A PIN code has six digits and doesn’t start with 0. Try again.'))
-                return self.say(cards.ask(p, 'pin'))
+                return self.say(cards.ask(p, 'pin', 'A PIN code has six digits and doesn’t start with 0. Try again.'))
             self.change(p.id, pin=digits)
-            return self.say(self.card(p.id, f'Prices will be confirmed for {digits}.'))
-        if amount(text) is None:
-            self.say(telegram.Card('Write only the amount, such as 3999.'))
-            return self.say(cards.ask(p, 'target'))
-        p = self.change(p.id, target=amount(text))
-        self.say(self.card(p.id, f'Target saved: {cards.inr(p.target)}.'))
+            self.say(self.card(p.id, f'Before I message you, I check the price for {digits}.'))
+        elif amount(text) is None:
+            return self.say(cards.ask(p, what, 'Write only the amount, such as 3999.'))
+        elif what == 'paid':
+            self.buy(p.id, amount(text))
+        else:
+            p = self.change(p.id, target=amount(text))
+            self.say(self.card(p.id, f'Target saved: {cards.inr(p.target)}.'))
 
     def add(self, words):
-        mine = self.list()  # First: only members can make the server open a short link.
+        self.list()  # First: only members can make the server open a short link.
         asin = routes.product_code(words)
-        p = next((p for p in mine.items if p.asin == asin), None)
+        p = self.named(asin)
         if p is not None:
             return self.say(self.card(p.id, 'You’re already watching this one.'))
         p = routes.add(NewProduct(product=asin), self.chat, self.service)
         if p.checked_at is None:
             return self.check(p.id, None)
-        self.say(self.card(p.id, 'Added. Set a target price to hear when to buy it.'))
+        self.say(self.card(p.id, 'Added.'))
 
     def check(self, id, old):
         self.product(id)
@@ -328,9 +377,9 @@ class Bot:
 
     def finish_check(self, id, shown):
         try:
+            before = self.product(id)
             try:
-                routes.check_now(id, self.chat, self.service)
-                note = None
+                note = cards.checked(before, routes.check_now(id, self.chat, self.service))
             except AuthFailure as error:
                 note = error.detail
             except Exception as error:
@@ -351,8 +400,7 @@ class Bot:
             self.say(telegram.Card('That link has expired or was already used. Make a new one on the website.',
                 [[cards.button('Open the website', url=self.origin + '/#/settings')]]), old)
         else:
-            self.say(telegram.Card('<b>Connected.</b> Messages about your products will arrive here.'), old)
-            self.show_list()
+            self.show_list(old, 'Connected. Your messages will arrive here.')
 
 
 def first_time(service, update_id):

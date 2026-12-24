@@ -30,7 +30,7 @@ def test_grant_migration_retains_the_offline_historical_constraint():
     from backend.app.database import migrations as m
     from alembic import command
     from io import StringIO
-    assert m.REVISION=='20261224_0033'
+    assert m.REVISION=='20261224_0034'
     for revision in ['20261027_0023','20261028_0024','20261029_0025']:
         table=m.metadata_for_revision(revision).tables['stocktracker.monitoring_grants']
         check=next(c for c in table.constraints if str(c.name).endswith('_offline_only'))

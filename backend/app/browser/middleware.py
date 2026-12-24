@@ -113,7 +113,7 @@ async def browser_security(request, call_next):
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Pragma'] = 'no-cache'
     invalidation = request.url.path in {'/api/auth/logout', '/api/auth/logout-all',
-        '/api/auth/change-password', '/api/auth/deactivate'} and 200 <= response.status_code < 300
+        '/api/auth/change-password', '/api/auth/deactivate', '/api/auth/delete-account'} and 200 <= response.status_code < 300
     if SESSION_COOKIE in request.cookies and (response.status_code == 401 or invalidation):
         clear_cookies(response)
     return response

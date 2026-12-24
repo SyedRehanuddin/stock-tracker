@@ -324,6 +324,7 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
             if path.endswith('/logout-all'): body = {'current_password': PASSWORD}
             if path.endswith('/change-password'): body = {'current_password': PASSWORD, 'new_password': NEW_PASSWORD}
             if path.endswith('/deactivate'): body = {'current_password': PASSWORD, 'confirmation': 'DEACTIVATE'}
+            if path.endswith('/delete-account'): body = {'current_password': PASSWORD, 'confirmation': 'DELETE'}
             if method == 'post' and path == '/api/watchlist': body = {'product_id': 'SIM-ORBIT-MOUSE'}
             if method == 'post' and path == '/api/watchlist/amazon':
                 body = {'input': 'B0GQTSHLLR', 'country': 'in', 'pin': '700001'}
@@ -336,7 +337,7 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
             assert result.headers['cache-control'] == 'no-store'
             checked.add((method, path))
     assert ('post', '/api/watchlist/amazon') in checked
-    assert len({item for item in checked if not item[1].startswith('/api/browser/')}) == 46
+    assert len({item for item in checked if not item[1].startswith('/api/browser/')}) == 47
     assert {item for item in checked if item[1].startswith('/api/browser/')} == {
         ('get', '/api/browser/auth/csrf'), ('post', '/api/browser/auth/register'),
         ('post', '/api/browser/auth/login'), ('post', '/api/browser/auth/logout'),

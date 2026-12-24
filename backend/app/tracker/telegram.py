@@ -4,6 +4,7 @@ from datetime import timedelta
 import hashlib
 import hmac
 import json
+from pathlib import Path
 import re
 import secrets
 
@@ -32,7 +33,8 @@ def call(client, token, method, *, picture=None, **payload):
     content = {'json': payload}
     if picture is not None:  # A file goes as a form, in which everything that is not text is written as JSON.
         content = {'data': {k: v if isinstance(v, str) else json.dumps(v) for k, v in payload.items()},
-                   'files': {'picture': ('chart.png', picture, 'image/png')}}
+                   'files': {'picture': ('picture.png', picture, 'image/png') if picture.startswith(b'\x89PNG')
+                             else ('picture.jpg', picture, 'image/jpeg')}}
     _, body = request_json('Telegram', client, 'POST', f'https://api.telegram.org/bot{token}/{method}', **content)
     if type(body) is not dict or body.get('ok') is not True:
         raise CheckFailed('Telegram refused the request')
@@ -132,10 +134,15 @@ def show(client, token, chat_id, card, *, old=None):
     return sent
 
 
-COMMANDS = (('list', 'Your products and their prices'), ('add', 'Watch a product from Amazon.in or Flipkart'),
-    ('check', 'Read a price now'), ('target', 'Change a target price'), ('chart', 'Price history as a picture'),
-    ('alerts', 'Choose what I tell you about'), ('pause', 'Stop messages about a product'), ('resume', 'Start its messages again'),
-    ('remove', 'Stop watching a product'), ('help', 'What the bot can do'))
+COMMANDS = (('list', 'Your products and their prices'), ('add', 'Watch a new product'), ('target', 'Change a target price'),
+    ('chart', 'Price history as a picture'), ('check', 'Check a price now'), ('bought', 'What you bought and what you saved'),
+    ('alerts', 'Choose what I tell you about'), ('pause', 'Pause messages or start them again'),
+    ('remove', 'Stop watching a product'), ('help', 'How it works'))
+# Shown in the empty chat before someone presses Start (at most 512 letters), and on the bot's profile (at most 120).
+DESCRIPTION = ('I watch prices on Amazon.in and Flipkart, and message you when it is time to buy.\n\n1. Send me a product link.\n'
+    '2. Pick the price you want to pay.\n3. Get a message when it gets there.\n\nIt is free. Press Start to begin.')
+ABOUT = 'Name your price. I watch Amazon.in and Flipkart, and message you when it gets there. Free.'
+PICTURE = Path(__file__).parent / 'bot-picture.jpg'
 
 
 def webhook_secret(csrf_key, token):
@@ -147,6 +154,17 @@ def switch_on(client, token, origin, csrf_key):
     call(client, token, 'setMyCommands', commands=[{'command': name, 'description': words} for name, words in COMMANDS])
     call(client, token, 'setWebhook', url=origin.rstrip('/') + '/api/tracker/telegram/webhook', max_connections=8,
          allowed_updates=['message', 'callback_query'], secret_token=webhook_secret(csrf_key, token))
+
+
+def introduce(client, token):
+    """The bot's picture and what it says about itself. Telegram allows few of these changes, so they are made only
+    when ABOUT is new. It is saved last, so a try that stopped halfway is repeated at the next start."""
+    if call(client, token, 'getMyShortDescription').get('short_description') == ABOUT:
+        return False
+    call(client, token, 'setMyDescription', description=DESCRIPTION)
+    call(client, token, 'setMyProfilePhoto', picture=PICTURE.read_bytes(), photo={'type': 'static', 'photo': 'attach://picture'})
+    call(client, token, 'setMyShortDescription', short_description=ABOUT)
+    return True
 
 
 def switch_off(client, token):

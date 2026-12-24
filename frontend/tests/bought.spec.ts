@@ -99,3 +99,23 @@ test('a link shared from another app waits in the box, ready for a price', async
   await expect(page.getByLabel('Amazon.in or Flipkart link')).toHaveValue('https://www.amazon.in/dp/B0GQTSHLLR');
   await expect(page.getByLabel('Target price')).toBeFocused();
 });
+test('deleting an account asks for the password and a word, and ends on the sign-in page', async ({ page, baseURL }) => {
+  await member(page, baseURL!);
+  const asked: unknown[] = [];
+  await page.route(secure + '/api/auth/delete-account', route => { asked.push(route.request().postDataJSON()); return route.fulfill({ status: 204 }); });
+  await page.goto(secure + '/#/settings');
+  await page.getByText('Delete my account').first().click();
+  const form = page.locator('details[open] form');
+  await expect(form).toContainText('You can’t undo this.');
+  await form.getByLabel('Current password').fill('a password of mine');
+  await form.getByLabel('Type DELETE').fill('delete');
+  await form.getByRole('button').click();
+  await expect(form.getByRole('alert')).toHaveText('Type DELETE in capital letters to go on.');
+  expect(asked).toEqual([]);
+  await form.getByLabel('Current password').fill('a password of mine');
+  await form.getByLabel('Type DELETE').fill('DELETE');
+  await form.getByRole('button').click();
+  await expect(page).toHaveURL(secure + '/#/login');
+  await expect(page.getByText('Your account and everything in it are deleted.')).toBeVisible();
+  expect(asked).toEqual([{ current_password: 'a password of mine', confirmation: 'DELETE' }]);
+});

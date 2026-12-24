@@ -241,7 +241,7 @@ def test_the_bot_is_switched_on_and_off(capsys):
     environ, waits = {'TELEGRAM_BOT_TOKEN': 'private-token', 'TELEGRAM_BOT': 'on'}, []
     web = FakeTelegram(fail=1)
     assert hosted.switch_bot(environ, SITE, b'k' * 40, web, waits.append)
-    address, body = web.asked[-1]
+    address, body = next(one for one in reversed(web.asked) if one[0].endswith('/setWebhook'))
     assert address.endswith('/setWebhook') and body['url'] == SITE + '/api/tracker/telegram/webhook'
     assert body['secret_token'] == webhook_secret(b'k' * 40, 'private-token') and 'private-token' not in body['secret_token']
     assert body['allowed_updates'] == ['message', 'callback_query'] and waits == [0, 20]
@@ -249,6 +249,27 @@ def test_the_bot_is_switched_on_and_off(capsys):
     assert hosted.switch_bot(environ | {'TELEGRAM_BOT': 'off'}, SITE, b'k' * 40, off, waits.append)
     assert [a.rsplit('/', 1)[1] for a, _ in off.asked] == ['deleteWebhook', 'deleteMyCommands']
     assert 'private-token' not in capsys.readouterr().out
+
+
+def test_the_bot_introduces_itself_once():
+    import httpx2
+    import json
+    from backend.app.tracker import telegram
+    about, asked = {'short_description': 'Something old'}, []
+
+    def answer(request):
+        method = request.url.path.rsplit('/', 1)[1]
+        asked.append((method, request.content))
+        if method == 'setMyShortDescription':
+            about.update(json.loads(request.content))
+        return httpx2.Response(200, json={'ok': True, 'result': dict(about) if method == 'getMyShortDescription' else True})
+    with httpx2.Client(transport=httpx2.MockTransport(answer)) as web:
+        assert telegram.introduce(web, 't') and not telegram.introduce(web, 't')
+    names = [name for name, _ in asked]
+    assert names == ['getMyShortDescription', 'setMyDescription', 'setMyProfilePhoto', 'setMyShortDescription', 'getMyShortDescription']
+    assert b'\xff\xd8\xff' in asked[2][1] and b'attach://picture' in asked[2][1] and b'image/jpeg' in asked[2][1]
+    assert len(telegram.DESCRIPTION) <= 512 and len(telegram.ABOUT) <= 120
+    assert all(len(name) <= 32 and 3 <= len(words) <= 256 for name, words in telegram.COMMANDS)
 
 
 def test_a_copy_without_the_setting_leaves_the_bot_alone(pages, monkeypatch):

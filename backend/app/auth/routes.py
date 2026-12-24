@@ -4,8 +4,9 @@ from ipaddress import ip_address, IPv6Address
 from fastapi import APIRouter, Depends, Request, Response, Query
 from .dependencies import authenticated, get_runtime, require_token
 from .schemas import (AccountResponse, LoginInput, LoginResponse, RegisterInput,
-                      ReauthenticateInput, PasswordChangeInput, DeactivateInput, SessionPage)
+                      ReauthenticateInput, PasswordChangeInput, DeactivateInput, DeleteAccountInput, SessionPage)
 from .account import AccountSecurityService
+from .erase import erase
 from .service import AuthService, Principal
 
 router = APIRouter(prefix='/api/auth',tags=['authentication'])
@@ -73,6 +74,14 @@ def logout_all(data: ReauthenticateInput, request: Request, token: str = Depends
 def change_password(data: PasswordChangeInput, request: Request, token: str = Depends(require_token),
                     runtime: AuthService = Depends(get_runtime)):
     AccountSecurityService(runtime).change_password(token, data, peer(request))
+    return Response(status_code=204)
+
+
+@router.post('/delete-account', status_code=204,
+             description='Erases the person and everything that belongs to them. This cannot be undone.')
+def delete_account(data: DeleteAccountInput, request: Request, token: str = Depends(require_token),
+                   runtime: AuthService = Depends(get_runtime)):
+    erase(runtime, token, data, peer(request))
     return Response(status_code=204)
 
 
