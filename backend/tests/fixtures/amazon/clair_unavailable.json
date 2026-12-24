@@ -1,0 +1,19 @@
+{
+  "engine": "amazon",
+  "family": "ecommerce",
+  "query": {"asin": "B0DRD8D59Z", "country": "in", "zip_code": "700001"},
+  "product": {
+    "asin": "B0DRD8D59Z",
+    "title": "[OFFLINE FIXTURE] Example earbuds B",
+    "price_text": null,
+    "price": null,
+    "currency": null,
+    "original_price_text": null,
+    "original_price": null,
+    "availability": "Currently unavailable. We don't know when or if this item will be back in stock.",
+    "delivery_location": "Kolkata 700001",
+    "rating": 4.2,
+    "ratings_count": 4548,
+    "image_url": "https://m.media-amazon.com/images/I/61u9uoKEFhL._SL1500_.jpg"
+  }
+}

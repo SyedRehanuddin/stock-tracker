@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { answer, byCloseness, inr, readAmount, ruler, shortName, summary } from '../src/site/answer';
+import { demoHistory, demoProducts } from '../src/site/demo-data';
+import { needsAccount, siteRoute } from '../src/site/route';
+
+const seen = { price: 4599, target: 4099, available: true, checked_at: '2026-12-23T16:00:00Z' };
+describe('the answer', () => {
+  it('follows price, target and stock', () => {
+    expect(answer(seen)).toMatchObject({ tone: 'wait', words: 'Not yet.', detail: 'It is ₹500 above your target.' });
+    expect(answer({ ...seen, target: 4399 }).tone).toBe('near');
+    expect(answer({ ...seen, target: 4599 })).toMatchObject({ tone: 'buy', words: 'Buy it.', width: 125 });
+    expect(answer({ ...seen, target: 4599, available: false }).words).toBe('Sold out.');
+    expect(answer({ ...seen, target: null }).words).toBe('Your call.');
+    expect(answer({ ...seen, price: null, available: null, checked_at: null }).words).toBe('Checking.');
+  });
+  it('gets wider as the price gets closer', () => {
+    const widths = [2000, 3500, 4099, 4399, 4599].map(target => answer({ ...seen, target }).width);
+    expect(widths).toEqual([...widths].sort((a, b) => a - b));
+  });
+  it('sorts and sums up a list', () => {
+    const far = { ...seen, target: 3000 }, hit = { ...seen, target: 5000 }, open = { ...seen, target: null }, gone = { ...seen, available: false };
+    expect([gone, open, far, hit, seen].sort(byCloseness)).toEqual([hit, seen, far, open, gone]);
+    expect(summary([far, hit]).words).toBe('One to buy today.');
+    expect(summary([far]).words).toBe('Nothing to buy today.');
+    expect(summary([gone]).words).toBe('Waiting for prices.');
+  });
+});
+describe('the ruler', () => {
+  it.each([[4599, 4099], [1599, 1399], [51599, 46999], [99, 80], [7, null], [1234567, 1000000]])('reaches %s from target %s', (price, target) => {
+    const scale = ruler(price, [target]);
+    const values = Array.from({ length: scale.high - scale.low + 1 }, (_, n) => scale.value(scale.low + n));
+    expect(values).toContain(price);
+    expect(values.every(value => value > 0)).toBe(true);
+    expect(values).toEqual([...values].sort((a, b) => a - b));
+    expect(values.length).toBeLessThan(120);
+    expect(scale.percent(price)).toBeGreaterThan(20);
+  });
+});
+describe('words and amounts', () => {
+  it('reads typed amounts', () => {
+    expect(['4,099', '₹4099', ' 4099.50 ', 'Rs. 4099'].map(readAmount)).toEqual([4099, 4099, 4099.5, 4099]);
+    expect(['', '0', 'abc', '-5', '4099.999'].map(readAmount)).toEqual([null, null, null, null, null]);
+    expect(inr(51599)).toBe('₹51,599'); expect(inr(4599.5)).toBe('₹4,599.50');
+  });
+  it('shortens Amazon names', () => {
+    expect(shortName({ asin: 'B0G2GMN6Y6', name: 'EvoFox Katana S Mini Wired Mechanical Keyboard | Hot-Swappable Silent Red Switches' })).toBe('EvoFox Katana S Mini Wired Mechanical');
+    expect(shortName({ asin: 'B0D4NLSP87', name: 'Patriot Memory Viper Venom DDR5 RAM 32GB (2X16GB) 6000MT/s' })).toBe('Patriot Memory Viper Venom DDR5 RAM 32GB');
+    expect(shortName({ asin: 'B0D4NLSP87', name: null })).toBe('Amazon product B0D4NLSP87');
+  });
+});
+describe('demo and addresses', () => {
+  it('ends every sample history at the real price', () => {
+    for (const product of demoProducts) {
+      const points = demoHistory(product.id), prices = points.map(point => point.price!);
+      expect(points).toHaveLength(240); expect(prices.at(-1)).toBe(product.price); expect(prices).not.toContain(null);
+      expect([Math.min(...prices), Math.max(...prices)]).toEqual([product.lowest, product.highest]);
+    }
+  });
+  it('knows its pages', () => {
+    expect(siteRoute('')).toEqual({ page: 'home' }); expect(siteRoute('#/demo/earbuds')).toEqual({ page: 'demo-product', id: 'earbuds' });
+    expect(siteRoute('#/products/../x').page).toBe('missing'); expect(siteRoute('#/live').page).toBe('products');
+    expect(siteRoute('#/forgot').page).toBe('forgot'); expect(siteRoute('#/reset/Ab_-9')).toEqual({ page: 'reset', code: 'Ab_-9' }); expect(siteRoute('#/reset/').page).toBe('missing');
+    expect(needsAccount(siteRoute('#/products/abc'))).toBe(true); expect(needsAccount(siteRoute('#/demo'))).toBe(false);
+  });
+});

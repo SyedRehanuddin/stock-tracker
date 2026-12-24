@@ -1,0 +1,53 @@
+# V1 is immutable reference material, never part of the V2 repository.
+/reference/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+secrets*.json
+.aws/
+
+# Virtual environments and Python/test artifacts
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Local operational data and verification scratch
+*.log
+logs/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite3-*
+/.day1/
+/.superpowers/
+/.local-operations/
+
+# Editor and operating-system artifacts
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+*.tmp
+.DS_Store
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,266 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const secure = 'https://localhost:5999';
+const ids = ['11111111-2222-4333-8444-555555555551', '11111111-2222-4333-8444-555555555552', '11111111-2222-4333-8444-555555555553'];
+const row = (n: number, more: object) => ({ id: ids[n], asin: ['B0GQTSHLLR', 'B0G2GMN6Y6', 'B0D4NLSP87'][n], url: '', name: ['OnePlus Nord Buds 4 Pro E518A', 'EvoFox Katana S Mini | Hot-Swappable', null][n], image_url: null, price: '4599.00', list_price: '4999.00', available: true, rating: '4.2', ratings_count: 3227, checked_at: new Date(Date.now() - 3_600_000).toISOString(), failed_checks: 0, lowest: '4599.00', highest: '4799.00', pin: null, target: '4099.00', ...more });
+/** Account pages need https, so the page is served on a pretend secure address with a pretend server behind it. */
+async function account(page: Page, baseURL: string, { signedIn = true, empty = false } = {}) {
+  const state = { signedIn, telegram: false, email: false, confirmed: false, pressed: true, single: false, items: empty ? [] : [row(0, {}), row(1, { price: '1599.00', target: '1599.00' }), row(2, { price: null, list_price: null, checked_at: null, available: null, lowest: null, highest: null, target: null, rating: null, ratings_count: null })], calls: [] as string[] };
+  await page.route(secure + '/**', async route => {
+    const request = route.request(), url = new URL(request.url()), path = url.pathname, method = request.method();
+    const reply = (body: unknown, status = 200) => status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: body as object });
+    if (!path.startsWith('/api/')) {
+      const file = await fetch(baseURL + path + url.search);
+      return route.fulfill({ status: file.status, contentType: file.headers.get('content-type') ?? undefined, body: Buffer.from(await file.arrayBuffer()) });
+    }
+    if (path.endsWith('/csrf')) return reply({ csrf_token: 'proof' });
+    if (method !== 'GET') { state.calls.push(`${method} ${path} ${request.postData()}`); expect(request.headers()['x-csrf-token']).toBe('proof'); }
+    const me = { id: ids[0], email: 'someone@example.com', role: 'MEMBER', status: 'ACTIVE', created_at: '2026-10-19T10:00:00Z' };
+    if (path.endsWith('/login')) { state.signedIn = true; return reply(me); }
+    if (path.endsWith('/logout')) { state.signedIn = false; return reply(null, 204); }
+    if (path.includes('/auth/email/')) { if (request.postDataJSON().code === 'old') return reply({ detail: 'no' }, 400); state.confirmed = true; state.email = path.endsWith('confirm'); return reply(null, 204); }
+    if (!state.signedIn) return reply({ detail: 'no' }, 401);
+    if (path === '/api/auth/me') return reply(me);
+    if (path === '/api/auth/sessions') return reply({ items: [{ id: ids[1], created_at: '2026-12-20T10:00:00Z', expires_at: '2027-01-20T10:00:00Z', revoked_at: null, current: true, status: 'ACTIVE' }], next_cursor: null });
+    if (path === '/api/tracker/telegram/link') return reply({ url: 'https://t.me/example_bot?start=code', minutes: 15 });
+    if (path === '/api/tracker/telegram/confirm') { state.telegram = state.pressed; return reply({ linked: state.pressed }); }
+    if (path === '/api/tracker/email') { state.email = method === 'POST' && state.confirmed; return method === 'POST' ? reply({ on: state.email, asked: !state.email }) : reply(null, 204); }
+    const id = path.split('/')[4], item = state.items.find(entry => entry.id === id) as Record<string, unknown> | undefined;
+    if (path.endsWith('/details')) return reply({ checked_at: null, photos: [], features: [], specs: [], stars: null, bought: null, rank: null, seller: null, sellers: null, delivery: [], options: [], brand: null, path: [], good_price: { kind: 'early', days: 2, days_needed: 14, usual: null, lowest: null, highest: null, list_price_seen: null } });
+    if (path.endsWith('/history')) return reply(state.single ? [{ checked_at: '2026-12-23T10:00:00Z', price: '4599.00', available: true }] : [{ checked_at: '2026-12-22T10:00:00Z', price: '4799.00', available: true }, { checked_at: '2026-12-22T16:00:00Z', price: null, available: false }, { checked_at: '2026-12-23T10:00:00Z', price: '4599.00', available: true }]);
+    if (path.endsWith('/check')) return reply({ detail: 'You can use "Check now" 5 times a day.' }, 429);
+    if (method === 'PATCH') { Object.assign(item!, request.postDataJSON()); return reply(item); }
+    if (method === 'DELETE') { state.items = state.items.filter(entry => entry.id !== id); return reply(null, 204); }
+    if (method === 'POST') { const next = row(0, { target: request.postDataJSON().target }); state.items.push(next); return reply(next, 201); }
+    return reply({ items: state.items, capacity: 5, telegram_linked: state.telegram, email_alerts: state.email, email_ready: true });
+  });
+  return state;
+}
+
+test('home: moving the target changes the answer', async ({ page }) => {
+  await page.goto('/');
+  const answer = page.locator('.hero .answer'), handle = page.getByRole('slider');
+  await expect(answer).toHaveText('Not yet.');
+  await handle.press('End');
+  await expect(answer).toHaveText('Buy it.');
+  await expect(page.locator('.hero')).toHaveAttribute('data-tone', 'buy');
+  await handle.press('Home');
+  await expect(answer).toHaveText('Not yet.');
+  await expect(page.locator('.hero')).toHaveAttribute('data-tone', 'wait');
+  await page.getByRole('button', { name: 'EvoFox Katana S Mini' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('EvoFox Katana S Mini');
+});
+test('demo: open a product, change the target, undo, remove', async ({ page }) => {
+  await page.goto('/#/demo');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('One to buy today.');
+  await page.getByRole('link', { name: /OnePlus/ }).click();
+  const amount = page.getByLabel('Buy at or below');
+  await amount.fill('4,700'); await amount.press('Enter');
+  await expect(page.locator('.one-answer')).toHaveText('Buy it.');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.one-answer')).toHaveText('Almost.');
+  await page.getByRole('button', { name: 'Stop watching this product' }).click();
+  await page.getByRole('button', { name: 'Yes, stop' }).click();
+  await expect(page.locator('.strip')).toHaveCount(2);
+});
+test('pages for members ask for sign-in', async ({ page, baseURL }) => {
+  await account(page, baseURL!, { signedIn: false });
+  await page.goto(secure + '/#/products');
+  await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+  await page.getByLabel('Email').fill('someone@example.com');
+  await page.getByLabel('Password').fill('a long private passphrase');
+  await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('.strip')).toHaveCount(3);
+});
+test('member: list, target, check now and Telegram', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.goto(secure + '/#/products');
+  await expect(page.locator('.strip .answer')).toHaveText(['Buy it.', 'Not yet.', 'Checking.']);
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/member-list.png', fullPage: true });
+  await page.getByRole('link', { name: /OnePlus/ }).click();
+  await page.getByRole('slider').press('ArrowRight');
+  await expect(page.getByText('Target saved: ₹4,149.')).toBeVisible();
+  expect(state.calls).toEqual([`PATCH /api/tracker/products/${ids[0]} {"target":"4149"}`]);
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.getByRole('alert')).toHaveText('You can use "Check now" 5 times a day.');
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/member-one.png', fullPage: true });
+  await page.getByRole('link', { name: 'Settings' }).click();
+  await page.getByRole('button', { name: 'Connect Telegram' }).click();
+  await expect(page.getByRole('link', { name: 'Open in the Telegram app' })).toHaveAttribute('href', 'https://t.me/example_bot?start=code');
+  await page.getByRole('button', { name: 'Look now' }).click();
+  await expect(page.getByText('Connected. Messages will arrive in Telegram.')).toBeVisible();
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/settings.png', fullPage: true });
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+});
+test('member: leaving the page still saves the target', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.goto(secure + '/#/products/' + ids[0]);
+  await page.getByRole('slider').press('ArrowRight');
+  await page.getByRole('link', { name: 'All products' }).click();
+  await expect.poll(() => state.calls.length).toBe(1);
+  await expect(page.getByText('Target ₹4,149')).toBeVisible();
+});
+test('member: the target can still be changed when the history does not load', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.route('**/history*', route => route.fulfill({ status: 500, json: {} }));
+  await page.goto(secure + '/#/products/' + ids[0]);
+  await page.getByRole('slider').press('ArrowRight');
+  await expect.poll(() => state.calls.length).toBe(1);
+});
+test('member: a product without a price is checked straight away, once', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.goto(secure + '/#/products/' + ids[2]);
+  await expect(page.getByText('5 times a day')).toBeVisible();
+  await page.getByRole('link', { name: 'All products' }).click();
+  await page.locator('a.strip', { hasText: 'B0D4NLSP87' }).click();
+  await expect(page.getByRole('button', { name: 'Check now' })).toBeEnabled();
+  expect(state.calls.filter(call => call.includes('/check'))).toHaveLength(1);
+});
+for (const address of ['/#/products', '/#/products/' + ids[0], '/#/settings']) test(`member: fits a small phone: ${address.replace(ids[0], 'one')}`, async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await account(page, baseURL!);
+  await page.goto(secure + address);
+  await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+test('member: a product with one price already has the graph and a target to move', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  state.single = true;
+  await page.goto(secure + '/#/products/' + ids[0]);
+  await expect(page.getByText('First price saved on 23 Dec.')).toBeVisible();
+  const handle = page.getByRole('slider'), before = await handle.getAttribute('aria-valuetext');
+  await expect(page.locator('.stage-goal')).toBeVisible();
+  await handle.press('ArrowDown');
+  await expect(handle).not.toHaveAttribute('aria-valuetext', before!);
+  await expect(page.getByText(/^Target saved/)).toBeVisible();
+});
+test('member: messages of one product can be paused', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.goto(secure + '/#/products/' + ids[0]);
+  await page.getByRole('button', { name: 'Pause messages' }).click();
+  await expect(page.getByText('Messages about this product are paused.')).toBeVisible();
+  expect(state.calls.at(-1)).toBe(`PATCH /api/tracker/products/${ids[0]} {"paused":true}`);
+  await page.goto(secure + '/#/products');
+  await expect(page.getByText('Messages are paused.')).toBeVisible();
+  await page.goto(secure + '/#/products/' + ids[0]);
+  await page.getByRole('button', { name: 'Start messages again' }).click();
+  await expect(page.getByRole('button', { name: 'Pause messages' })).toBeVisible();
+});
+test('member: Telegram can be connected from a phone or by message', async ({ page, baseURL, context }) => {
+  await page.clock.install();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: secure });
+  const state = await account(page, baseURL!);
+  state.pressed = false;
+  await page.goto(secure + '/#/settings');
+  await page.getByRole('button', { name: 'Connect Telegram' }).click();
+  await expect(page.getByRole('img', { name: 'QR code' })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/telegram.png', fullPage: true });
+  await expect(page.getByRole('link', { name: 'Open in Telegram Web' })).toHaveAttribute('href', 'https://web.telegram.org/k/#?tgaddr=tg%3A%2F%2Fresolve%3Fdomain%3Dexample_bot%26start%3Dcode');
+  await page.getByText('Send the code yourself').click();
+  await page.getByRole('button', { name: 'Copy' }).click();
+  await expect(page.getByText('Copied.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('/start code');
+  await page.getByRole('button', { name: 'Look now' }).click();
+  await expect(page.getByText('Nothing has arrived yet.')).toBeVisible();
+  await page.clock.fastForward('16:00');
+  await expect(page.getByText('That code has run out.')).toBeVisible();
+  await page.getByRole('button', { name: 'Make a new code' }).click();
+  await expect(page.getByRole('img', { name: 'QR code' })).toBeVisible();
+  state.pressed = true;
+  await page.clock.fastForward(6000);
+  await expect(page.getByText('Connected. Messages will arrive in Telegram.')).toBeVisible();
+});
+test('member: email alerts start only after the link in the email', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.goto(secure + '/#/products');
+  await expect(page.getByText('You will not get any messages yet.')).toBeVisible();
+  await page.goto(secure + '/#/settings');
+  await page.getByRole('button', { name: 'Turn on email alerts' }).click();
+  await expect(page.getByText('Almost done. Open the link we sent to someone@example.com.')).toBeVisible();
+  expect(state.email).toBe(false);
+  await page.goto(secure + '/#/email/confirm/abc');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Price alerts here?');
+  expect(state.email).toBe(false); // Opening the page is not an answer.
+  await page.getByRole('button', { name: 'Yes, email me' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Emails are on.');
+  await page.getByRole('link', { name: 'Go to my products' }).click();
+  await expect(page.locator('.strip')).toHaveCount(3);
+  await expect(page.getByText('You will not get any messages yet.')).toHaveCount(0);
+  await page.goto(secure + '/#/settings');
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await expect(page.getByRole('button', { name: 'Turn on email alerts' })).toBeVisible();
+  await page.getByRole('button', { name: 'Turn on email alerts' }).click();
+  await expect(page.getByText('On. Price alerts also go to someone@example.com.')).toBeVisible();
+});
+test('emails can be stopped from their link without signing in', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!, { signedIn: false });
+  await page.goto(secure + '/#/email/stop/abc');
+  await page.getByRole('button', { name: 'Stop the emails' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Emails are off.');
+  expect(state.calls).toEqual(['POST /api/browser/auth/email/stop {"code":"abc"}']);
+  await page.goto(secure + '/#/email/stop/old');
+  await page.getByRole('button', { name: 'Stop the emails' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('This link has ended.');
+});
+test('member: an empty list starts with adding a product', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!, { empty: true });
+  await page.goto(secure + '/#/products');
+  await page.getByLabel('Amazon.in link or product code').fill('https://www.amazon.in/dp/B0GQTSHLLR');
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/member-empty.png', fullPage: true });
+  await page.getByLabel('Target price').fill('4,099');
+  await page.getByRole('button', { name: 'Watch it' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('OnePlus Nord Buds 4 Pro E518A');
+  expect(state.calls[0]).toContain('"target":"4099","pin":null');
+});
+for (const address of ['/', '/#/demo', '/#/demo/earbuds', '/#/login', '/#/register', '/#/forgot', '/#/reset/abc', '/#/email/confirm/abc'])
+  test('fits a small phone: ' + address, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(address);
+    await page.evaluate(() => document.fonts.ready);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    const wide = await page.locator('.answer').evaluateAll(nodes => nodes.filter(node => { const range = document.createRange(); range.selectNodeContents(node); return range.getBoundingClientRect().right > 320; }).length);
+    expect(wide).toBe(0);
+  });
+test('forgot password: ask for a link, then choose a new password', async ({ page, baseURL }) => {
+  const shot = async (name: string) => { if (process.env.SHOTS) { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(700); await page.screenshot({ path: process.env.SHOTS + `/${name}.png` }); } };
+  await account(page, baseURL!, { signedIn: false });
+  const sent: string[] = [];
+  let email = true, answer = 204;
+  await page.route('**/api/browser/auth/password/*', route => {
+    sent.push(route.request().postData()!);
+    return route.request().url().endsWith('/forgot') ? route.fulfill({ status: 202, json: { email, telegram: true, minutes: 30 } }) : answer === 204 ? route.fulfill({ status: 204 }) : route.fulfill({ status: answer, json: { detail: 'no' } });
+  });
+  await page.goto(secure + '/#/login'); await shot('1-sign-in');
+  await page.getByRole('link', { name: 'Forgot password?' }).click();
+  await page.getByLabel('Email of your account').fill('Someone@example.com'); await shot('2-forgot');
+  await page.getByRole('button', { name: 'Send me a link' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Look for the link.');
+  await expect(page.getByText('Look in Spam')).toBeVisible(); await shot('3-sent');
+  email = false;
+  await page.getByRole('button', { name: 'Send it again' }).click();
+  await page.getByRole('button', { name: 'Send me a link' }).click();
+  await expect(page.getByText('cannot send email yet')).toBeVisible();
+  expect(sent).toEqual(Array(2).fill('{"email":"someone@example.com"}'));
+
+  await page.goto(secure + '/#/reset/one-time_code');
+  const field = page.getByRole('textbox', { name: 'New password' }), save = page.getByRole('button', { name: 'Save new password' });
+  await field.fill('short'); await save.click();
+  await expect(page.getByRole('alert')).toContainText('15');
+  expect(sent).toHaveLength(2);
+  await field.fill('a long private passphrase'); await shot('4-new-password');
+  await save.click();
+  await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+  await expect(page.getByText('Sign in with your new password.')).toBeVisible(); await shot('5-done');
+  expect(sent[2]).toBe('{"code":"one-time_code","new_password":"a long private passphrase"}');
+  answer = 400;
+  await page.goto(secure + '/#/reset/one-time_code');
+  await field.fill('a long private passphrase'); await save.click();
+  await expect(page.getByText('Ask for a new one.')).toBeVisible(); await shot('6-ended');
+  await page.getByRole('link', { name: 'Send me a new link' }).click();
+  await expect(page.getByRole('heading', { name: 'Forgot it?' })).toBeVisible();
+});

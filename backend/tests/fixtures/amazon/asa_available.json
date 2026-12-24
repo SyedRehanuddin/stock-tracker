@@ -1,0 +1,14 @@
+{
+  "asin": "B0GQTSHLLR",
+  "title": "[OFFLINE FIXTURE] Example earbuds A",
+  "price": 4013,
+  "price_buybox": 4013,
+  "price_strikethrough": 4999,
+  "highest_price": 4999,
+  "currency": "INR",
+  "stock": "In stock",
+  "discount_percentage": 20,
+  "rating": 4.2,
+  "reviews_count": 2313,
+  "images": ["https://m.media-amazon.com/images/I/51LRQwB1VhL._AC_SL1500_.jpg"]
+}

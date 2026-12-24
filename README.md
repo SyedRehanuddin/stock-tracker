@@ -1,0 +1,84 @@
+# Stock Tracker
+
+Stock Tracker watches prices on Amazon.in and messages you on Telegram or by email when a product reaches your target price or comes back in stock.
+
+**[Open the site](https://stock-tracker-v2-mzcr.onrender.com)** · **[Try the demo, no account needed](https://stock-tracker-v2-mzcr.onrender.com/#/demo)**
+
+The site runs on a free server that rests from 3 to 6 AM India time, so the first page can take about a minute then.
+
+![Home page asking whether to buy the earbuds today, with the answer "Not yet"](docs/screenshots/home.png)
+
+The page answers one question: should I buy it today? The colour and the words change as the price nears your target, and you set the target by dragging it on the price graph.
+
+| At your target | All your products |
+|---|---|
+| ![Green product page with the answer "Buy it"](docs/screenshots/buy.png) | ![Product list with Buy it, Almost and Not yet](docs/screenshots/list.png) |
+| **Is it a good price?** | **What changed** |
+| ![Answer "Less than usual" with today's price, the usual price, the lowest and the highest](docs/screenshots/product.png) | ![Updates page listing price changes by day](docs/screenshots/updates.png) |
+
+The screenshots show the demo: real names, photos and prices from 23 December 2026, with sample targets and price history.
+
+## What it does
+
+- Tracks up to five products per account from a link or product code, with photo, price, discount, rating and stock.
+- Checks each product about every six hours, or when you press **Check now**.
+- Draws the price history with its lowest and highest price, and says whether today's price is good compared with the usual one, once it has prices from 14 days.
+- Shows more about each product: photos, main features, details, ratings, seller and other options.
+- Lists what changed on an **Updates** page: prices, stock, sellers and alerts.
+- Sends alerts for target prices, restocks, and price drops on products without a target, on Telegram, by email or both.
+- Works from the Telegram chat too: share a product to the bot to add it, then change its target, see its price chart, pause its messages or remove it with buttons. It is the same account as the website.
+- Looks the price up again for your PIN code before a target or restock alert, while free lookups last. If it can't, the message says so.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Browser[React pages] --> API[FastAPI on Render]
+  Timer[Its own hourly timer, with GitHub Actions as backup] --> API
+  API --> DB[(PostgreSQL on Neon)]
+  API --> Prices[Price services]
+  API <--> Telegram
+  API --> Email[Email by Brevo]
+```
+
+- **Pages:** React, TypeScript and Vite, in [`frontend/src/site`](frontend/src/site).
+- **Server:** Python, FastAPI and SQLAlchemy. The price checker is in [`backend/app/tracker`](backend/app/tracker) and the public entry point is [`backend/app/hosted.py`](backend/app/hosted.py).
+- **Price services:** Bright Data for everyday checks, Clair and Amazon Scraper API for PIN codes.
+- **Telegram bot:** [`bot.py`](backend/app/tracker/bot.py) reads the chat and [`cards.py`](backend/app/tracker/cards.py) holds its words and buttons. It uses the same functions and limits as the website.
+
+Two problems shaped the design:
+
+- **Spending nothing.** The price services give a limited number of free checks, and one of them does not stop at zero. Every check is counted in the database before it is sent, with limits per person, per day and per month. A product that several people follow is checked once for all of them.
+- **Not losing or repeating alerts.** An alert is saved together with the price that caused it, and marked as sent only after Telegram or the email service accepts it. The two never wait for each other, and a failed message is tried again.
+
+## Security
+
+- Passwords are hashed with Argon2, and sessions live in `HttpOnly` cookies that can be signed out from Settings.
+- Changes need a CSRF token and must come from the site itself. Sign-in attempts are limited per account and per visitor.
+- A forgotten password is replaced through a link sent by email or Telegram. It works once, for 30 minutes. The answer never tells whether an email has an account, and no link is stored.
+- Price alerts are emailed only after someone opens the link sent to that address, and they stop at 100 emails a day so password links always have room.
+- Every product request checks its owner. The public server answers only a short list of addresses.
+- Keys are kept in the host's settings, not in this repository.
+
+## Run it
+
+The home page and the demo need only Node.js 24:
+
+```
+cd frontend
+npm ci
+npm run dev
+```
+
+Backend tests that need no database or internet, with Python 3.12:
+
+```
+python -m pip install -r backend/requirements-dev.txt
+python -m pytest
+```
+
+This is a clean copy of a private repository, without its earlier history. Some modules, such as the first watchlist, belong to earlier stages that the current pages no longer use.
+
+## Limits
+
+This is a personal, non-commercial project, not connected to Amazon. It follows at most 30 different products at a time across all accounts.

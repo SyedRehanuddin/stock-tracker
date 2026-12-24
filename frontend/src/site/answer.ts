@@ -1,0 +1,74 @@
+import type { Product } from '../lib/tracker';
+
+export type Tone = 'wait' | 'near' | 'buy' | 'none';
+export interface Answer { tone: Tone; words: string; /** Letter width, 62 to 125: the answer gets wider as the price gets closer. */ width: number; detail: string }
+type Priced = Pick<Product, 'price' | 'target' | 'available' | 'checked_at'>;
+
+const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
+/** 4599 is ₹4,599 and 4599.5 is ₹4,599.50. */
+export const inr = (value: number) => rupees.format(value).replace(/(\.\d)$/, '$10');
+export const plain = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+
+const NEAR = 0.05, FAR = 0.3;
+export function answer({ price, target, available, checked_at }: Priced): Answer {
+  if (checked_at === null) return { tone: 'none', words: 'Checking.', width: 84, detail: 'The first price arrives with the next check.' };
+  if (available === false || price === null) return { tone: 'none', words: 'Sold out.', width: 74, detail: 'You get a message when it is back in stock.' };
+  if (target === null) return { tone: 'none', words: 'Your call.', width: 92, detail: 'Set a target and this page answers for you.' };
+  const gap = price - target;
+  if (gap <= 0) return { tone: 'buy', words: 'Buy it.', width: 125, detail: gap === 0 ? 'It is exactly at your target.' : `It is ${inr(-gap)} below your target.` };
+  const near = gap / price <= NEAR;
+  return {
+    tone: near ? 'near' : 'wait', words: near ? 'Almost.' : 'Not yet.',
+    width: Math.round(66 + (1 - Math.min(1, gap / price / FAR)) * 52), detail: `It is ${inr(gap)} above your target.`,
+  };
+}
+/** Closest to buying first, then products without a target, then those without a price. */
+export const byCloseness = (a: Priced, b: Priced) => rank(a) - rank(b);
+const rank = (p: Priced) => p.price === null || p.available === false ? 3 : p.target === null ? 2 : Math.min(1, (p.price - p.target) / p.price);
+
+/** Amazon names carry the whole specification. Keep the part people say out loud. */
+export function shortName(product: Pick<Product, 'name' | 'asin'>): string {
+  if (!product.name) return 'Amazon product ' + product.asin;
+  const first = product.name.split(/\s*[|(,;]|\s[-–—:]\s|\swith\s/i)[0].trim() || product.name;
+  const short = first.length <= 44 ? first : first.slice(0, 45).replace(/\s+\S*$/, '');
+  return short.replace(/(?:\s+(?:in|for|and|of|the|by|to|from|&|-))+$/i, '');
+}
+
+/** The ruler moves in shop prices: 4,049 then 4,099 then 4,149. */
+export function ruler(price: number, others: (number | null)[]) {
+  const magnitude = 10 ** Math.floor(Math.log10(Math.max(price, 100) / 100));
+  const step = [1, 2, 5, 10].map(n => n * magnitude).find(n => n >= price / 100) ?? magnitude * 10;
+  const known = [price * 0.72, price * 1.1, ...others.filter(value => value !== null)];
+  const low = Math.max(1, Math.floor(Math.min(...known) / step)), high = Math.ceil(Math.max(...known) / step) + 1;
+  const value = (index: number) => {
+    const shop = Math.max(1, index * step - 1);
+    return Math.abs(shop - price) < step / 2 ? price : shop;
+  };
+  const min = low * step - 1, max = high * step - 1;
+  return { low, high, step, value, index: (amount: number) => Math.round((amount + 1) / step), percent: (amount: number) => Math.max(0, Math.min(100, (amount - min) / (max - min) * 100)) };
+}
+/** Accepts what people type: "4,099", "₹4099", " 4099.50 ". */
+export function readAmount(text: string): number | null {
+  const clean = text.replace(/[₹,\s]/g, '').replace(/^rs\.?/i, '');
+  if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(clean)) return null;
+  const amount = Number(clean);
+  return amount > 0 ? amount : null;
+}
+export function ago(value: string, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - Date.parse(value)) / 60_000));
+  if (minutes < 2) return 'just now';
+  if (minutes < 60) return `${minutes} minutes ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+  return 'on ' + day(value);
+}
+export const day = (value: string | number) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short' }).format(new Date(value));
+export const moment = (value: string | number) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(value));
+/** The headline over a list of products. */
+export function summary(products: Priced[]): { tone: Tone; words: string } {
+  const answers = products.map(answer), buy = answers.filter(a => a.tone === 'buy').length;
+  if (buy) return { tone: 'buy', words: buy === 1 ? 'One to buy today.' : `${['', '', 'Two', 'Three', 'Four', 'Five'][buy] ?? buy} to buy today.` };
+  if (answers.some(a => a.tone === 'near')) return { tone: 'near', words: 'Nearly there.' };
+  if (answers.some(a => a.tone === 'wait')) return { tone: 'wait', words: 'Nothing to buy today.' };
+  return { tone: 'none', words: 'Waiting for prices.' };
+}

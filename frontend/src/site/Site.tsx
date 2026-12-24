@@ -1,0 +1,71 @@
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { useAuth } from '../app/auth';
+import { AlertEmails, ChoosePassword, Forgot } from './Forgotten';
+import { PlainPage } from './Frame';
+import { Home } from './Home';
+import { calm, Notice } from './parts';
+import { ProductPage } from './ProductPage';
+import { Products } from './Products';
+import { needsAccount, siteRoute, type SiteRoute } from './route';
+import { Settings } from './Settings';
+import { SignIn } from './SignIn';
+import { AccountStore, DemoStore } from './source';
+import { Updates } from './Updates';
+
+const titles: Record<SiteRoute['page'], string> = { home: 'Is it a good price today?', products: 'My products', product: 'Product', updates: 'What changed', settings: 'Settings', login: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'New password', email: 'Price alerts by email', demo: 'Demo', 'demo-updates': 'Demo changes', 'demo-product': 'Demo product', missing: 'Page not found' };
+function useHash() {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const places = new Map<string, number>();
+    let current = window.location.hash;
+    // A visited entry carries a mark, which tells going back apart from following a link.
+    const visited = () => { const seen = (window.history.state as { seen?: boolean } | null)?.seen === true; window.history.replaceState({ seen: true }, ''); return seen; };
+    visited();
+    const remember = () => { places.set(current, window.scrollY); };
+    const changed = () => {
+      const next = window.location.hash, returning = visited() && places.has(next);
+      const show = () => { flushSync(() => setHash(next)); window.scrollTo({ top: returning ? places.get(next) : 0, behavior: 'instant' }); };
+      current = next;
+      if (document.startViewTransition && !calm()) document.startViewTransition(show).ready.catch(() => { /* A newer page change took over. */ }); else show();
+    };
+    window.addEventListener('scrollend', remember); window.addEventListener('hashchange', changed);
+    return () => { window.removeEventListener('scrollend', remember); window.removeEventListener('hashchange', changed); };
+  }, []);
+  return hash;
+}
+function Page({ route }: { route: SiteRoute }) {
+  const auth = useAuth(), member = auth.status === 'authenticated' && auth.account;
+  if (route.page === 'home') return <Home />;
+  if (route.page === 'demo') return <Products />;
+  if (route.page === 'demo-updates') return <Updates />;
+  if (route.page === 'demo-product') return <ProductPage id={route.id} />;
+  if (route.page === 'login' || route.page === 'register') return <SignIn key={route.page} register={route.page === 'register'} />;
+  if (route.page === 'forgot') return <Forgot />;
+  if (route.page === 'reset') return <ChoosePassword key={route.code} code={route.code} />;
+  if (route.page === 'email') return <AlertEmails key={route.action + route.code} action={route.action} code={route.code} />;
+  if (needsAccount(route)) {
+    if (member) return route.page === 'product' ? <ProductPage id={route.id} /> : route.page === 'updates' ? <Updates /> : route.page === 'settings' ? <Settings /> : <Products />;
+    if (auth.status === 'checking') return <PlainPage><p role="status">Checking your sign-in…</p></PlainPage>;
+    return <PlainPage><h1 tabIndex={-1} className="headline">Not signed in.</h1>{auth.error && <Notice tone="error">{auth.error.message}</Notice>}<div className="actions"><button className="button" disabled={auth.checking} onClick={() => void auth.refresh()}>{auth.checking ? 'Looking…' : 'Try again'}</button><a className="button button-line" href="#/demo">Open the demo</a></div></PlainPage>;
+  }
+  return <PlainPage><h1 tabIndex={-1} className="headline">Nothing here.</h1><p>This address does not lead to a page.</p><a className="button" href="#/">Go to the home page</a></PlainPage>;
+}
+export function Site() {
+  const auth = useAuth(), route = siteRoute(useHash()), key = JSON.stringify(route), shown = useRef(key);
+  const member = auth.status === 'authenticated' && auth.account ? auth.account.id : null;
+  useEffect(() => {
+    if (needsAccount(route) && auth.status === 'anonymous') window.location.replace('#/login');
+    if (member && (route.page === 'login' || route.page === 'register')) window.location.replace('#/products');
+  }, [key, auth.status, member]);
+  useEffect(() => {
+    document.title = titles[route.page] + ' | Stock Tracker';
+    if (shown.current === key) return;
+    shown.current = key;
+    document.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });
+  }, [key, route.page]);
+  const page = <Page route={route} />;
+  // The demo keeps its changes while moving between its pages. An account's data is dropped when the account changes.
+  return <><a className="skip" href="#main" onClick={event => { event.preventDefault(); const main = document.getElementById('main'); main?.setAttribute('tabindex', '-1'); main?.focus(); }}>Skip to the page</a>
+    <DemoStore>{member && needsAccount(route) ? <AccountStore key={member}>{page}</AccountStore> : page}</DemoStore></>;
+}

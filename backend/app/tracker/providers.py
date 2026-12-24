@@ -1,0 +1,195 @@
+"""The three price services. Each function returns one Reading or raises CheckFailed.
+
+Bright Data does the everyday checks. Clair and Amazon Scraper API (ASA) can look at one
+PIN code, so they only confirm a price before an alert. Error messages never hold a key.
+"""
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
+import logging
+import os
+from pathlib import Path
+import re
+from time import sleep
+
+from dotenv import dotenv_values
+import httpx2
+
+from . import details
+
+KEY_NAMES = ('BRIGHTDATA_API_KEY', 'CLAIR_API_KEY', 'ASA_API_KEY', 'TELEGRAM_BOT_TOKEN',
+             'BREVO_API_KEY', 'MAIL_FROM', 'TELEGRAM_BOT')
+KEY_FILE = Path(__file__).resolve().parents[3] / '.local-operations' / 'price-watch' / 'settings.env'
+BRIGHTDATA = 'https://api.brightdata.com'
+BRIGHTDATA_DATASET = 'gd_lwhideng15g8jg63s7'  # "Products Global": every Amazon country
+SNAPSHOT_TRIES, SNAPSHOT_WAIT_SECONDS = 12, 10
+
+
+class CheckFailed(Exception):
+    """A message that is safe to log and show."""
+
+
+class Refused(CheckFailed):
+    """The service read the request and said no, so nothing happened. `answer` may hold private text: never log it."""
+    def __init__(self, message, answer):
+        super().__init__(message)
+        self.answer = answer
+
+
+@dataclass(frozen=True)
+class Reading:
+    name: str
+    available: bool
+    price: Decimal | None
+    list_price: Decimal | None = None
+    image_url: str | None = None
+    rating: Decimal | None = None
+    ratings_count: int | None = None
+    details: dict = field(default_factory=dict, compare=False)  # See details.py. Never decides an alert.
+
+
+def load_keys(environ=None, key_file=KEY_FILE):
+    """Hosted: environment variables. On this PC: the private settings.env file."""
+    environ = os.environ if environ is None else environ
+    saved = dotenv_values(key_file, interpolate=False) if key_file.is_file() else {}
+    return {name: value for name in KEY_NAMES if (value := (environ.get(name) or saved.get(name) or '').strip())}
+
+
+def http_client():
+    # The library logs full addresses, and Telegram and ASA addresses contain a key.
+    logging.getLogger('httpx2').setLevel(logging.WARNING)
+    # Only failed connections are retried: a request that was sent is never paid for twice.
+    return httpx2.Client(transport=httpx2.HTTPTransport(retries=2, trust_env=False), trust_env=False,
+                         follow_redirects=False, timeout=httpx2.Timeout(90, connect=10))
+
+
+def request_json(service, client, method, url, **options):
+    try:
+        response = client.request(method, url, **options)
+    except httpx2.HTTPError as error:
+        # The original error can contain the address, and some addresses contain a key.
+        raise CheckFailed(f'{service} could not be reached ({type(error).__name__})') from None
+    if response.status_code not in (200, 201, 202):
+        reason = {401: 'did not accept the key', 403: 'did not accept the key', 404: 'has no such product',
+                  429: 'has no credit left or is getting requests too fast'}.get(response.status_code)
+        message = f'{service} {reason or f"answered with error {response.status_code}"}'
+        raise Refused(message, response.text[:500]) if response.status_code == 400 else CheckFailed(message)
+    try:
+        return response.status_code, response.json()
+    except ValueError:
+        raise CheckFailed(f'{service} sent an unreadable answer') from None
+
+
+def money(value):
+    if value is None or value == '' or isinstance(value, bool):
+        return None
+    try:
+        amount = Decimal(re.sub(r'[₹,\s]|INR', '', str(value)))
+        amount = amount.quantize(Decimal('.01'))
+    except InvalidOperation:
+        raise CheckFailed('The price could not be read') from None
+    if not 0 <= amount < 10**9:
+        raise CheckFailed('The price could not be read')
+    return amount or None  # Amazon shows 0 when there is no offer.
+
+
+def in_stock(text):
+    text = str(text or '').strip().casefold()
+    if re.search(r'unavailable|out of stock|not available', text):
+        return False
+    if re.search(r'\bin stock\b|left in stock|^available', text):
+        return True
+    return None
+
+
+def reading(service, asin, item, *, price, list_price, available, image, count):
+    if type(item) is not dict or item.get('asin') != asin:
+        raise CheckFailed(f'{service} answered about a different product')
+    name = str(item.get('title') or '').strip()
+    price = money(price)
+    if not name or (price is not None and item.get('currency') not in ('INR', '₹')):
+        raise CheckFailed(f'{service} did not send a name and a price in rupees')
+    if available is None or (available and price is None):
+        raise CheckFailed(f'{service} did not clearly show price and stock')
+    try:
+        rating = Decimal(str(item['rating'])).quantize(Decimal('.1'))
+        rating = rating if 0 < rating <= 5 else None
+    except (KeyError, InvalidOperation):
+        rating = None
+    try:
+        list_price = money(list_price)
+    except CheckFailed:
+        list_price = None
+    return Reading(name[:512], available, price if available else None,
+        list_price if price is not None and list_price is not None and list_price > price else None,
+        image if isinstance(image, str) and image.startswith('https://') and len(image) <= 2048 else None,
+        rating, count if type(count) is int and count >= 0 else None)
+
+
+def brightdata(client, key, asin, *, wait=sleep):
+    headers = {'Authorization': f'Bearer {key}'}
+    status, body = request_json('Bright Data', client, 'POST', f'{BRIGHTDATA}/datasets/v3/scrape', headers=headers,
+        params={'dataset_id': BRIGHTDATA_DATASET, 'format': 'json', 'include_errors': 'true'},
+        json=[{'url': f'https://www.amazon.in/dp/{asin}'}])
+    if status == 202:
+        snapshot = body.get('snapshot_id') if type(body) is dict else None
+        if not isinstance(snapshot, str) or not re.fullmatch(r'[A-Za-z0-9_]{1,80}', snapshot):
+            raise CheckFailed('Bright Data sent an unreadable answer')
+        for _ in range(SNAPSHOT_TRIES):  # Slow products finish in the background. Reading the result is free.
+            wait(SNAPSHOT_WAIT_SECONDS)
+            status, body = request_json('Bright Data', client, 'GET', f'{BRIGHTDATA}/datasets/v3/snapshot/{snapshot}',
+                                        headers=headers, params={'format': 'json'})
+            if status == 200:
+                break
+        else:
+            raise CheckFailed('Bright Data took too long')
+    item = body[0] if type(body) is list and body else body
+    if type(item) is not dict or item.get('error') or item.get('error_code'):
+        raise CheckFailed('Bright Data could not open the product page')
+    available = in_stock(item.get('availability'))
+    if available is None and type(item.get('is_available')) is bool:
+        available = item['is_available']
+    seen = reading('Bright Data', asin, item, price=item.get('final_price'), list_price=item.get('initial_price'),
+                   available=available, image=item.get('image_url') or item.get('image'), count=item.get('reviews_count'))
+    return replace(seen, details=details.read(item))
+
+
+def brightdata_credits_left(client, key):
+    """Real free credits left this month, or None when this key may not see billing."""
+    try:
+        _, body = request_json('Bright Data', client, 'GET', f'{BRIGHTDATA}/trials/free_tier',
+                               headers={'Authorization': f'Bearer {key}'})
+    except CheckFailed:
+        return None
+    if type(body) is not dict or type(body.get('left_credits')) is not int:
+        return None
+    return body['left_credits'] if body.get('is_enabled') is True else 0
+
+
+def clair(client, key, asin, pin):
+    _, body = request_json('Clair', client, 'GET', 'https://api.clair.im/v1/amazon/product',
+        headers={'Authorization': f'Bearer {key}'}, params={'asin': asin, 'country': 'in', 'zip_code': pin})
+    item = body.get('product') if type(body) is dict else None
+    if type(item) is not dict or not str(item.get('delivery_location') or '').strip().endswith(pin):
+        raise CheckFailed('Clair did not check the requested PIN code')
+    return reading('Clair', asin, item, price=item.get('price'), list_price=item.get('original_price'),
+                   available=in_stock(item.get('availability')), image=item.get('image_url'),
+                   count=item.get('ratings_count'))
+
+
+def asa(client, key, asin, pin):
+    # This service only accepts its key in the address, so the address must never be logged.
+    _, body = request_json('Amazon Scraper API', client, 'GET', 'https://api.amazonscraperapi.com/api/v1/amazon/product',
+        params={'query': asin, 'domain': 'in', 'zip_code': pin, 'api_key': key})
+    location = body.get('delivery_location') if type(body) is dict else None
+    if type(location) is not dict or location.get('zip_code') != pin:
+        raise CheckFailed('Amazon Scraper API did not check the requested PIN code')
+    images = body.get('images')
+    price = body.get('price_buybox') if body.get('price_buybox') is not None else body.get('price')
+    return reading('Amazon Scraper API', asin, body, price=price, list_price=body.get('price_strikethrough'),
+                   available=in_stock(body.get('stock')), image=images[0] if type(images) is list and images else None,
+                   count=body.get('reviews_count'))
+
+
+def month(now=None):
+    return f'{now or datetime.now(UTC):%Y-%m}'

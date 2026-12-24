@@ -1,0 +1,18 @@
+# Runtime dependencies; validated on Python 3.12.
+fastapi==0.143.3
+uvicorn==0.54.0
+
+# Day 4 synchronous PostgreSQL foundation; no server installed by pip.
+SQLAlchemy==2.0.55
+psycopg[binary]==3.3.6
+python-dotenv==1.2.4
+
+# Day 6 maintained password hashing and offline email syntax validation.
+argon2-cffi==25.1.0
+email-validator==2.3.0
+
+# R4C-1 quarantined HTTPS foundation; same version already used by tests.
+httpx2==2.13.1
+
+# Draws the price chart the Telegram bot sends.
+pillow==13.0.0

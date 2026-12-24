@@ -1,0 +1,13 @@
+export type TrackerMethod = 'GET' | 'POST' | 'PATCH' | 'DELETE';
+const id = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const operations: [TrackerMethod, RegExp][] = [
+  ['GET', /^\/api\/tracker\/products$/], ['POST', /^\/api\/tracker\/products$/],
+  ['PATCH', new RegExp(`^/api/tracker/products/${id}$`, 'i')], ['DELETE', new RegExp(`^/api/tracker/products/${id}$`, 'i')],
+  ['GET', new RegExp(`^/api/tracker/products/${id}/(?:history|details)$`, 'i')], ['POST', new RegExp(`^/api/tracker/products/${id}/check$`, 'i')],
+  ['GET', /^\/api\/tracker\/updates$/],
+  ['POST', /^\/api\/tracker\/telegram\/(?:link|confirm)$/], ['DELETE', /^\/api\/tracker\/telegram$/],
+  ['POST', /^\/api\/tracker\/email$/], ['DELETE', /^\/api\/tracker\/email$/],
+];
+/** Shared by the browser client and the local server, so neither forwards anything else. */
+export const trackerPathAllowed = (method: string | undefined, path: string) => operations.some(([verb, pattern]) => verb === method && pattern.test(path));
+export const trackerProxyPattern = `^/api/tracker/(?:products(?:/[0-9a-fA-F-]{36}(?:/(?:history|details|check))?)?|updates|email|telegram(?:/(?:link|confirm))?)$`;

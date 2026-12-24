@@ -1,0 +1,19 @@
+{
+  "engine": "amazon",
+  "family": "ecommerce",
+  "query": {"asin": "B0GQTSHLLR", "country": "in", "zip_code": "700001"},
+  "product": {
+    "asin": "B0GQTSHLLR",
+    "title": "[OFFLINE FIXTURE] Example earbuds A",
+    "price_text": "₹4,014.00",
+    "price": 4014,
+    "currency": "INR",
+    "original_price_text": null,
+    "original_price": null,
+    "availability": "In stock",
+    "delivery_location": "Kolkata 700001",
+    "rating": 4.2,
+    "ratings_count": 2313,
+    "image_url": "https://m.media-amazon.com/images/I/51LRQwB1VhL._SL1500_.jpg"
+  }
+}

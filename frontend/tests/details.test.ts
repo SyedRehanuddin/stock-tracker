@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import type { GoodPrice, Update } from '../src/lib/tracker';
+import { demoProducts } from '../src/site/demo-data';
+import { demoDetails, demoUpdates } from '../src/site/demo-details';
+import { goodPrice } from '../src/site/good-price';
+import { dayName, sentence } from '../src/site/changes';
+
+const good: GoodPrice = { kind: 'usual', days: 60, days_needed: 14, usual: 1000, lowest: 800, highest: 1200, list_price_seen: false };
+const words = (more: Partial<GoodPrice>, price: number | null = 1000, list_price: number | null = null) => goodPrice({ price, list_price }, { ...good, ...more });
+const change: Update = { kind: 'price', at: '2026-12-23T10:00:00Z', product_id: null, name: null, before: 1000, after: 900, seller_before: null, seller: null, text: null, status: null, by: [] };
+
+describe('is this a good price?', () => {
+  it('compares today with the usual price', () => {
+    expect(words({ kind: 'low' }, 900)).toMatchObject({ words: 'Less than usual.', detail: 'It usually costs ₹1,000. Today is 10% less.' });
+    expect(words({ kind: 'lowest' }, 800).detail).toBe('It usually costs ₹1,000. Today is 20% less, and nothing in the last 60 days was lower.');
+    expect(words({ kind: 'high' }, 1200)).toMatchObject({ words: 'More than usual.', detail: 'It usually costs ₹1,000. Today is 20% more.' });
+    expect(words({ kind: 'none' }, null).detail).toBe('It usually costs ₹1,000.');
+  });
+  it('says so when there are too few days', () => {
+    expect(words({ kind: 'early', days: 1, usual: null })).toMatchObject({ words: 'Too early to say.', detail: 'There is 1 day of prices so far. From day 14, this compares today with the usual price.' });
+  });
+  it('doubts a crossed-out price only when our own prices do', () => {
+    expect(words({}, 1000, 3000).crossed).toBe('Amazon crosses out ₹3,000. In 60 days of checks it never cost that much.');
+    expect(words({ list_price_seen: true }, 1000, 1200).crossed).toBeNull();
+    expect(words({ list_price_seen: null }, 1000, 3000).crossed).toBeNull();
+  });
+});
+describe('what changed', () => {
+  it('is one short sentence', () => {
+    expect(sentence(change)).toBe('Fell from ₹1,000 to ₹900');
+    expect(sentence({ ...change, after: 1100 })).toBe('Rose from ₹1,000 to ₹1,100');
+    expect(sentence({ ...change, kind: 'back' })).toBe('Back in stock at ₹900');
+    expect(sentence({ ...change, kind: 'seller', seller_before: 'A', seller: 'B' })).toBe('Now sold by B, before by A');
+    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'not-sent' })).toBe('Message not sent: Back in stock');
+    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'sent', by: ['email'] })).toBe('Email sent: Back in stock');
+    expect(sentence({ ...change, kind: 'alert', text: 'Back in stock', status: 'sent', by: ['telegram', 'email'] })).toBe('Telegram message and email sent: Back in stock');
+  });
+  it('names the day', () => {
+    const now = new Date(2026, 11, 24, 1).getTime();
+    expect([dayName(new Date(2026, 11, 24, 0, 30).toISOString(), now), dayName(new Date(2026, 11, 23, 23).toISOString(), now), dayName(new Date(2026, 11, 20).toISOString(), now)]).toEqual(['Today', 'Yesterday', '20 Dec']);
+  });
+});
+describe('the demo', () => {
+  it('has details for every product and changes that match its history', () => {
+    for (const product of demoProducts) {
+      const found = demoDetails(product.id);
+      expect(found.photos.length).toBeGreaterThan(2); expect(found.options.some(option => option.asin === product.asin)).toBe(true);
+      expect(Math.abs(found.stars!.reduce((a, b) => a + b) - product.ratings_count!)).toBeLessThanOrEqual(2); // The counts come from rounded shares.
+    }
+    expect(demoDetails('memory').good_price).toMatchObject({ kind: 'usual', list_price_seen: false, days: 60 });
+    expect(demoUpdates(demoProducts)[0]).toMatchObject({ kind: 'price', before: 4799, after: 4599 });
+    expect(demoUpdates([])).toEqual([]);
+  });
+});

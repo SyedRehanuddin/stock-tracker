@@ -1,0 +1,7 @@
+-r requirements.txt
+
+# Runtime httpx2 also supplies the current Starlette TestClient.
+pytest==9.1.1
+
+# Explicit versioned migrations; never loaded by health or offline providers.
+alembic==1.20.0

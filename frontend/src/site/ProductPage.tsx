@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { Point, Product } from '../lib/tracker';
+import { ago, answer, inr, plain, readAmount, shortName } from './answer';
+import { FullDetails, GoodPriceSection, useDetails } from './Details';
+import { Header, PlainPage } from './Frame';
+import { AnswerWords, Field, Notice, Photo } from './parts';
+import { PriceGraph } from './PriceGraph';
+import { message, useStore } from './source';
+import { Stage } from './Stage';
+
+const money = (value: number | null) => value === null ? null : String(value);
+function TargetAmount({ target, onTarget }: { target: number | null; onTarget: (value: number) => void }) {
+  const [text, setText] = useState<string | null>(null), shown = text ?? (target === null ? '' : plain(target)), wrong = text !== null && text.trim() !== '' && readAmount(text) === null;
+  const done = () => { const amount = text === null ? null : readAmount(text); if (amount !== null && amount !== target) onTarget(amount); setText(null); };
+  return <label className="amount"><span>Buy at or below</span><span className="amount-box">₹<input inputMode="decimal" autoComplete="off" value={shown} maxLength={13} size={Math.max(5, shown.length)} aria-invalid={wrong} onFocus={event => event.target.select()} onChange={event => setText(event.target.value)} onBlur={done} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') setText(null); }} /></span></label>;
+}
+function Facts({ product, rating }: { product: Product; rating: boolean }) {
+  const off = product.price !== null && product.list_price !== null && product.list_price > product.price ? Math.round((1 - product.price / product.list_price) * 100) : 0;
+  const rows: [string, string][] = [];
+  if (product.lowest !== null && product.highest !== null && product.price !== null) rows.push(['Range since you started', product.lowest === product.highest ? `${inr(product.lowest)}, no change yet` : `${inr(product.lowest)} to ${inr(product.highest)}`]);
+  if (off) rows.push(['Listed price', `${inr(product.list_price!)}, so Amazon shows ${off}% off`]);
+  if (rating && product.rating !== null) rows.push(['Rating', `${product.rating} out of 5${product.ratings_count ? ` from ${plain(product.ratings_count)} people` : ''}`]);
+  rows.push(['Stock', product.available === null ? 'Not checked yet' : product.available ? 'In stock' : 'Sold out']);
+  return <dl className="facts">{rows.map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd></div>)}</dl>;
+}
+function Pin({ product }: { product: Product }) {
+  const { change } = useStore(), [pin, setPin] = useState(product.pin ?? ''), [note, setNote] = useState<{ text: string; bad: boolean } | null>(null), [busy, setBusy] = useState(false);
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (pin && !/^[1-9]\d{5}$/.test(pin)) { setNote({ text: 'A PIN code has six digits and does not start with 0.', bad: true }); return; }
+    setBusy(true);
+    try { await change(product.id, { pin: pin || null }); setNote({ text: pin ? `Prices will be confirmed for ${pin}.` : 'PIN code removed.', bad: false }); }
+    catch (failure) { setNote({ text: message(failure), bad: true }); }
+    finally { setBusy(false); }
+  }
+  return <form className="line-form" onSubmit={event => void save(event)}><label>PIN code<input inputMode="numeric" autoComplete="postal-code" maxLength={6} value={pin} onChange={event => { setPin(event.target.value.replace(/\D/g, '')); setNote(null); }} /></label><button className="button button-line" disabled={busy || pin === (product.pin ?? '')}>Save</button><p className="small">Before a message is sent, the price is looked up again for this PIN code.</p>{note && <Notice tone={note.bad ? 'error' : 'plain'}>{note.text}</Notice>}</form>;
+}
+function Messages({ product }: { product: Product }) {
+  const { change } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  async function turn() { setBusy(true); setError(''); try { await change(product.id, { paused: !product.paused }); } catch (failure) { setError(message(failure)); } finally { setBusy(false); } }
+  return <div className="messages"><p role="status">{product.paused ? 'Messages about this product are paused. Its price is still checked.' : 'You get messages about this product.'}</p><button className="button button-line" disabled={busy} onClick={() => void turn()}>{product.paused ? 'Start messages again' : 'Pause messages'}</button>{error && <Notice tone="error">{error}</Notice>}</div>;
+}
+function Remove({ product }: { product: Product }) {
+  const { remove, base } = useStore(), [sure, setSure] = useState(false), [error, setError] = useState('');
+  async function go() { try { await remove(product.id); window.location.hash = base; } catch (failure) { setError(message(failure)); } }
+  return <div className="remove">{sure ? <><p>Stop watching the {shortName(product)}?</p><div className="actions"><button className="button" onClick={() => void go()}>Yes, stop</button><button className="button button-line" autoFocus onClick={() => setSure(false)}>Keep it</button></div></> : <button className="text-button" onClick={() => setSure(true)}>Stop watching this product</button>}{error && <Notice tone="error">{error}</Notice>}</div>;
+}
+/** Products whose first check was started from this page, so that coming back does not start another. */
+const started = new Set<string>();
+function Open({ product: saved }: { product: Product }) {
+  const { demo, base, change, check, history } = useStore();
+  const [draft, setDraft] = useState<number | null>(null), [undo, setUndo] = useState<{ value: number | null } | null>(null), [points, setPoints] = useState<Point[] | null>(null);
+  const [error, setError] = useState(''), [graphError, setGraphError] = useState(''), [checking, setChecking] = useState(false), [status, setStatus] = useState('');
+  const more = useDetails(saved);
+  const timer = useRef(0), latest = useRef(0);
+  const product = draft === null ? saved : { ...saved, target: draft }, now = answer(product);
+  useEffect(() => {
+    const controller = new AbortController();
+    history(saved.id, controller.signal).then(next => { setPoints(next); setGraphError(''); }).catch((failure: unknown) => { if (!controller.signal.aborted) setGraphError(message(failure)); });
+    return () => controller.abort();
+    // A new check adds a point, so the graph is read again. The demo's history never changes.
+  }, [history, saved.id, saved.checked_at]);
+  const pending = useRef<(() => void) | null>(null);
+  useEffect(() => () => { window.clearTimeout(timer.current); pending.current?.(); }, []);
+  /** The handle moves at once. It is saved when it has rested for a moment, or when the page is left. */
+  function aim(value: number | null, before: number | null = saved.target) {
+    const turn = ++latest.current;
+    setDraft(value); setError(''); setStatus('');
+    window.clearTimeout(timer.current);
+    const save = async () => {
+      pending.current = null;
+      try { await change(saved.id, { target: money(value) }); if (turn === latest.current) { setUndo(value === before ? null : { value: before }); setStatus(value === null ? 'Target removed.' : `Target saved: ${inr(value)}.`); } }
+      catch (failure) { if (turn === latest.current) setError(message(failure)); }
+      finally { if (turn === latest.current) setDraft(null); }
+    };
+    pending.current = () => void save();
+    timer.current = window.setTimeout(() => void save(), 700);
+  }
+  function back() { const value = undo!.value; setUndo(null); aim(value, value); }
+  async function look() {
+    setChecking(true); setError(''); setStatus('Reading the page on Amazon. This can take a minute.');
+    try { const next = await check(saved.id); setStatus(next.price !== null && next.available ? `Checked. It is ${inr(next.price)}.` : 'Checked. It is sold out.'); }
+    catch (failure) { setStatus(''); setError(message(failure)); }
+    finally { setChecking(false); }
+  }
+  // A product nobody has checked yet gets its first price straight away, not at the next round.
+  const unread = !demo && saved.checked_at === null && saved.failed_checks === 0;
+  useEffect(() => {
+    if (!unread || started.has(saved.id)) return;
+    started.add(saved.id);
+    void look();
+    // Only the arrival on an unread product matters here.
+  }, [unread, saved.id]);
+  return <><Field tone={now.tone} as="div" className="one">
+      <Header demo={demo} current="products" />
+      <main id="main" className="one-main">
+        <div className="one-title"><a className="back" href={base}>All products</a><h1 tabIndex={-1}>{shortName(product)}</h1></div>
+        <p className="one-answer" aria-live="polite"><AnswerWords product={product} /></p>
+        <div className="one-photo"><Photo product={product} /></div>
+        <p className="one-detail">{now.detail}</p>
+        <div className="one-stage"><Stage product={product} saved={saved.target} points={points ?? (graphError ? [] : null)} onTarget={value => aim(value)} sample={demo} /></div>
+        <div className="one-tools"><TargetAmount target={product.target} onTarget={value => aim(value)} />
+          <div className="actions"><a className="button" href={product.url} target="_blank" rel="noreferrer">Open on Amazon</a>{!demo && <button className="button button-line" disabled={checking} onClick={() => void look()}>{checking ? 'Checking…' : 'Check now'}</button>}</div></div>
+        <div className="one-status">{error ? <Notice tone="error">{error}</Notice> : <p role="status">{status || (product.checked_at === null ? 'Not checked yet.' : demo ? 'Price read on 23 December 2026.' : `Checked ${ago(product.checked_at)}.${product.failed_checks ? ' The last try did not work, so this may be a little old.' : ''}`)}{undo && !error && <> <button className="text-button" onClick={back}>Undo</button></>}</p>}</div>
+      </main>
+    </Field>
+    {more?.found && <GoodPriceSection product={product} found={more.found} />}
+    <section className="past wrap"><h2>Every check, up close.</h2>{points ? <PriceGraph points={points} target={product.target} name={shortName(product)} sample={demo} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{demo && <p className="small">This history is a sample.</p>}</section>
+    {more?.found ? <FullDetails product={product} found={more.found} /> : more?.error && <section className="full wrap"><Notice tone="error">{more.error}</Notice></section>}
+    <section className="more wrap"><div><h2>About it</h2><p>{product.name}</p><Facts product={product} rating={!more?.found?.checked_at} /></div><div><h2>Your settings</h2><Pin product={product} /><Messages product={product} />{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
+  </>;
+}
+export function ProductPage({ id }: { id: string }) {
+  const { list, error, demo, base, reload } = useStore();
+  const product = list?.items.find(item => item.id === id);
+  if (product) return <Open key={id} product={product} />;
+  return <PlainPage current="products" demo={demo}>{!list && !error ? <p role="status">Loading…</p> : <><h1 tabIndex={-1} className="headline">{error ? 'No answer.' : 'Not on your list.'}</h1><p>{error || 'This product was removed, or it belongs to another account.'}</p><div className="actions">{error && <button className="button" onClick={reload}>Try again</button>}<a className="button button-line" href={base}>All products</a></div></>}</PlainPage>;
+}

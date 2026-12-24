@@ -1,0 +1,144 @@
+import { AuthError } from './browser-auth';
+import type { TrackerMethod } from './tracker-paths';
+
+export interface Product {
+  id: string; asin: string; url: string; name: string | null; image_url: string | null;
+  price: number | null; list_price: number | null; available: boolean | null;
+  rating: number | null; ratings_count: number | null; checked_at: string | null; failed_checks: number;
+  lowest: number | null; highest: number | null; pin: string | null; target: number | null; /** No messages about it. The price is still checked. */ paused: boolean;
+}
+export interface Point { checked_at: string; price: number | null; available: boolean }
+/** early: too few days to say. none: there is no price now. */
+export type PriceKind = 'early' | 'lowest' | 'low' | 'usual' | 'high' | 'none';
+export interface GoodPrice { kind: PriceKind; days: number; days_needed: number; usual: number | null; lowest: number | null; highest: number | null; /** Whether it ever cost as much as the crossed-out price. */ list_price_seen: boolean | null }
+export interface Details {
+  checked_at: string | null; photos: string[]; features: string[]; specs: [string, string][]; /** People who gave 1, 2, 3, 4 and 5 stars. */ stars: number[] | null;
+  bought: number | null; rank: { place: number; name: string } | null; seller: string | null; sellers: number | null; delivery: string[];
+  options: { asin: string; name: string }[]; good_price: GoodPrice;
+}
+export type UpdateKind = 'price' | 'sold-out' | 'back' | 'seller' | 'alert';
+export interface Update {
+  kind: UpdateKind; at: string; product_id: string | null; name: string | null; before: number | null; after: number | null;
+  seller_before: string | null; seller: string | null; text: string | null; status: 'sent' | 'waiting' | 'not-sent' | null; /** How a message was sent. */ by: ('telegram' | 'email')[];
+}
+export interface ProductList { items: Product[]; capacity: number; telegram_linked: boolean; email_alerts: boolean; /** Whether this site can send email at all. */ email_ready: boolean }
+export interface WatchSettings { pin?: string | null; target?: string | null; paused?: boolean }
+export type TrackerSend = (method: TrackerMethod, path: string, body?: object, signal?: AbortSignal) => Promise<unknown>;
+
+const id = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
+const unexpected = () => new AuthError('invalid-response', 'The server sent an answer this page does not understand. Reload and try again.');
+const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+function number(value: unknown): number | null {
+  if (value === null) return null;
+  const parsed = typeof value === 'string' && value !== '' ? Number(value) : value;
+  if (typeof parsed !== 'number' || !Number.isFinite(parsed) || parsed < 0) throw unexpected();
+  return parsed;
+}
+function time(value: unknown): string {
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) throw unexpected();
+  return value;
+}
+const words = (value: unknown): string | null => {
+  if (value !== null && typeof value !== 'string') throw unexpected();
+  return value;
+};
+/** Only Amazon's own picture hosts are shown. Anything else falls back to a drawing. */
+export function photoUrl(value: string | null): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || !['m.media-amazon.com', 'images-eu.ssl-images-amazon.com'].includes(url.hostname)) return null;
+    return url.href.replace(/\._[^/]*_(?=\.(?:jpg|jpeg|png|webp)$)/i, '._SL800_');
+  } catch { return null; }
+}
+export function product(value: unknown): Product {
+  if (!record(value) || typeof value.id !== 'string' || !new RegExp(`^${id}$`, 'i').test(value.id) || typeof value.asin !== 'string' || !/^[A-Z0-9]{10}$/.test(value.asin) ||
+      value.available !== null && typeof value.available !== 'boolean' || typeof value.failed_checks !== 'number') throw unexpected();
+  return {
+    id: value.id, asin: value.asin, url: 'https://www.amazon.in/dp/' + value.asin, name: words(value.name), image_url: photoUrl(words(value.image_url)),
+    price: number(value.price), list_price: number(value.list_price), available: value.available, rating: number(value.rating),
+    ratings_count: number(value.ratings_count), checked_at: value.checked_at === null ? null : time(value.checked_at), failed_checks: value.failed_checks,
+    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true,
+  };
+}
+function productList(value: unknown): ProductList {
+  if (!record(value) || !Array.isArray(value.items) || typeof value.capacity !== 'number' || typeof value.telegram_linked !== 'boolean') throw unexpected();
+  return { items: value.items.map(product), capacity: value.capacity, telegram_linked: value.telegram_linked, email_alerts: value.email_alerts === true, email_ready: value.email_ready === true };
+}
+function points(value: unknown): Point[] {
+  if (!Array.isArray(value)) throw unexpected();
+  return value.map(row => {
+    if (!record(row) || typeof row.available !== 'boolean') throw unexpected();
+    return { checked_at: time(row.checked_at), price: number(row.price), available: row.available };
+  });
+}
+function listOf<T>(value: unknown, read: (row: unknown) => T): T[] {
+  if (!Array.isArray(value)) throw unexpected();
+  return value.map(read);
+}
+function line(value: unknown): string {
+  if (typeof value !== 'string') throw unexpected();
+  return value;
+}
+function oneOf<T extends string>(value: unknown, known: readonly T[]): T {
+  if (!known.includes(value as T)) throw unexpected();
+  return value as T;
+}
+function amount(value: unknown): number {
+  const parsed = number(value);
+  if (parsed === null) throw unexpected();
+  return parsed;
+}
+function details(value: unknown): Details {
+  if (!record(value) || !record(value.good_price)) throw unexpected();
+  const good = value.good_price, stars = value.stars === null ? null : listOf(value.stars, amount), rank = value.rank;
+  if (stars && stars.length !== 5 || rank !== null && !record(rank) || good.list_price_seen !== null && typeof good.list_price_seen !== 'boolean') throw unexpected();
+  return {
+    checked_at: value.checked_at === null ? null : time(value.checked_at), photos: listOf(value.photos, photo => photoUrl(line(photo))).filter(photo => photo !== null),
+    features: listOf(value.features, line), specs: listOf(value.specs, row => { const pair = listOf(row, line); if (pair.length !== 2) throw unexpected(); return [pair[0], pair[1]]; }),
+    stars, bought: number(value.bought), rank: rank && { place: amount(rank.place), name: line(rank.name) }, seller: words(value.seller), sellers: number(value.sellers),
+    delivery: listOf(value.delivery, line), options: listOf(value.options, row => { if (!record(row) || !/^[A-Z0-9]{10}$/.test(line(row.asin))) throw unexpected(); return { asin: line(row.asin), name: line(row.name) }; }),
+    good_price: { kind: oneOf(good.kind, ['early', 'lowest', 'low', 'usual', 'high', 'none']), days: amount(good.days), days_needed: amount(good.days_needed), usual: number(good.usual), lowest: number(good.lowest), highest: number(good.highest), list_price_seen: good.list_price_seen },
+  };
+}
+function update(value: unknown): Update {
+  if (!record(value)) throw unexpected();
+  return {
+    kind: oneOf(value.kind, ['price', 'sold-out', 'back', 'seller', 'alert']), at: time(value.at), product_id: words(value.product_id), name: words(value.name),
+    before: number(value.before), after: number(value.after), seller_before: words(value.seller_before), seller: words(value.seller), text: words(value.text),
+    status: value.status === null ? null : oneOf(value.status, ['sent', 'waiting', 'not-sent'] as const),
+    by: value.by === undefined ? [] : listOf(value.by, way => oneOf(way, ['telegram', 'email'] as const)),
+  };
+}
+export function createTracker(send: TrackerSend) {
+  const at = (watch: string) => '/api/tracker/products/' + watch;
+  return {
+    list: async (signal?: AbortSignal) => productList(await send('GET', '/api/tracker/products', undefined, signal)),
+    history: async (watch: string, signal?: AbortSignal) => points(await send('GET', at(watch) + '/history', undefined, signal)),
+    details: async (watch: string, signal?: AbortSignal) => details(await send('GET', at(watch) + '/details', undefined, signal)),
+    updates: async (signal?: AbortSignal) => listOf(await send('GET', '/api/tracker/updates', undefined, signal), update),
+    add: async (link: string, settings: WatchSettings) => product(await send('POST', '/api/tracker/products', { product: link, ...settings })),
+    change: async (watch: string, settings: WatchSettings) => product(await send('PATCH', at(watch), settings)),
+    remove: async (watch: string) => { await send('DELETE', at(watch)); },
+    check: async (watch: string) => product(await send('POST', at(watch) + '/check')),
+    telegramLink: async () => {
+      const value = await send('POST', '/api/tracker/telegram/link');
+      if (!record(value) || typeof value.url !== 'string' || !value.url.startsWith('https://t.me/') || typeof value.minutes !== 'number') throw unexpected();
+      return { url: value.url, minutes: value.minutes };
+    },
+    telegramConfirm: async () => {
+      const value = await send('POST', '/api/tracker/telegram/confirm');
+      if (!record(value) || typeof value.linked !== 'boolean') throw unexpected();
+      return value.linked;
+    },
+    /** False when a link was emailed first, to check that the address is theirs. */
+    emailOn: async () => {
+      const value = await send('POST', '/api/tracker/email');
+      if (!record(value) || typeof value.on !== 'boolean') throw unexpected();
+      return value.on;
+    },
+    emailOff: async () => { await send('DELETE', '/api/tracker/email'); },
+    telegramUnlink: async () => { await send('DELETE', '/api/tracker/telegram'); },
+  };
+}
+export type Tracker = ReturnType<typeof createTracker>;
