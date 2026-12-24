@@ -20,7 +20,7 @@ def test_revision_six_preserves_all_five_historical_shapes_and_adds_ledger():
     from backend.app.database import migrations as m
     from alembic import command
     from alembic.script import ScriptDirectory
-    assert m.REVISION=='20261224_0030'
+    assert m.REVISION=='20261224_0031'
     for revision in ('20261017_0001','20261017_0002','20261017_0003','20261017_0004','20261017_0005'):
         metadata=m.metadata_for_revision(revision)
         assert 'stocktracker.stock_events' not in metadata.tables

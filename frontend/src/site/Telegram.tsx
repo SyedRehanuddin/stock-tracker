@@ -58,7 +58,7 @@ export function Telegram() {
   }, [invite, over, look]);
   if (!list) return <p role="status">Loading…</p>;
   const told = note && <Notice tone={note.bad ? 'error' : 'plain'}>{note.text}</Notice>;
-  if (list.telegram_linked) return <><p>Connected. You get a message when a product reaches your target or is back in stock. You can also pause a product on its page.</p><button className="button button-line" disabled={busy} onClick={() => void run(async () => { await tracker.telegramUnlink(); setTelegram(false); setNote({ text: 'Disconnected. No more messages will be sent there.', bad: false }); })}>Disconnect</button>{told}</>;
+  if (list.telegram_linked) return <><p>Connected. You get a message when a product reaches your target or is back in stock. You can choose more below, and pause a product on its page.</p><button className="button button-line" disabled={busy} onClick={() => void run(async () => { await tracker.telegramUnlink(); setTelegram(false); setNote({ text: 'Disconnected. No more messages will be sent there.', bad: false }); })}>Disconnect</button>{told}</>;
   if (!invite || over) return <><p>{over ? 'That code has run out. Make a new one to go on.' : list.email_alerts ? 'Not connected. Alerts only come by email.' : 'Not connected, so no messages can reach you.'}</p><button className="button" disabled={busy} onClick={() => void start()}>{busy ? 'Preparing…' : over ? 'Make a new code' : 'Connect Telegram'}</button>{told}</>;
   return <div className="link-ways">
     <section className="link-phone"><QrCode text={invite.url} /><div><h3>Use your phone</h3><ol><li>Point your phone’s camera at this code.</li><li>Open the link it shows. Telegram opens.</li><li>Press Start.</li></ol></div></section>

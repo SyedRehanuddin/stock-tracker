@@ -3,6 +3,7 @@ import { useAuth } from '../app/auth';
 import { useTheme, type ThemePreference } from '../app/theme';
 import { accountSecurityRequest, type AccountSecurityAction, type AccountSession } from '../lib/account-security';
 import { moment } from './answer';
+import { Choices } from './Choices';
 import { Email } from './Email';
 import { PlainPage } from './Frame';
 import { Notice } from './parts';
@@ -48,6 +49,7 @@ export function Settings() {
   return <PlainPage current="settings"><h1 tabIndex={-1} className="headline">Settings</h1>
     <Row title="Telegram"><Telegram /></Row>
     <Row title="Email"><Email /></Row>
+    <Row title="What to tell you about"><Choices /></Row>
     <Row title="Appearance"><div className="choices" role="group" aria-label="Appearance">{looks.map(([value, name]) => <button key={value} type="button" aria-pressed={preference === value} onClick={() => setPreference(value)}>{name}</button>)}</div></Row>
     <Row title="Account"><p>Signed in as <strong className="email">{auth.account?.email}</strong></p><button className="button" disabled={auth.busy} onClick={() => void auth.logout()}>Sign out</button></Row>
     <Row title="Where you are signed in"><Sessions /></Row>

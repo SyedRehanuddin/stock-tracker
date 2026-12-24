@@ -35,7 +35,7 @@ export function Home() {
 
     <section className="tell"><div><h2>Your price arrives. So does a message.</h2><p>You do not have to keep opening Amazon. Telegram tells you the price, your target and where to buy.</p></div><Message name={product.name!} price={product.target!} target={product.target!} pin={pin} asin={product.asin} /></section>
 
-    <section className="many"><div className="wrap"><h2>Everything you want, closest first.</h2></div><Strips products={items} history={sampleHistory} href={item => '#/demo/' + item.id} morph={false} /></section>
+    <section className="many"><div className="wrap"><h2>Everything you want, closest first.</h2></div><Strips products={items} history={sampleHistory} href={item => '#/demo/' + item.id} morph={false} sample /></section>
 
     <section className="past wrap"><div className="past-words"><h2>“66% off” does not mean it is cheap.</h2><p>Amazon lists this memory at {inr(memory.list_price!)}, so {inr(memory.price!)} looks like a bargain. The saved prices show what it really sells for.</p></div><PriceGraph points={memoryHistory} target={memory.target} name={memory.name!} sample /><p className="small">{memory.name}. The list price and today’s price are real, read on {demoDate}. The history is a sample.</p></section>
 

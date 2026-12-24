@@ -30,13 +30,13 @@ def test_grant_migration_retains_the_offline_historical_constraint():
     from backend.app.database import migrations as m
     from alembic import command
     from io import StringIO
-    assert m.REVISION=='20261224_0030'
+    assert m.REVISION=='20261224_0031'
     for revision in ['20261027_0023','20261028_0024','20261029_0025']:
         table=m.metadata_for_revision(revision).tables['stocktracker.monitoring_grants']
         check=next(c for c in table.constraints if str(c.name).endswith('_offline_only'))
         assert 'NATIVE_HTTPS' not in str(check.sqltext)
     current=m.metadata_for_revision(m.REVISION)
-    assert len(current.tables)==37 and sum(len(t.constraints) for t in current.tables.values())==287
+    assert len(current.tables)==38 and sum(len(t.constraints) for t in current.tables.values())==290
     check=next(c for c in current.tables['stocktracker.monitoring_grants'].constraints if str(c.name).endswith('_offline_only'))
     assert 'NATIVE_HTTPS' in str(check.sqltext)
     output=StringIO();command.upgrade(m.alembic_config(output_buffer=output),'20261029_0025:20261101_0026',sql=True)

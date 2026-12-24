@@ -334,7 +334,7 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
             assert result.headers['cache-control'] == 'no-store'
             checked.add((method, path))
     assert ('post', '/api/watchlist/amazon') in checked
-    assert len({item for item in checked if not item[1].startswith('/api/browser/')}) == 38
+    assert len({item for item in checked if not item[1].startswith('/api/browser/')}) == 40
     assert {item for item in checked if item[1].startswith('/api/browser/')} == {
         ('get', '/api/browser/auth/csrf'), ('post', '/api/browser/auth/register'),
         ('post', '/api/browser/auth/login'), ('post', '/api/browser/auth/logout'),

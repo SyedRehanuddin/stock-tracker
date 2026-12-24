@@ -98,5 +98,5 @@ def test_current_private_server_refuses_old_schema_before_constructing_app(monke
     monkeypatch.setattr(m,'migration_context',lambda *a:SimpleNamespace(get_current_heads=lambda:(revision,)))
     monkeypatch.setattr(m,'verify_schema',lambda *a,**k:None)
     monkeypatch.setattr(main,'create_app',lambda **k:pytest.fail('Constructed new ORM app against old schema'))
-    with pytest.raises(ValueError,match='20261224_0030'):
+    with pytest.raises(ValueError,match='20261224_0031'):
         day21_server.build_app('test','https://localhost:8444',asa_private=True)

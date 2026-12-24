@@ -49,6 +49,7 @@ ALLOWED = [(set(methods.split()), re.compile(path)) for methods, path in (
     ('DELETE', r'/api/tracker/telegram'),
     ('POST', r'/api/tracker/telegram/webhook'),
     ('POST DELETE', r'/api/tracker/email'),
+    ('GET PATCH', r'/api/tracker/alerts'),
     ('GET POST', r'/api/tracker/run'),
 )]
 LARGEST_BODY = 16 * 1024

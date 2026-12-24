@@ -1,17 +1,15 @@
 import type { Point, Product } from '../lib/tracker';
-import { answer, byCloseness, inr, shortName } from './answer';
+import { answer, inr, shortName } from './answer';
+import { distance, sorted, type Order } from './list';
 import { AnswerWords, Photo } from './parts';
-import { Spark } from './Stage';
+import { Spark } from './Spark';
 
-/** One row per product, closest to buying first. Only the answer is coloured, so the list stays calm. */
-export function Strips({ products, href, history, morph = true }: { products: Product[]; href: (product: Product) => string; history: (id: string, signal: AbortSignal) => Promise<Point[]>; morph?: boolean }) {
-  return <ul className="strips">{[...products].sort(byCloseness).map(product => {
-    const { tone, detail } = answer(product);
-    return <li key={product.id}><a className="strip" href={href(product)}>
-      <span className="strip-answer" data-tone={tone}><Photo product={product} morph={morph} /><AnswerWords product={product} /></span>
-      <span className="strip-name"><strong>{shortName(product)}</strong><span>{product.paused ? 'Messages are paused.' : detail}</span></span>
-      <Spark id={product.id} target={product.target} load={history} />
-      <span className="strip-price">{product.price !== null && <strong>{inr(product.price)}</strong>}<span>{product.target === null ? 'No target' : `Target ${inr(product.target)}`}</span></span>
-    </a></li>;
-  })}</ul>;
+/** One row per product, closest to buying first unless another order is chosen. Only the answer is coloured, so the list stays calm. */
+export function Strips({ products, href, history, order = 'closest', morph = true, sample = false }: { products: Product[]; href: (product: Product) => string; history: (id: string, signal: AbortSignal) => Promise<Point[]>; order?: Order; morph?: boolean; sample?: boolean }) {
+  return <ul className="strips">{sorted(products, order).map(product => <li key={product.id}><a className="strip" href={href(product)}>
+    <span className="strip-answer" data-tone={answer(product).tone}><Photo product={product} morph={morph} /><AnswerWords product={product} /></span>
+    <span className="strip-name"><strong>{shortName(product)}</strong><span>{distance(product)}{product.paused && ' Messages are paused.'}</span></span>
+    <Spark product={product} load={history} sample={sample} />
+    <span className="strip-price">{product.price !== null && <strong>{inr(product.price)}</strong>}<span className={product.target === null ? undefined : 'strip-target'}>{product.target === null ? 'No target' : `Target ${inr(product.target)}`}</span></span>
+  </a></li>)}</ul>;
 }

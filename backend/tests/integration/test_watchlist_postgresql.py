@@ -286,4 +286,4 @@ def test_new_label_constraint_drift_is_detected_and_rolled_back(databases):
         finally:transaction.rollback()
     with databases.application.connect() as c:
         m.assert_identity(c,databases.app_target)
-        assert m.verify_schema(c)['revision']=='20261224_0030'
+        assert m.verify_schema(c)['revision']=='20261224_0031'

@@ -23,6 +23,8 @@ export interface Update {
 }
 export interface ProductList { items: Product[]; capacity: number; telegram_linked: boolean; email_alerts: boolean; /** Whether this site can send email at all. */ email_ready: boolean }
 export interface WatchSettings { pin?: string | null; target?: string | null; paused?: boolean }
+/** What a person hears about besides their target and restocks. Quiet hours are whole hours in India, both set or neither. */
+export interface AlertChoices { lowest: boolean; big_drop: boolean; new_seller: boolean; weekly: boolean; quiet_from: number | null; quiet_until: number | null }
 export type TrackerSend = (method: TrackerMethod, path: string, body?: object, signal?: AbortSignal) => Promise<unknown>;
 
 const id = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
@@ -110,6 +112,13 @@ function update(value: unknown): Update {
     by: value.by === undefined ? [] : listOf(value.by, way => oneOf(way, ['telegram', 'email'] as const)),
   };
 }
+function choices(value: unknown): AlertChoices {
+  if (!record(value)) throw unexpected();
+  const on = (name: string) => { const found = value[name]; if (typeof found !== 'boolean') throw unexpected(); return found; };
+  const from = number(value.quiet_from), until = number(value.quiet_until);
+  if ((from === null) !== (until === null) || [from, until].some(hour => hour !== null && (!Number.isInteger(hour) || hour > 23))) throw unexpected();
+  return { lowest: on('lowest'), big_drop: on('big_drop'), new_seller: on('new_seller'), weekly: on('weekly'), quiet_from: from, quiet_until: until };
+}
 export function createTracker(send: TrackerSend) {
   const at = (watch: string) => '/api/tracker/products/' + watch;
   return {
@@ -138,6 +147,8 @@ export function createTracker(send: TrackerSend) {
       return value.on;
     },
     emailOff: async () => { await send('DELETE', '/api/tracker/email'); },
+    choices: async (signal?: AbortSignal) => choices(await send('GET', '/api/tracker/alerts', undefined, signal)),
+    choose: async (change: Partial<AlertChoices>) => choices(await send('PATCH', '/api/tracker/alerts', change)),
     telegramUnlink: async () => { await send('DELETE', '/api/tracker/telegram'); },
   };
 }

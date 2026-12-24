@@ -20,7 +20,7 @@ from ..auth.dependencies import get_runtime
 from ..auth.service import AuthFailure
 from ..database.base import utc_now
 from ..database.models import AccountStatus, User
-from . import cards, chart, limits, routes, telegram
+from . import cards, chart, choice_routes, limits, routes, telegram
 from .models import TrackerBotUpdate, TrackerTelegram
 from .providers import CheckFailed
 from .routes import Changes, NewProduct, Service
@@ -178,6 +178,8 @@ class Bot:
             return self.add(rest) if rest else self.say(cards.how_to_add())
         if name in ('list', 'status'):
             return self.show_list()
+        if name == 'alerts':
+            return self.choose('', '', None)
         verb = {'check': 'c', 'target': 't', 'chart': 'g', 'pause': 's', 'resume': 's', 'remove': 'r'}.get(name)
         if verb is None:
             return self.say(cards.help_card(self.origin))
@@ -218,6 +220,8 @@ class Bot:
             self.show_list(old)
         elif verb == 'a':
             self.say(cards.how_to_add(), old)
+        elif verb == 'e':
+            return self.choose(id, value, old)
         elif verb == 's' and id == 'all':
             for p in self.list().items:
                 if p.paused != (value == '1'):
@@ -265,6 +269,18 @@ class Bot:
         elif verb == 'r':
             self.say(cards.remove(self.product(id)), old)
         return None
+
+    def choose(self, name, value, old):
+        """Shows the choices, after changing one of them if a button named it."""
+        given = {}
+        if name == 'quiet':
+            given = dict(zip(('quiet_from', 'quiet_until'), cards.QUIET if value == '1' else (None, None)))
+        elif name in dict(cards.CHOICES):
+            given = {name: value == '1'}
+        mine = (choice_routes.change(choice_routes.Change(**given), self.chat, self.service) if given
+                else choice_routes.read(self.chat, self.service))
+        self.say(cards.choices(mine), old)
+        return ('Turned on.' if value == '1' else 'Turned off.') if given else None
 
     def show_list(self, old=None):
         mine = self.list()

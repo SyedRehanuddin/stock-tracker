@@ -112,7 +112,7 @@ def validate_manifest(folder):
         timestamp=datetime.fromisoformat(data['created_at'])
         expected={'version':1,'format':'custom','database':'stocktracker_v2_test','role':'stocktracker_app',
             'schema':'stocktracker','revision':migrations.REVISION,'tables':sorted(migrations.TABLES|{'alembic_version'}),
-            'constraints':287,'non_primary_indexes':78,'business_rows':0}
+            'constraints':290,'non_primary_indexes':78,'business_rows':0}
         if any(type(data[key]) is not type(value) or data[key]!=value for key,value in expected.items()):raise ValueError()
         if timestamp.utcoffset() is None or timestamp.utcoffset().total_seconds()!=0:raise ValueError()
         if not isinstance(data['dump_version'],str) or not re.fullmatch(r'18\.[0-9]+',data['dump_version']):raise ValueError()

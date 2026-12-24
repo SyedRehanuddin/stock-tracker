@@ -12,6 +12,7 @@ from .insight import INDIA
 from .telegram import Card
 
 NEAR = Decimal('.05')
+WEEK, NOW_SOLD_BY = 'Your week', 'Now sold by'  # How a weekly summary and a line about a new seller begin.
 DOTS = {'buy': '🟢', 'near': '🟠', 'wait': '🟡', 'none': '⚪'}
 HEADLINES = {'At or below your target price': 'Buy it.', 'Back in stock': 'Back in stock.', 'Price dropped': 'The price dropped.'}
 
@@ -142,7 +143,7 @@ def help_card(site):
     return Card('<b>Stock Tracker</b>\n\nI watch Amazon.in prices and tell you when to buy. This is the same account as the website, '
         'so what you change here changes there too.\n\n<b>Add:</b> send an Amazon.in link, or share a product to this chat.\n'
         '<b>Target:</b> /target 3999 changes the price you want to pay.\n<b>See:</b> /list, /chart\n<b>Read a price now:</b> /check\n'
-        '<b>Fewer messages:</b> /pause, /resume\n<b>Stop watching:</b> /remove\n\nPrices are read about every six hours.',
+        '<b>Choose your messages:</b> /alerts\n<b>Fewer messages:</b> /pause, /resume\n<b>Stop watching:</b> /remove\n\nPrices are read about every six hours.',
         [[button('My products', 'l', style='primary')], [button('Add a product', 'a'), button('Open the website', url=site)]])
 
 
@@ -242,19 +243,60 @@ def read_alert(message):
     return HEADLINES.get(reason, reason), rest[0] if rest else '', lines, rest[-1] if rest else ''
 
 
-def alert(message, watch, item, lowest, seller):
+CHOICES = (('lowest', 'Lowest price so far'), ('big_drop', 'Drop of 10% or more'), ('new_seller', 'New seller'),
+           ('weekly', 'Weekly summary'))
+QUIET = 22, 7  # What the button in the chat sets. The website has every hour.
+
+
+def hour(value):
+    return f'{value % 12 or 12} {"AM" if value < 12 else "PM"}'
+
+
+def choices(mine):
+    """mine: the website's Choices."""
+    rows = [[button(('✅ ' if getattr(mine, name) else '▫️ ') + words, f'e:{name}:{int(not getattr(mine, name))}')] for name, words in CHOICES]
+    quiet = mine.quiet_from is not None
+    start, end = (mine.quiet_from, mine.quiet_until) if quiet else QUIET
+    rows.append([button(f'{"✅" if quiet else "▫️"} Quiet from {hour(start)} to {hour(end)}', f'e:quiet:{int(not quiet)}')])
+    return Card('<b>What should I tell you about?</b>\n\nYour target price and restocks always come. Press the others to turn them on or off. '
+        'They count for all your products, here and by email.\n\n'
+        '<b>Lowest price so far</b> starts after 7 days of checks.\n<b>Drop of 10% or more</b> compares with the highest price of the last 7 days.\n'
+        '<b>New seller</b> is one I have not seen on that product before.\n<b>Weekly summary</b> comes on Sunday after 10 AM.\n'
+        '<b>Quiet hours</b> hold messages back until they end. Other hours can be set on the website.',
+        [*rows, [button('‹ All products', 'l')]])
+
+
+def read_week(message):
+    """A saved weekly summary as its second line and (product, what it did) for each product."""
+    head, *parts = message.split('\n\n')
+    return head.partition('\n')[2], [part.partition('\n')[::2] for part in parts]
+
+
+def week(message, site):
+    lines = [f'<b>{WEEK}</b>']
+    for name, words in read_week(message)[1]:
+        lines += ['', f'<b>{escape(name)}</b>', escape(words)]
+    return Card('\n'.join(lines), [[button('My products', '+l', style='primary'), *([button('Open the website', url=site + '/#/products')] if site else [])],
+                                   [button('Choose your messages', '+e')]])
+
+
+def alert(message, watch, item, lowest, seller, *, late=None, site=None):
     """The saved alert text, dressed up. Its own words are used, because the price in it was the one confirmed."""
+    if message.startswith(WEEK + '\n'):
+        return week(message, site)
     headline, _, found, link = read_alert(message)
     if watch is None or not link.startswith('https://www.amazon.in/dp/'):
-        return Card(escape(message), [[button('Open on Amazon', url=link)]] if link.startswith('https://') else [])
+        return Card(escape(message + (f'\n{late}' if late else '')), [[button('Open on Amazon', url=link)]] if link.startswith('https://') else [])
     lines = [f'<b>{escape(headline)}</b>', title_of(item), '']
     for words, amount in found:
         lines.append(f'<i>{escape(words)}</i>' if amount is None
                      else f'{escape(words)}: <b>{amount}</b>' if words == 'Price' else f'{escape(words)}: {amount}')
     if lowest is not None:
         lines.append(f'Lowest seen: {inr(lowest)}')
-    if seller:
+    if seller and not any(words.startswith(NOW_SOLD_BY) for words, _ in found):
         lines.append(f'Sold by {escape(seller)}')
+    if late:
+        lines += ['', f'<i>{late}</i>']
     id = watch.id.hex
     return Card('\n'.join(lines), [[button('Open on Amazon', url=link, style='success')],
         [button('Price chart', f'+g:{id}'), button('Change target', f'+t:{id}')], [button('Pause messages', f'+s:{id}:1')]],

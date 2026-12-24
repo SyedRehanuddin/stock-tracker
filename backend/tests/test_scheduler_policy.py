@@ -35,7 +35,7 @@ def test_due_time_uses_completion_not_old_backlog_or_source_observation():
 
 def test_new_scheduler_schema_is_minimal_and_old_snapshots_frozen():
     from backend.app.database import migrations as m
-    assert m.REVISION=='20261224_0030'
+    assert m.REVISION=='20261224_0031'
     for rev in ('20261017_0001','20261017_0002','20261017_0003','20261017_0004'):
         old=m.metadata_for_revision(rev)
         assert 'scheduler_turn' not in old.tables['stocktracker.users'].c
@@ -43,7 +43,7 @@ def test_new_scheduler_schema_is_minimal_and_old_snapshots_frozen():
     latest=m.metadata_for_revision(m.REVISION)
     assert len(m.metadata_for_revision('20261017_0007').tables)==10
     assert len(m.metadata_for_revision('20261017_0008').tables)==11
-    assert len(latest.tables)==37
+    assert len(latest.tables)==38
     assert latest.tables['stocktracker.users'].c.scheduler_turn.nullable is False
     assert latest.tables['stocktracker.products'].c.scheduler_retry_at.nullable
 

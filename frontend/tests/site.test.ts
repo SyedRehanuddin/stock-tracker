@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { answer, byCloseness, inr, readAmount, ruler, shortName, summary } from '../src/site/answer';
 import { demoHistory, demoProducts } from '../src/site/demo-data';
+import { distance, movement, sorted } from '../src/site/list';
+import { sparkLine } from '../src/site/Spark';
 import { needsAccount, siteRoute } from '../src/site/route';
 
 const seen = { price: 4599, target: 4099, available: true, checked_at: '2026-12-23T16:00:00Z' };
@@ -23,6 +25,40 @@ describe('the answer', () => {
     expect(summary([far, hit]).words).toBe('One to buy today.');
     expect(summary([far]).words).toBe('Nothing to buy today.');
     expect(summary([gone]).words).toBe('Waiting for prices.');
+  });
+});
+describe('the list', () => {
+  const item = { ...seen, lowest: 4099, highest: 4999 };
+  it('says how far a price is from its target', () => {
+    expect(distance(item)).toBe('₹500 above your target. It has to drop 11%.');
+    expect(distance({ ...item, price: 100000, target: 99999 })).toBe('₹1 above your target. It has to drop less than 1%.');
+    expect(distance({ ...item, price: 100000, target: 1 })).toBe('₹99,999 above your target. It has to drop 99%.');
+    expect(distance({ ...item, target: 4599 })).toBe('It is exactly at your target.');
+    expect(distance({ ...item, price: null, available: false })).toBe('You get a message when it is back in stock.');
+  });
+  it('says where the price stands among the saved ones', () => {
+    expect(movement(item)).toBe('8% below its highest');
+    expect(movement({ ...item, highest: 4600 })).toBe('Just below its highest');
+    expect(movement({ ...item, price: 4999 })).toBe('At its highest');
+    expect(movement({ ...item, lowest: 4599, highest: 4599 })).toBe('No change yet');
+    expect(movement({ ...item, price: null, available: false })).toBe('Sold out now');
+  });
+  it('sorts, with sold out products last', () => {
+    const gone = { ...item, price: null, available: false }, cheap = { ...item, price: 99, target: 50, highest: 99 }, fallen = { ...item, price: 9000, target: 1000, highest: 20000 }, all = [gone, item, cheap, fallen];
+    expect(sorted(all, 'cheapest')).toEqual([cheap, item, fallen, gone]);
+    expect(sorted(all, 'drop')).toEqual([fallen, item, cheap, gone]);
+    expect(sorted(all, 'newest')).toEqual([fallen, cheap, item, gone]);
+    expect(sorted(all, 'closest')).toEqual([item, cheap, fallen, gone]);
+  });
+  it('draws a gap while sold out and leaves out a target that would flatten the line', () => {
+    const at = (hour: number, price: number | null) => ({ checked_at: `2026-12-23T${String(hour).padStart(2, '0')}:00:00Z`, price, available: price !== null });
+    expect(sparkLine([], 100)).toBeNull();
+    expect(sparkLine([at(1, null)], 100)).toBeNull();
+    expect(sparkLine([at(1, 500)], 400)).toMatchObject({ path: 'M100.00 7.0', goal: 57, now: 7 });
+    expect(sparkLine([at(0, 500), at(5, null), at(8, 400), at(10, 400)], 450)).toMatchObject({ path: 'M0.00 7.0H50.00M80.00 57.0H100.00V57.0', goal: 32, now: 57 });
+    expect(sparkLine([at(1, 100000)], 99999)).toMatchObject({ now: expect.closeTo(32, 0), goal: expect.closeTo(32, 0) });
+    expect(sparkLine([at(0, 500), at(1, 499)], 100)!.goal).toBeNull();
+    expect(sparkLine([at(0, 500), at(1, null)], null)!.now).toBeNull();
   });
 });
 describe('the ruler', () => {

@@ -50,7 +50,7 @@ def preflight(app,args):
     with readonly(app) as s:
         from backend.app.database import migrations as m
         heads=m.migration_context(s.connection()).get_current_heads()
-        offline_current=(app.name=='test' and app.database=='stocktracker_v2_test' and heads in {('20261028_0024',),('20261029_0025',),('20261101_0026',),('20261223_0027',),('20261224_0028',),('20261224_0029',),('20261224_0030',)})
+        offline_current=(app.name=='test' and app.database=='stocktracker_v2_test' and heads in {('20261028_0024',),('20261029_0025',),('20261101_0026',),('20261223_0027',),('20261224_0028',),('20261224_0029',),('20261224_0030',),('20261224_0031',)})
         require(offline_current or heads==('20261027_0022',),
             'Successor-aware helper requires reviewed migration 20261027_0022; obtain separate upgrade authorization. No state changed.')
         sub=owned(s,args)

@@ -5,7 +5,7 @@ const ids = ['11111111-2222-4333-8444-555555555551', '11111111-2222-4333-8444-55
 const row = (n: number, more: object) => ({ id: ids[n], asin: ['B0GQTSHLLR', 'B0G2GMN6Y6', 'B0D4NLSP87'][n], url: '', name: ['OnePlus Nord Buds 4 Pro E518A', 'EvoFox Katana S Mini | Hot-Swappable', null][n], image_url: null, price: '4599.00', list_price: '4999.00', available: true, rating: '4.2', ratings_count: 3227, checked_at: new Date(Date.now() - 3_600_000).toISOString(), failed_checks: 0, lowest: '4599.00', highest: '4799.00', pin: null, target: '4099.00', ...more });
 /** Account pages need https, so the page is served on a pretend secure address with a pretend server behind it. */
 async function account(page: Page, baseURL: string, { signedIn = true, empty = false } = {}) {
-  const state = { signedIn, telegram: false, email: false, confirmed: false, pressed: true, single: false, items: empty ? [] : [row(0, {}), row(1, { price: '1599.00', target: '1599.00' }), row(2, { price: null, list_price: null, checked_at: null, available: null, lowest: null, highest: null, target: null, rating: null, ratings_count: null })], calls: [] as string[] };
+  const state = { signedIn, choices: { lowest: false, big_drop: false, new_seller: false, weekly: false, quiet_from: null as number | null, quiet_until: null as number | null }, telegram: false, email: false, confirmed: false, pressed: true, single: false, items: empty ? [] : [row(0, {}), row(1, { price: '1599.00', target: '1599.00' }), row(2, { price: null, list_price: null, checked_at: null, available: null, lowest: null, highest: null, target: null, rating: null, ratings_count: null })], calls: [] as string[] };
   await page.route(secure + '/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname, method = request.method();
     const reply = (body: unknown, status = 200) => status === 204 ? route.fulfill({ status }) : route.fulfill({ status, json: body as object });
@@ -25,6 +25,7 @@ async function account(page: Page, baseURL: string, { signedIn = true, empty = f
     if (path === '/api/tracker/telegram/link') return reply({ url: 'https://t.me/example_bot?start=code', minutes: 15 });
     if (path === '/api/tracker/telegram/confirm') { state.telegram = state.pressed; return reply({ linked: state.pressed }); }
     if (path === '/api/tracker/email') { state.email = method === 'POST' && state.confirmed; return method === 'POST' ? reply({ on: state.email, asked: !state.email }) : reply(null, 204); }
+    if (path === '/api/tracker/alerts') { if (method === 'PATCH') Object.assign(state.choices, request.postDataJSON()); return reply(state.choices); }
     const id = path.split('/')[4], item = state.items.find(entry => entry.id === id) as Record<string, unknown> | undefined;
     if (path.endsWith('/details')) return reply({ checked_at: null, photos: [], features: [], specs: [], stars: null, bought: null, rank: null, seller: null, sellers: null, delivery: [], options: [], brand: null, path: [], good_price: { kind: 'early', days: 2, days_needed: 14, usual: null, lowest: null, highest: null, list_price_seen: null } });
     if (path.endsWith('/history')) return reply(state.single ? [{ checked_at: '2026-12-23T10:00:00Z', price: '4599.00', available: true }] : [{ checked_at: '2026-12-22T10:00:00Z', price: '4799.00', available: true }, { checked_at: '2026-12-22T16:00:00Z', price: null, available: false }, { checked_at: '2026-12-23T10:00:00Z', price: '4599.00', available: true }]);
@@ -71,6 +72,25 @@ test('pages for members ask for sign-in', async ({ page, baseURL }) => {
   await page.getByLabel('Password').fill('a long private passphrase');
   await page.locator('form').getByRole('button', { name: 'Sign in' }).click();
   await expect(page.locator('.strip')).toHaveCount(3);
+});
+test('member: the list says how far each price is and can be sorted', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  state.items[1] = row(1, { price: '1599.00', target: '1599.00', lowest: '1599.00', highest: '1999.00' });
+  await page.goto(secure + '/#/products');
+  const names = page.locator('.strip-name strong');
+  await expect(names).toHaveText(['EvoFox Katana S Mini', 'OnePlus Nord Buds 4 Pro E518A', 'Amazon product B0D4NLSP87']);
+  await expect(page.getByText('₹500 above your target. It has to drop 11%.')).toBeVisible();
+  await expect(page.getByText('20% below its highest')).toBeVisible();
+  // One of the three saved checks found it sold out, so the line has a gap.
+  expect((await page.locator('.spark path').first().getAttribute('d'))!.match(/M/g)).toHaveLength(2);
+  await page.getByRole('button', { name: 'Newest' }).click();
+  await expect(names).toHaveText(['Amazon product B0D4NLSP87', 'EvoFox Katana S Mini', 'OnePlus Nord Buds 4 Pro E518A']);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Newest' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(names.first()).toHaveText('Amazon product B0D4NLSP87');
+  await page.getByRole('button', { name: 'Lowest price' }).click();
+  await expect(names.first()).toHaveText('EvoFox Katana S Mini');
+  expect(state.calls).toEqual([]);
 });
 test('member: list, target, check now and Telegram', async ({ page, baseURL }) => {
   const state = await account(page, baseURL!);
@@ -196,6 +216,25 @@ test('member: email alerts start only after the link in the email', async ({ pag
   await expect(page.getByRole('button', { name: 'Turn on email alerts' })).toBeVisible();
   await page.getByRole('button', { name: 'Turn on email alerts' }).click();
   await expect(page.getByText('On. Price alerts also go to someone@example.com.')).toBeVisible();
+});
+test('member: more messages can be turned on, and quiet hours always fit', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.goto(secure + '/#/settings');
+  await expect(page.getByText('Connect Telegram or turn on email first.')).toBeVisible();
+  const lowest = page.getByRole('checkbox', { name: /Lowest price so far/ }), from = page.getByLabel('From'), until = page.getByLabel('Until');
+  await expect(lowest).not.toBeChecked();
+  await lowest.check();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(from).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /Quiet hours/ }).click();
+  await expect(from).toHaveValue('22'); await expect(until).toHaveValue('7');
+  await from.selectOption('7'); await expect(until).toHaveValue('8');
+  await until.selectOption('7'); await expect(from).toHaveValue('6');
+  await expect.poll(() => state.choices).toEqual({ lowest: true, big_drop: false, new_seller: false, weekly: false, quiet_from: 6, quiet_until: 7 });
+  await page.getByRole('checkbox', { name: /Quiet hours/ }).click();
+  await expect(from).toHaveCount(0);
+  await page.reload();
+  await expect(lowest).toBeChecked();
 });
 test('emails can be stopped from their link without signing in', async ({ page, baseURL }) => {
   const state = await account(page, baseURL!, { signedIn: false });

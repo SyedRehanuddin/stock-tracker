@@ -85,21 +85,3 @@ export function Stage({ product, saved, points, onTarget, sample = false }: { pr
     <div className="stage-dates"><span>{note || day(begin)}</span>{!note && !same && ![day(begin), day(begin + span)].includes(day(middle)) && <span>{day(middle)}</span>}<span>Today</span></div>
   </div>;
 }
-/** A small history for lists. */
-export function Spark({ id, target, load }: { id: string; target: number | null; load: (id: string, signal: AbortSignal) => Promise<Point[]> }) {
-  const [points, setPoints] = useState<Point[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    load(id, controller.signal).then(setPoints).catch(() => { /* The list works without the small graph. */ });
-    return () => controller.abort();
-  }, [id, load]);
-  const known = points.filter(point => point.price !== null) as (Point & { price: number })[];
-  if (known.length < 2) return <span className="spark" />;
-  const values = known.map(point => point.price), top = Math.max(...values, target ?? 0), floor = Math.min(...values, target ?? Infinity), range = top - floor || 1;
-  const begin = Date.parse(known[0].checked_at), span = Date.parse(known.at(-1)!.checked_at) - begin || 1;
-  const x = (point: Point) => ((Date.parse(point.checked_at) - begin) / span * 200).toFixed(1), y = (amount: number) => (4 + (top - amount) / range * 48).toFixed(1);
-  return <svg className="spark" viewBox="0 0 200 56" preserveAspectRatio="none" aria-hidden>
-    {target !== null && <line x1="0" x2="200" y1={y(target)} y2={y(target)} strokeDasharray="5 5" strokeWidth="1.5" />}
-    <path d={known.map((point, index) => index ? `H${x(point)}V${y(point.price)}` : `M${x(point)} ${y(point.price)}`).join('')} fill="none" strokeWidth="2.5" />
-  </svg>;
-}

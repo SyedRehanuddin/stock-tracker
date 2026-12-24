@@ -58,15 +58,30 @@ def ask(scope, client, keys, site, user_id, email):
         ('Yes, send them here', link), uses=(('alert-mail:all', limits.ALERT_MAILS_PER_DAY_ALL),))
 
 
-def alert(message, watch, item, lowest, seller, site, stop_code):
+def week(message, site, stop_code):
+    """The weekly summary as a subject and the content."""
+    count, products = cards.read_week(message)
+    parts = [f'<p style="margin:0 0 18px;font-size:30px;line-height:1.2;font-weight:700">{cards.WEEK}</p>']
+    for name, words in products:
+        parts.append(f'<p style="margin:0 0 14px"><b>{escape(name)}</b><br>{escape(words)}</p>')
+    parts.append(mail.button('Open my products', f'{site.origin}/#/products', GREEN))
+    parts.append('<p style="margin-top:28px;font-size:13px;color:#555">You get this because you turned on the weekly summary. '
+                 f'<a href="{site.origin}/#/settings">Change your alerts</a>, or <a href="{site.origin}/#/email/stop/{stop_code}">stop all alert emails</a>.</p>')
+    return f'{cards.WEEK}: {count}', ''.join(parts)
+
+
+def alert(message, watch, item, lowest, seller, site, stop_code, *, late=None):
     """Return the subject and the content. The words come from the saved alert, as in Telegram."""
+    if message.startswith(cards.WEEK + '\n'):
+        return week(message, site, stop_code)
     headline, name, found, link = cards.read_alert(message)
     if item is not None:
         name = cards.short_name(item.name, item.asin)
     price = next((amount for words, amount in found if words == 'Price'), None)
     subject = f'{headline.rstrip(".")}: {name}' + (f', {price}' if price else '')
     rows = [*found, *([('Lowest seen', cards.inr(lowest))] if lowest is not None else []),
-            *([(f'Sold by {seller}', None)] if seller else [])]
+            *([(f'Sold by {seller}', None)] if seller and not any(words.startswith(cards.NOW_SOLD_BY) for words, _ in found) else []),
+            *([(late, None)] if late else [])]
     parts = [f'<p style="margin:0;font-size:30px;line-height:1.2;font-weight:700">{escape(headline)}</p>',
              f'<p style="margin:6px 0 18px">{escape(name)}</p>']
     photo = cards.picture(item.image_url) if item is not None else None

@@ -22,11 +22,13 @@ The screenshots show the demo: real names, photos and prices from 23 December 20
 
 - Tracks up to five products per account from a link or product code, with photo, price, discount, rating and stock.
 - Checks each product about every six hours, or when you press **Check now**.
+- Sorts your products by distance from target, price, biggest drop or newest, each with a small price graph.
 - Draws the price history with its lowest and highest price, and says whether today's price is good compared with the usual one, once it has prices from 14 days.
 - Shows more about each product: photos, main features, details, ratings, seller and other options.
 - Lists what changed on an **Updates** page: prices, stock, sellers and alerts.
 - Sends alerts for target prices, restocks, and price drops on products without a target, on Telegram, by email or both.
 - Works from the Telegram chat too: share a product to the bot to add it, then change its target, see its price chart, pause its messages or remove it with buttons. It is the same account as the website.
+- Can also tell you about the lowest price so far, a drop of 10% or more, or a new seller, and send a weekly summary. Each is off until you turn it on in Settings or with `/alerts` in the chat. Quiet hours hold messages back until they end.
 - Looks the price up again for your PIN code before a target or restock alert, while free lookups last. If it can't, the message says so.
 
 ## How it works

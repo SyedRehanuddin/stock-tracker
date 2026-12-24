@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { inr, readAmount, summary } from './answer';
 import { demoDate } from './demo-data';
 import { Header } from './Frame';
-import { Field, Notice } from './parts';
+import { orders, savedOrder, saveOrder, type Order } from './list';
+import { calm, Field, Notice } from './parts';
 import { message, useStore } from './source';
 import { Strips } from './Strips';
 
@@ -28,7 +30,13 @@ function AddProduct({ first }: { first: boolean }) {
     <button className="button" disabled={busy}>{busy ? 'Adding…' : 'Watch it'}</button>{error && <Notice tone="error">{error}</Notice>}</form>;
 }
 export function Products() {
-  const { demo, base, list, error, reload, history } = useStore();
+  const { demo, base, list, error, reload, history } = useStore(), [order, setOrder] = useState(savedOrder);
+  function arrange(next: Order) {
+    const show = () => flushSync(() => setOrder(next));
+    saveOrder(next);
+    // The photos travel to their new rows, the same way they travel to the product page.
+    if (document.startViewTransition && !calm()) document.startViewTransition(show).ready.catch(() => { /* Another change took over. */ }); else show();
+  }
   if (!list) return <Field tone="none" as="div" className="wall"><Header current="products" demo={demo} /><main id="main" className="wall-main"><h1 tabIndex={-1} className="headline">{error ? 'No answer.' : 'Looking.'}</h1>{error ? <><Notice tone="error">{error}</Notice><button className="button" onClick={reload}>Try again</button></> : <p role="status">Loading your products…</p>}</main></Field>;
   const { items, capacity, telegram_linked, email_alerts } = list, total = summary(items);
   const waiting = items.filter(item => item.price !== null && item.target !== null && item.available && item.price > item.target), apart = waiting.reduce((sum, item) => sum + item.price! - item.target!, 0);
@@ -38,7 +46,8 @@ export function Products() {
         {items.length > 0 && <p>{waiting.length ? `${waiting.length === 1 ? 'One product is' : (['', '', 'Two', 'Three', 'Four', 'Five'][waiting.length] ?? waiting.length) + ' products are'} still ${inr(apart)} above target${waiting.length > 1 ? ' in total' : ''}.` : 'Prices are checked about every six hours.'}{demo && ' Demo with sample targets.'}</p>}</main>
     </div>
     {error && <div className="wrap"><Notice tone="error">{error} The list below may be out of date.</Notice></div>}
-    {items.length > 0 && <Strips products={items} history={history} href={item => `${base}/${item.id}`} />}
+    {items.length > 1 && <div className="sort wrap"><span id="sort-by">Sort by</span><div className="choices" role="group" aria-labelledby="sort-by">{orders.map(({ id, name }) => <button key={id} type="button" aria-pressed={order === id} onClick={() => arrange(id)}>{name}</button>)}</div></div>}
+    {items.length > 0 && <Strips products={items} order={order} sample={demo} history={history} href={item => `${base}/${item.id}`} />}
     {demo ? <section className="after wrap"><div><h2>This is a demo.</h2><p>The names, photos and prices were read from Amazon.in on {demoDate}. The targets, PIN codes and price history are samples. Nothing you change here is saved.</p></div><div className="actions"><a className="button" href="#/register">Create a free account</a><button className="button button-line" onClick={reload}>Reset the demo</button></div></section>
       : <>{!telegram_linked && !email_alerts && items.length > 0 && <section className="nudge"><p><strong>You will not get any messages yet.</strong> Connect Telegram once and every product can reach you.</p><a className="button" href="#/settings">Connect Telegram</a></section>}
         <section className="after wrap">{items.length < capacity ? <AddProduct first={!items.length} /> : <div><h2>Your list is full.</h2><p>You can watch {capacity} products. Remove one to make room.</p></div>}</section></>}

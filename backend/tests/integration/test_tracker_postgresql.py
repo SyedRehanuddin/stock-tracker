@@ -24,7 +24,7 @@ from backend.app.main import create_app
 from backend.app.tracker import limits, providers
 from backend.app.tracker.checker import Checker
 from backend.app.tracker.models import (
-    TrackerAlert, TrackerDetail, TrackerFact, TrackerItem, TrackerPrice, TrackerTelegram, TrackerUsage, TrackerWatch,
+    TrackerAlert, TrackerChoices, TrackerDetail, TrackerFact, TrackerItem, TrackerPrice, TrackerTelegram, TrackerUsage, TrackerWatch,
 )
 
 pytestmark = pytest.mark.db_integration
@@ -111,7 +111,7 @@ class World:
 def wipe(databases, users):
     with databases.application.begin() as c:
         m.assert_identity(c, databases.app_target)
-        for table in (TrackerAlert, TrackerWatch, TrackerPrice, TrackerDetail, TrackerFact, TrackerItem, TrackerTelegram, TrackerUsage):
+        for table in (TrackerAlert, TrackerWatch, TrackerPrice, TrackerDetail, TrackerFact, TrackerItem, TrackerTelegram, TrackerUsage, TrackerChoices):
             c.execute(delete(table))
         for table in (AuthSession, PasswordCredential):
             c.execute(delete(table).where(table.user_id.in_(users)))
@@ -402,7 +402,7 @@ def test_two_runs_at_once_do_not_check_twice(world):
     assert world.checker().run()['checked'] == 1 and world.checker().run()['due'] == 0
 
 
-@pytest.mark.parametrize('before', ['20261224_0028','20261224_0029', '20261223_0027', '20261101_0026'])
+@pytest.mark.parametrize('before', ['20261224_0028','20261224_0029','20261224_0030', '20261223_0027', '20261101_0026'])
 def test_downgrade_and_upgrade_only_touch_the_new_tables(databases, before):
     from alembic import command
     with databases.migration.connect() as c:

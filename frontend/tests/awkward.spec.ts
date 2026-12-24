@@ -82,7 +82,7 @@ async function faults(page: Page): Promise<string[]> {
     const wide = document.documentElement.clientWidth, found: string[] = [], boxes: { name: string; element: Element; l: number; r: number; t: number; b: number }[] = [];
     if (document.documentElement.scrollWidth > wide) found.push(`the page is ${document.documentElement.scrollWidth - wide}px too wide`);
     const solid = '.stage-today, .stage-handle, .button, .ping, .choices button, input, .notice';
-    const seen = (element: Element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !element.closest('.skip, .stage-read, svg.spark');
+    const seen = (element: Element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !element.closest('.skip, .stage-read');
     const put = (name: string, element: Element, l: number, t: number, r: number, b: number) => { if (r - l > 1 && b - t > 1) boxes.push({ name, element, l, r, t: t + scrollY, b: b + scrollY }); };
     document.querySelectorAll(solid).forEach(element => { if (seen(element)) { const box = element.getBoundingClientRect(); put(element.className || element.tagName, element, box.left, box.top, box.right, box.bottom); } });
     document.querySelectorAll('.photo').forEach(element => {
@@ -117,6 +117,7 @@ async function faults(page: Page): Promise<string[]> {
         if (new Set([...range.getClientRects()].map(box => Math.round(box.top))).size > 1) found.push(`the word ${word[0]} in a heading is split over two lines`);
       }
     }));
+    document.querySelectorAll('.strip-answer').forEach(block => { const answer = block.querySelector('.answer')!.getBoundingClientRect(), box = block.getBoundingClientRect(); if (answer.right > box.right - 8) found.push(`${block.textContent} runs ${Math.round(answer.right - box.right + 8)}px too far in its colour`); });
     const picks = [...document.querySelectorAll('.hero-pick button')].map(button => Math.round(button.getBoundingClientRect().top));
     if (new Set(picks).size > 1) found.push('the small photos do not stand in one row');
     document.querySelectorAll('.amount input').forEach(input => { if (input.scrollWidth > input.clientWidth + 1) found.push('the target amount is cut off'); });
@@ -126,6 +127,7 @@ async function faults(page: Page): Promise<string[]> {
 const screens = [[320, 568], [390, 844], [768, 1024], [844, 390], [1024, 600], [1366, 768], [1903, 975], [3440, 1440]] as const;
 async function look(page: Page, where: string, wrong: string[]) {
   await expect(page.locator('.photo-waiting')).toHaveCount(0);
+  await expect(page.locator('.spark:not([data-ready=true])')).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(120);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/awk-${where.replace(/\W+/g, '-')}.png` });

@@ -51,13 +51,13 @@ def test_no_internal_dispatch_or_invalid_attempt_or_naive_clock():
 def test_reliability_schema_is_additive_and_frozen_nine_is_exact():
     from backend.app.database import migrations as m
     from backend.app.database.models import NotificationOutbox,NotificationDeliveryAttempt
-    assert m.REVISION=='20261224_0030'
+    assert m.REVISION=='20261224_0031'
     assert NotificationDeliveryAttempt.__tablename__=='notification_delivery_attempts'
     for name in ('claim_digest','lease_generation','claimed_at','lease_expires_at','dispatch_started_at','active_attempt_id','terminal_reason'):
         assert name in NotificationOutbox.__table__.c
         assert name not in m.metadata_for_revision('20261017_0009').tables['stocktracker.notification_outbox'].c
     assert len(m.REVISION_TABLES['20261017_0009'])==13
-    assert len(m.TABLES)==37
+    assert len(m.TABLES)==38
 
 
 def test_frozen_ten_sql_is_literal_additive_and_ledger_update_is_denied():
@@ -65,7 +65,7 @@ def test_frozen_ten_sql_is_literal_additive_and_ledger_update_is_denied():
     from alembic import command
     from alembic.script import ScriptDirectory
     from backend.app.database import migrations as m
-    assert ScriptDirectory.from_config(m.alembic_config()).get_heads()==['20261224_0030']
+    assert ScriptDirectory.from_config(m.alembic_config()).get_heads()==['20261224_0031']
     buffer=StringIO()
     command.upgrade(m.alembic_config(output_buffer=buffer),'20261017_0009:20261017_0010',sql=True)
     sql=buffer.getvalue()

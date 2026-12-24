@@ -123,6 +123,22 @@ class TrackerEmail(Base):
     since: Mapped[datetime | None] = mapped_column(UTCDateTime())  # Older alerts are not emailed.
 
 
+class TrackerChoices(Base):
+    """What a person wants to hear about besides their target and restocks. No row means nothing more."""
+    __tablename__ = 'tracker_choices'
+    __table_args__ = (CheckConstraint('num_nonnulls(quiet_from, quiet_until) IN (0, 2) AND quiet_from BETWEEN 0 AND 23 '
+                                      'AND quiet_until BETWEEN 0 AND 23 AND quiet_from <> quiet_until', name='quiet'),)
+    user_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey(USER, ondelete='CASCADE'), primary_key=True)
+    lowest: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
+    big_drop: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
+    new_seller: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
+    # When the weekly summary was turned on or last made. Empty means off.
+    weekly_since: Mapped[datetime | None] = mapped_column(UTCDateTime())
+    # Whole hours in India. Messages made in between wait until quiet_until.
+    quiet_from: Mapped[int | None] = mapped_column(Integer)
+    quiet_until: Mapped[int | None] = mapped_column(Integer)
+
+
 class TrackerBotUpdate(CreatedMixin, Base):
     """Telegram sends a message again when an answer was slow, so handled ones are remembered for two days."""
     __tablename__ = 'tracker_bot_updates'
