@@ -10,12 +10,12 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <title>Stock Tracker</title>
     <script>
-      // The only persisted browser value is a non-sensitive appearance preference.
+      // Dark is the look of the site. Light, or the setting of the device, is a choice in Settings.
       try {
         var appearance = localStorage.getItem('stocktracker.theme');
-        document.documentElement.dataset.theme = appearance === 'dark' || (appearance !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+        document.documentElement.dataset.theme = appearance === 'light' || (appearance === 'system' && !matchMedia('(prefers-color-scheme: dark)').matches) ? 'light' : 'dark';
       } catch (_) {
-        document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = 'dark';
       }
     </script>
   </head>

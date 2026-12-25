@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { checksOf, codesOf, shopOf, type Details, type Line, type Point, type Product } from '../lib/tracker';
+import { checksOf, codesOf, shopOf, type Line, type Point, type Product } from '../lib/tracker';
 import { ago, answer, inr, lift, plain, readAmount, shortName } from './answer';
 import { Buy } from './Bought';
 import { Compare } from './Compare';
@@ -7,7 +7,7 @@ import { atShop, verdict } from './two-shops';
 import { demoDate } from './demo-data';
 import { FullDetails, GoodPriceSection, useDetails } from './Details';
 import { Footer, Header, Scene, Waiting } from './Frame';
-import { AnswerWords, CopyLine, Field, Ground, lean, Notice, Photo } from './parts';
+import { AnswerWords, calm, CopyLine, Field, Ground, lean, Notice, Photo } from './parts';
 import { PriceGraph } from './PriceGraph';
 import { message, useStore } from './source';
 import { Stage, Trace } from './Stage';
@@ -17,20 +17,6 @@ function TargetAmount({ target, onTarget }: { target: number | null; onTarget: (
   const [text, setText] = useState<string | null>(null), shown = text ?? (target === null ? '' : plain(target)), wrong = text !== null && text.trim() !== '' && readAmount(text) === null;
   const done = () => { const amount = text === null ? null : readAmount(text); if (amount !== null && amount !== target) onTarget(amount); setText(null); };
   return <label className="amount"><span>Buy at or below</span><span className="amount-box">₹<input inputMode="decimal" autoComplete="off" value={shown} maxLength={13} size={Math.max(5, shown.length)} aria-invalid={wrong} onFocus={event => event.target.select()} onChange={event => setText(event.target.value)} onBlur={done} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') setText(null); }} /></span></label>;
-}
-function Facts({ product, found }: { product: Product; found: Details | null }) {
-  const off = product.price !== null && product.list_price !== null && product.list_price > product.price ? Math.round((1 - product.price / product.list_price) * 100) : 0;
-  const rows: [string, string][] = [];
-  // With two shops, the section about them says it.
-  if (!product.shops.length && found) {
-    rows.push(...found.chosen);
-    if (found.size_unknown) rows.push(['Size', 'The one in your link. Flipkart doesn’t tell us which size that is.']);
-  }
-  if (product.lowest !== null && product.highest !== null && product.price !== null) rows.push(['Lowest and highest so far', product.lowest === product.highest ? `${inr(product.lowest)}, no change yet` : `${inr(product.lowest)} to ${inr(product.highest)}`]);
-  if (off) rows.push(['Listed price', `${inr(product.list_price!)}, so ${shopOf(product.asin)} shows ${off}% off`]);
-  if (!found?.checked_at && product.rating !== null) rows.push(['Rating', `${product.rating} out of 5${product.ratings_count ? ` from ${plain(product.ratings_count)} people` : ''}`]);
-  if (!product.shops.length) rows.push(['Stock', product.available === null ? 'Not checked yet' : product.available ? 'In stock' : 'Sold out']);
-  return <dl className="facts">{rows.map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd></div>)}</dl>;
 }
 function Pin({ product }: { product: Product }) {
   const { change } = useStore(), [pin, setPin] = useState(product.pin ?? ''), [note, setNote] = useState<{ text: string; bad: boolean } | null>(null), [busy, setBusy] = useState(false);
@@ -45,9 +31,10 @@ function Pin({ product }: { product: Product }) {
   return <form className="line-form" onSubmit={event => void save(event)}><label>PIN code<input inputMode="numeric" autoComplete="postal-code" maxLength={6} value={pin} onChange={event => { setPin(event.target.value.replace(/\D/g, '')); setNote(null); }} /></label><button className="button button-line" disabled={busy || pin === (product.pin ?? '')}>Save</button><p className="small">The price is checked again for this PIN code before you get a message.</p>{note && <Notice tone={note.bad ? 'error' : 'plain'}>{note.text}</Notice>}</form>;
 }
 function Messages({ product }: { product: Product }) {
-  const { change } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const { change, list } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false), off = list && !list.telegram_linked && !list.email_alerts;
   async function turn() { setBusy(true); setError(''); try { await change(product.id, { paused: !product.paused }); } catch (failure) { setError(message(failure)); } finally { setBusy(false); } }
-  return <div className="messages"><p role="status">{product.paused ? 'Messages about this product are paused. Its price is still checked.' : 'You get messages about this product.'}</p><button className="button button-line" disabled={busy} onClick={() => void turn()}>{product.paused ? 'Start messages again' : 'Pause messages'}</button>{error && <Notice tone="error">{error}</Notice>}</div>;
+  if (off) return <div className="messages"><h3>Messages</h3><p><strong>None can reach you yet.</strong> Telegram and email are both off.</p><a className="button button-line" href="#/settings">Turn one on</a></div>;
+  return <div className="messages"><h3>Messages</h3><p role="status">{product.paused ? 'Messages about this product are paused. Its price is still checked.' : 'You get messages about this product.'}</p><button className="button button-line" disabled={busy} onClick={() => void turn()}>{product.paused ? 'Start messages again' : 'Pause messages'}</button>{error && <Notice tone="error">{error}</Notice>}</div>;
 }
 function Share({ product }: { product: Product }) {
   const { share } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false), [note, setNote] = useState('');
@@ -73,7 +60,7 @@ function Open({ product: saved }: { product: Product }) {
   const [draft, setDraft] = useState<number | null>(null), [undo, setUndo] = useState<{ value: number | null } | null>(null), [points, setPoints] = useState<Point[] | null>(null), [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState(''), [graphError, setGraphError] = useState(''), [checking, setChecking] = useState(false), [moved, setMoved] = useState(false), [status, setStatus] = useState('');
   const more = useDetails(saved);
-  const timer = useRef(0), latest = useRef(0);
+  const timer = useRef(0), latest = useRef(0), own = useRef<HTMLElement>(null);
   const product = draft === null ? saved : { ...saved, target: draft }, now = answer(product), paired = saved.shops.length > 0, places = codesOf(saved).map(shopOf).join(' and ');
   useEffect(() => {
     const controller = new AbortController();
@@ -117,7 +104,7 @@ function Open({ product: saved }: { product: Product }) {
   return <><Field tone={now.tone} as="div" className={'one' + (bare && !traced ? ' one-bare' : '') + (moved ? ' moved' : '') + (checking ? ' one-checking' : '')}>
       <Header demo={demo} current="products" />
       <main id="main" className="one-main">
-        <div className="one-title"><a className="back" href={base}>All products</a><h1 tabIndex={-1}>{shortName(product)}</h1></div>
+        <div className="one-title"><div className="one-ways"><a className="back" href={base}>All products</a><button className="back text-button" onClick={() => { own.current?.scrollIntoView({ behavior: calm() ? 'instant' : 'smooth', block: 'start' }); own.current?.querySelector('h2')?.focus({ preventScroll: true }); }}>Your settings</button></div><h1 tabIndex={-1}>{shortName(product)}</h1></div>
         <p className="one-answer" aria-live="polite"><AnswerWords product={product} /></p>
         <div className="one-photo" data-answer={now.tone} style={{ transform: lift(product) }} {...lean}><Photo product={product} /></div>
         <p className="one-detail">{now.detail}{paired && ' ' + verdict(product.shops).short}</p>
@@ -131,14 +118,17 @@ function Open({ product: saved }: { product: Product }) {
     {(paired || !demo && saved.checked_at !== null) && <Compare product={saved} lines={lines} fixed={demo} sample={sample} />}
     {more?.found && <GoodPriceSection product={product} found={more.found} onTarget={value => aim(value)} />}
     {(points === null || points.length > 1) && <section className="past wrap"><h2>Every price so far.</h2>{points ? <PriceGraph points={points} lines={paired ? lines : []} target={product.target} name={shortName(product)} sample={sample} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{sample && <p className="small">This history is a sample.</p>}</section>}
+    <section className="own wrap" ref={own}><h2 tabIndex={-1}>Your settings</h2><div className="own-parts">{!demo && product.price !== null && <Buy product={product} />}<Pin key={codesOf(product).join()} product={product} /><Messages product={product} />{!demo && <Share product={product} />}</div>
+      <div className="own-end">{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
     {more?.found ? <FullDetails product={product} found={more.found} /> : more?.error && <section className="full wrap"><Notice tone="error">{more.error}</Notice></section>}
-    <section className="more wrap"><div><h2>Price and stock</h2><p>{product.name}</p><Facts product={product} found={more?.found ?? null} /></div><div><h2>Your settings</h2>{!demo && product.price !== null && <Buy product={product} />}<Pin key={codesOf(product).join()} product={product} /><Messages product={product} />{!demo && <Share product={product} />}{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
     <Footer />
   </>;
 }
 export function ProductPage({ id }: { id: string }) {
   const { list, error, demo, base, reload } = useStore();
-  const product = list?.items.find(item => item.id === id);
+  const product = list?.items.find(item => item.id === id), title = product ? shortName(product) : 'Product';
+  // Two open tabs can be told apart.
+  useEffect(() => { document.title = title + ' | Stock Tracker'; }, [title]);
   if (product) return <Open key={id} product={product} />;
   const head = <Header current="products" demo={demo} />;
   if (!list && !error) return <Waiting words="Loading the product." head={head} />;

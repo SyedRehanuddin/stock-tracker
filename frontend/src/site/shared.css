@@ -5,5 +5,5 @@
 .shared-worth > .worth { padding-top: 0; padding-bottom: clamp(72px, 9vw, 140px); }
 .last > p { max-width: 34em; font-size: 1.111rem; font-weight: 500; }
 .top-shared .button { white-space: nowrap; }
-@media (max-width: 760px) { .top-shared { flex-wrap: wrap; gap: 6px 12px; padding-block: 10px; } .top-shared .button { padding-inline: 18px; } .shared .one-tools { align-items: flex-start; } .shared .one-tools .button { padding-inline: 26px; } }
-@media (max-width: 370px) { .top-shared .brand span { display: none; } }
+@media (max-width: 760px) { .top-shared { flex-wrap: wrap; gap: 6px; padding-block: 8px; } .top-shared .brand { gap: 9px; font-size: 1.056rem; } .top-shared .button { min-height: 44px; padding-inline: 13px; font-size: .944rem; } .shared .one-tools { align-items: flex-start; } .shared .one-tools .button { padding-inline: 26px; } }
+@media (max-width: 389px) { .top-shared .brand span { display: none; } }

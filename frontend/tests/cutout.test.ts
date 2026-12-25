@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { cutOut, trimBox } from '../src/site/cutout';
+import { cutOut, cutPale, trimBox } from '../src/site/cutout';
 
 /** A white picture with a coloured square, and white kept inside the square. */
 function picture(background: number, inside: [number, number, number]) {
@@ -57,4 +57,39 @@ it('clears a small loop at the edge of a product, but keeps a small white button
   }
   cutOut({ data, width, height: width });
   expect([data[(45 * width + 136) * 4 + 3], data[(120 * width + 100) * 4 + 3]]).toEqual([0, 255]);
+});
+/** A white picture painted by a function that gives a grey for each place, or null for white. */
+function painted(width: number, paint: (x: number, y: number) => number | null) {
+  const data = new Uint8ClampedArray(width * width * 4).fill(255);
+  for (let i = 0; i < width * width; i++) { const grey = paint(i % width, Math.floor(i / width)); if (grey !== null) for (let c = 0; c < 3; c++) data[i * 4 + c] = grey; }
+  return { data, width, height: width, alpha: (x: number, y: number) => data[(y * width + x) * 4 + 3] };
+}
+it('cuts out a white product and keeps its white parts, also behind a small gap in the outline', () => {
+  const outline = (x: number, y: number) => x >= 60 && x < 240 && y >= 60 && y < 240 && !(x >= 66 && x < 234 && y >= 66 && y < 234) && !(y < 66 && x >= 150 && x < 153);
+  const photo = painted(300, (x, y) => outline(x, y) || x >= 110 && x < 190 && y >= 180 && y < 196 ? 215 : null);
+  expect(cutPale(photo)).not.toBeNull();
+  expect([photo.alpha(10, 10), photo.alpha(150, 150), photo.alpha(63, 150)]).toEqual([0, 255, 255]);
+});
+it('opens the handle of a pale mug', () => {
+  const photo = painted(300, (x, y) => x >= 60 && x < 180 && y >= 60 && y < 240 || x >= 180 && x < 240 && y >= 100 && y < 200 && !(x < 226 && y >= 114 && y < 186) ? 205 : null);
+  cutPale(photo);
+  expect([photo.alpha(202, 150), photo.alpha(120, 150), photo.alpha(232, 150)]).toEqual([0, 255, 255]);
+});
+it('keeps a pale part with a clear edge, but fades a shadow', () => {
+  const photo = painted(300, (x, y) => x >= 100 && x < 200 && y >= 100 && y < 200 ? 30 : x >= 110 && x < 190 && y >= 30 && y < 100 ? y < 96 ? 222 : 225 : x >= 60 && x < 240 && y >= 200 && y < 240 ? 214 + (y - 200) : null);
+  cutOut(photo);
+  expect([photo.alpha(150, 60), photo.alpha(150, 150)]).toEqual([255, 255]);
+  expect(photo.alpha(150, 225)).toBeLessThan(40);
+});
+it('leaves a page with a headline whole', () => {
+  const page = painted(400, (x, y) => x >= 100 && x < 300 && y >= 150 && y < 350 || y >= 40 && y < 60 && x >= 40 && x < 360 && x % 16 < 8 ? 20 : null);
+  expect(cutOut(page)).toBeNull();
+  const small = painted(400, (x, y) => x >= 100 && x < 300 && y >= 100 && y < 300 || y >= 380 && y < 384 && x >= 40 && x < 360 && x % 6 < 2 ? 20 : null);
+  expect(cutOut(small)).not.toBeNull();
+  expect([small.alpha(200, 200), small.alpha(42, 382)]).toEqual([255, 0]);
+});
+it('keeps the brightest part of a pale product, where it is almost as white as the page', () => {
+  const photo = painted(300, (x, y) => x >= 40 && x < 260 && y >= 40 && y < 260 ? Math.round(250 - Math.abs(x - 150) / 4) : null);
+  expect(cutPale(photo)).not.toBeNull();
+  expect([photo.alpha(150, 46), photo.alpha(150, 150), photo.alpha(150, 254), photo.alpha(20, 20)]).toEqual([255, 255, 255, 0]);
 });

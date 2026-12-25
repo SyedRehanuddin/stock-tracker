@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { Update } from '../lib/tracker';
-import { shortName } from './answer';
-import { dayName, sentence } from './changes';
+import type { Product, Update } from '../lib/tracker';
+import { answer, shortName } from './answer';
+import { dayName, joined, sentence, type News } from './changes';
 import { Header, PlainPage, Scene, Waiting } from './Frame';
 import { Photo } from './parts';
 import { message, useStore } from './source';
@@ -12,6 +12,9 @@ const filters = { all: 'Everything', prices: 'Prices and stock', messages: 'Mess
 type Filter = keyof typeof filters;
 const fits = (filter: Filter, { kind }: Update) => filter === 'all' || (filter === 'messages') === (kind === 'alert') && kind !== 'seller';
 
+/** On the colour the product has on My products. */
+const NewsPhoto = ({ product }: { product?: Product }) => <span className="news-photo" aria-hidden data-tone={product ? answer(product).tone : 'none'}><Photo product={product ?? { id: '', asin: '', name: null, image_url: null }} morph={false} /></span>;
+
 export function Updates() {
   const { demo, sample, base, updates, list, reload } = useStore(), [rows, setRows] = useState<Update[] | null>(null), [error, setError] = useState(''), [filter, setFilter] = useState<Filter>('all');
   useEffect(() => {
@@ -20,8 +23,8 @@ export function Updates() {
     return () => controller.abort();
     // The product list is read again every few minutes and after a check, and then this is too.
   }, [updates, list]);
-  const days = new Map<string, Update[]>();
-  for (const row of rows ?? []) if (fits(filter, row)) { const name = dayName(row.at); days.set(name, [...days.get(name) ?? [], row]); }
+  const days = new Map<string, News[]>();
+  for (const row of filter === 'all' ? joined(rows ?? []) : rows ?? []) if (fits(filter, row)) { const name = dayName(row.at); days.set(name, [...days.get(name) ?? [], row]); }
   // The demo has no changes until its products are there.
   const ready = rows && (list || !demo) ? rows : null, known = new Map(list?.items.map(item => [item.id, item]));
   const head = <Header current="updates" demo={demo} />;
@@ -31,7 +34,7 @@ export function Updates() {
     <div className="choices" role="group" aria-label="Show">{(Object.keys(filters) as Filter[]).map(name => <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{filters[name]}</button>)}</div>
       {days.size === 0 && <p className="news-none">Nothing of this kind yet.</p>}
       {[...days].map(([name, some]) => <section className="news" key={name}><h2>{name}</h2><ul>{some.map((row, index) => <li key={row.at + row.kind + index}>
-        <time dateTime={row.at}>{clock(row.at)}</time><span className="news-photo" aria-hidden>{known.has(row.product_id ?? '') && <Photo product={known.get(row.product_id!)!} morph={false} />}</span><div><strong>{sentence(row)}</strong><span>{row.product_id ? <a href={`${base}/${row.product_id}`}>{shortName({ name: row.name, asin: '' })}</a> : row.name ?? 'A product you removed'}</span></div></li>)}</ul></section>)}
+        <NewsPhoto product={known.get(row.product_id ?? '')} /><div><strong>{sentence(row)}</strong><span>{row.product_id ? <a href={`${base}/${row.product_id}`}>{shortName({ name: row.name, asin: '' })}</a> : row.name ?? 'A product you removed'}</span>{row.told && <span className="news-told">{sentence(row.told)}</span>}{!demo && (row.told ?? row).status === 'not-sent' && <a className="news-help" href="#/settings">Check that Telegram or email is still connected</a>}</div><time dateTime={row.at}>{clock(row.at)}</time></li>)}</ul></section>)}
     {sample && <p className="small">These changes are a sample.</p>}
   </PlainPage>;
 }

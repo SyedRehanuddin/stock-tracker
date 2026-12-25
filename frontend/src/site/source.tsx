@@ -104,19 +104,23 @@ export async function readDemo(signal: AbortSignal, transport: typeof fetch = (.
     return Array.isArray(found) ? liveDemo(found.map(shared)) : [];
   } catch { return []; }
 }
+let asked: Promise<Shared[]> | null = null;
+/** Asked once. The home page asks too, so the demo opens without a wait. */
+export const askDemo = () => asked ??= readDemo(new AbortController().signal);
 /** `open` says that a demo page is shown, so the other pages ask the server for nothing. */
 export function DemoStore({ children, open }: { children: ReactNode; open: boolean }) {
   // null while it is not known yet whether there are real prices; an empty list means the sample is shown.
   const [live, setLive] = useState<Shared[] | null>(null), [items, setItems] = useState<Product[] | null>(null), waiting = open && live === null;
   useEffect(() => {
     if (!waiting) return;
-    const controller = new AbortController();
-    void readDemo(controller.signal).then(found => {
-      if (controller.signal.aborted) return;
+    let left = false;
+    // The samples are as good to try as the real prices, so nobody waits long for those.
+    void Promise.race([askDemo(), new Promise<Shared[]>(done => window.setTimeout(() => done([]), 1200))]).then(found => {
+      if (left) return;
       const use = enoughForDemo(found) ? found : [];
       setLive(use); setItems(use.length ? use.map(entry => entry.product) : demoProducts);
     });
-    return () => controller.abort();
+    return () => { left = true; };
   }, [waiting]);
   // These stay the same while a target moves, so the graphs are not read again.
   const { sample, start, pointsOf, history, details, lines } = useMemo(() => {

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Point, Product } from '../lib/tracker';
-import { day } from './answer';
+import { day, inr } from './answer';
 import { movement } from './list';
 
 const HEIGHT = 64, PAD = 7;
@@ -37,6 +37,7 @@ export function Spark({ product, load, sample = false }: { product: Product; loa
     return () => controller.abort();
   }, [id, load, checked_at]);
   const line = useMemo(() => points && sparkLine(points, target), [points, target]);
+  const last = points?.filter(point => point.price !== null).at(-1)?.price ?? undefined;
   if (!points || !line) return <span className="spark spark-empty" data-ready={points !== null || failed}>{points ? 'The graph starts with the first price.' : failed ? 'The graph couldn’t be loaded.' : ''}</span>;
   return <span className="spark" data-ready>
     <span className="spark-box" aria-hidden>
@@ -46,6 +47,6 @@ export function Spark({ product, load, sample = false }: { product: Product; loa
       </svg>
       {line.now !== null && <span className="spark-now" style={{ top: line.now }} />}
     </span>
-    <span className="spark-words"><span>{sample ? 'Sample prices' : `Since ${day(points[0].checked_at)}`}</span> <span>{movement(product)}</span></span>
+    <span className="spark-words"><span>{sample ? 'Sample prices' : `Since ${day(points[0].checked_at)}`}</span> <span>{product.price === null && last !== undefined ? `Last price ${inr(last)}` : movement(product)}</span></span>
   </span>;
 }

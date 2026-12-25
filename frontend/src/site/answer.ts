@@ -30,9 +30,13 @@ const rank = (p: Priced) => p.price === null || p.available === false ? 3 : p.ta
 export function shortName(product: Pick<Product, 'name' | 'asin'>): string {
   if (!product.name) return `${shopOf(product.asin)} product ${product.asin}`;
   const first = product.name.split(/\s*[|(,;]|\s[-–—:]\s|\swith\s/i)[0].trim() || product.name;
-  const short = first.length <= 44 ? first : first.slice(0, 45).replace(/\s+\S*$/, '');
-  return short.replace(/(?:\s+(?:in|for|and|of|the|by|to|from|&|-))+$/i, '');
+  const short = first.length <= 56 ? first : first.slice(0, 57).replace(/\s+\S*$/, '');
+  // Two colours of one product have the same first words. The colour stands in brackets at the end: "… (Black)".
+  const kind = /\(([A-Z][a-z]+(?: [A-Z][a-z]+){0,2})\)$/.exec(product.name.trim())?.[1];
+  return tidy(short) + (kind && kind.length <= 20 && !short.includes(kind) ? `, ${kind}` : '');
 }
+/** The shops cut long names at a fixed length, so some end in the middle: "Radiant Gray in". */
+export const tidy = (name: string) => name.replace(/(?:\s+(?:in|for|and|of|the|by|to|from|with|&|-))+$/i, '');
 
 /** The ruler moves in shop prices: 4,049 then 4,099 then 4,149. */
 export function ruler(price: number, others: (number | null)[]) {

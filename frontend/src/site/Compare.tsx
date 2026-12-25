@@ -50,7 +50,7 @@ function Leave({ product, shop }: { product: Product; shop: AtShop }) {
 function Shop({ product, shop, best, fixed }: { product: Product; shop: AtShop; best: boolean; fixed: boolean }) {
   const name = shopOf(shop.asin);
   return <li className="at" data-best={best || undefined}><h3>{name}{best && <span>{product.shops.every(onSale) ? 'Cheaper now' : 'In stock'}</span>}</h3><p className={'at-price' + (onSale(shop) ? '' : ' at-none')}>{stock(shop)}</p>
-    <p className="at-read">{shop.checked_at === null ? 'It is read with the next check.' : `Read ${ago(shop.checked_at)}.`}{shop.failed_checks > 0 && ' The last try didn’t work.'}</p>{shop.chosen.map(([what, value]) => <p key={what}>{what}: {value}</p>)}
+    <p className="at-read">{shop.checked_at === null ? 'It is read with the next check.' : `Read ${ago(shop.checked_at)}.`}{shop.failed_checks > 0 && ' The last try didn’t work.'}</p><div>{shop.chosen.map(([what, value]) => <p key={what}>{what}: {value}</p>)}</div>
     <a className={'button' + (best ? '' : ' button-line')} href={shop.url} target="_blank" rel="noreferrer">Open on {name}</a>
     {!fixed && <Leave product={product} shop={shop} />}</li>;
 }

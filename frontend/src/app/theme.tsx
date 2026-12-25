@@ -6,7 +6,7 @@ function storedPreference(): ThemePreference {
     const value = localStorage.getItem('stocktracker.theme');
     if (value === 'light' || value === 'dark' || value === 'system') return value;
   } catch { /* A blocked preference store must not prevent use. */ }
-  return 'system';
+  return 'dark';
 }
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setValue] = useState<ThemePreference>(storedPreference);

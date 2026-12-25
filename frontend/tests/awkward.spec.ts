@@ -145,14 +145,15 @@ async function everyPage(page: Page, baseURL: string, label: string) {
     await expect(page.locator('.stage-wait')).toHaveCount(0);
     await expect(page.locator('.worth-words')).toBeVisible();
     await page.evaluate(() => document.querySelectorAll('.full details').forEach(part => { (part as HTMLDetailsElement).open = true; }));
-    // A pale product and a coloured background keep the whole photo on a white card. Only a missing photo gets a drawing.
-    await expect(page.locator('.one-photo .photo')).toHaveClass(new RegExp('photo-' + ({ missing: 'failed', pale: 'plain', coloured: 'plain', transparent: 'plain' }[item.image ?? 'missing'] ?? 'clean')));
+    // A photo on a coloured background stays whole on a white card. Only a missing photo gets a drawing.
+    await expect(page.locator('.one-photo .photo')).toHaveClass(new RegExp('photo-' + ({ missing: 'failed', pale: 'clean', coloured: 'plain', transparent: 'plain' }[item.image ?? 'missing'] ?? 'clean')));
     await look(page, `${label} product ${n + 1} ${item.name?.slice(0, 12) ?? 'no name'}`, wrong);
   }
   for (const [n, item] of cases.entries()) {
     await page.goto(`${secure}/p/${link(n + 1)}`);
     await expect(page.locator('.shared h1')).toBeVisible();
-    await expect(page.locator('.worth-words')).toBeVisible();
+    // Before the first price there is nothing to judge.
+    await expect(page.locator('.worth-words')).toHaveCount(row(item, n + 1).checked_at === null ? 0 : 1);
     await page.evaluate(() => document.querySelectorAll('details').forEach(part => { part.open = true; }));
     await look(page, `${label} public ${n + 1} ${item.name?.slice(0, 12) ?? 'no name'}`, wrong);
   }

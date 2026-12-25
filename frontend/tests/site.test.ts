@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { answer, byCloseness, inr, lift, readAmount, ruler, shortName, summary } from '../src/site/answer';
-import { demoHistory, demoLines, demoProducts, enoughForDemo, liveDemo, sampleTarget } from '../src/site/demo-data';
+import { answer, byCloseness, inr, lift, readAmount, ruler, shortName, tidy, summary } from '../src/site/answer';
+import { demoHistory, demoProducts, enoughForDemo, liveDemo, sampleTarget } from '../src/site/demo-data';
 import { readDemo } from '../src/site/source';
 import { distance, movement, sorted } from '../src/site/list';
 import { sparkLine } from '../src/site/Spark';
@@ -86,17 +86,20 @@ describe('words and amounts', () => {
     expect(inr(51599)).toBe('₹51,599'); expect(inr(4599.5)).toBe('₹4,599.50');
   });
   it('shortens Amazon names', () => {
-    expect(shortName({ asin: 'B0G2GMN6Y6', name: 'EvoFox Katana S Mini Wired Mechanical Keyboard | Hot-Swappable Silent Red Switches' })).toBe('EvoFox Katana S Mini Wired Mechanical');
+    expect(shortName({ asin: 'B0G2GMN6Y6', name: 'EvoFox Katana S Mini Wired Mechanical Keyboard | Hot-Swappable Silent Red Switches' })).toBe('EvoFox Katana S Mini Wired Mechanical Keyboard');
     expect(shortName({ asin: 'B0D4NLSP87', name: 'Patriot Memory Viper Venom DDR5 RAM 32GB (2X16GB) 6000MT/s' })).toBe('Patriot Memory Viper Venom DDR5 RAM 32GB');
+    expect(shortName({ asin: 'B0G2GKKDB7', name: 'EvoFox Katana S Mini Wired Mechanical Keyboard | Red Switches (White)' })).toBe('EvoFox Katana S Mini Wired Mechanical Keyboard, White');
+    expect(shortName({ asin: 'B0GQTSHLLR', name: 'Boat Cable Black (Black)' })).toBe('Boat Cable Black');
+    expect(shortName({ asin: 'B0GQTSHLLR', name: 'Boat Cable (Pack of 2)' })).toBe('Boat Cable');
     expect(shortName({ asin: 'B0D4NLSP87', name: null })).toBe('Amazon product B0D4NLSP87');
   });
 });
 describe('demo and addresses', () => {
   it('ends every sample history at the real price', () => {
     for (const product of demoProducts) {
-      const points = demoHistory(product.id), prices = points.map(point => point.price!), all = [...prices, ...demoLines(product.id).flatMap(line => line.points.map(point => point.price!))];
+      const points = demoHistory(product.id), prices = points.map(point => point.price!);
       expect(points).toHaveLength(240); expect(prices.at(-1)).toBe(product.price); expect(prices).not.toContain(null);
-      expect([Math.min(...all), Math.max(...all)]).toEqual([product.lowest, product.highest]);
+      expect([Math.min(...prices), Math.max(...prices)]).toEqual([product.lowest, product.highest]);
     }
   });
   it('shows real demo prices only after three days of them', async () => {
@@ -122,4 +125,9 @@ describe('demo and addresses', () => {
     expect(siteRoute('#/forgot').page).toBe('forgot'); expect(siteRoute('#/reset/Ab_-9')).toEqual({ page: 'reset', code: 'Ab_-9' }); expect(siteRoute('#/reset/').page).toBe('missing');
     expect(siteRoute('#/privacy').page).toBe('privacy'); expect(needsAccount(siteRoute('#/products/abc'))).toBe(true); expect(needsAccount(siteRoute('#/demo'))).toBe(false);
   });
+});
+it('does not end a name in the middle, where the shop cut it', () => {
+  expect(tidy('OnePlus Nord Buds 4 Pro E518A Radiant Gray in')).toBe('OnePlus Nord Buds 4 Pro E518A Radiant Gray');
+  expect(tidy('Case for the')).toBe('Case');
+  expect(tidy('Logitech Pebble 2')).toBe('Logitech Pebble 2');
 });

@@ -36,7 +36,7 @@ export function BoughtLink() {
     bought(controller.signal).then(list => setCount(list.length)).catch(() => { /* The list itself matters more. The page says what is wrong when it is opened. */ });
     return () => controller.abort();
   }, [bought]);
-  return count > 0 ? <p className="bought-link wrap"><a href="#/bought">What you bought ({count})</a></p> : null;
+  return count > 0 ? <a className="bought-link" href="#/bought">What you bought ({count})</a> : null;
 }
 function Row({ item, changed, gone }: { item: Purchase; changed: (next: Purchase) => void; gone: () => void }) {
   const { correct, forget, add } = useStore(), [open, setOpen] = useState<'paid' | 'remove' | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
@@ -60,6 +60,6 @@ export function Bought() {
   if (!list) return error ? <Scene title="No answer." words={<span role="alert">{error}</span>} tone="none" line="cut" head={head}><div className="actions"><button className="button" onClick={() => setRound(n => n + 1)}>Try again</button></div></Scene> : <Waiting words="Loading what you bought." head={head} />;
   if (!list.length) return <Scene title="Nothing bought yet." words="When you buy something you were watching, open it and press “I bought it”. Then this page shows how good the price was." tone="none" line="open" head={head}><div className="actions"><a className="button" href="#/products">My products</a></div></Scene>;
   const compared = list.filter(item => item.usual !== null).length;
-  return <><div className="board">{head}<main id="main" className="board-main"><h1 tabIndex={-1} className="headline">{headline(list)}</h1><p>{compared ? `Compared with the usual price of ${compared === list.length ? compared === 1 ? 'the thing you bought' : 'everything you bought' : `${compared} of the ${list.length} things you bought`}, from our own checks.` : 'The usual price is known after two weeks of checks, so products you watch longer can be compared.'}</p></main></div>
+  return <><div className="board">{head}<main id="main" className="board-main"><h1 tabIndex={-1} className="headline">{headline(list)}</h1><p>{compared ? `Compared with the usual price in our own checks.${compared < list.length ? ` ${list.length - compared === 1 ? 'One of your products was' : `${list.length - compared} of your products were`} watched too briefly to know it.` : ''}` : 'The usual price is known after two weeks of checks, so products you watch longer can be compared.'}</p></main></div>
     <section className="wrap bought"><ul>{list.map(item => <Row key={item.id} item={item} changed={next => setList(old => old && old.map(row => row.id === next.id ? next : row))} gone={() => setList(old => old && old.filter(row => row.id !== item.id))} />)}</ul><p><a href="#/products">Back to my products</a></p></section><Footer /></>;
 }

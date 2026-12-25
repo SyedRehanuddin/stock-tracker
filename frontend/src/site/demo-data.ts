@@ -31,10 +31,12 @@ export function sampleTarget(price: number, shows: Shown, aim = parts[shows]): n
   const target = shopPrice(price * aim), tone = answer({ price, target, available: true, checked_at: checked }).tone;
   return tone === shows ? target : Math.max(1, shows === 'buy' ? Math.ceil(price) : Math.floor(price * parts[shows]));
 }
-export const demoProducts: Product[] = samples.map(({ product, steps: first, shows, aim, there }) => ({ product, steps: [...first, ...there?.steps ?? []], shows, aim, there })).map(({ product, steps, shows, aim, there }) => ({
+export const demoProducts: Product[] = samples.map(({ product, shows, aim, there }) => ({
   ...product, shops: there ? [{ ...product, url: 'https://www.amazon.in/dp/' + product.asin, fresh: true, chosen: [] }, there.shop].map(({ asin, url, price, list_price, available, checked_at, failed_checks, fresh, chosen }) => ({ asin, url, price, list_price, available, checked_at, failed_checks, fresh, chosen })) : [], url: 'https://www.amazon.in/dp/' + product.asin, target: sampleTarget(product.price!, shows, aim),
-  lowest: Math.min(...steps.map(step => step[1])), highest: Math.max(...steps.map(step => step[1])),
+  ...ends(product.id),
 }));
+/** Counted like the server does it: with two shops, the better price of each moment. */
+function ends(id: string) { const prices = demoHistory(id).map(point => point.price!); return { lowest: Math.min(...prices), highest: Math.max(...prices) }; }
 /** Four checks a day for 60 days, ending at the real price. */
 function pointsFrom(steps: Step[]): Point[] {
   return Array.from({ length: 60 * 4 }, (_, index) => {

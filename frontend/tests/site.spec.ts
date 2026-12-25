@@ -172,7 +172,7 @@ test('member: a product with one price already has the graph and a target to mov
   await expect(page.getByText(/^Target saved/)).toBeVisible();
 });
 test('member: messages of one product can be paused', async ({ page, baseURL }) => {
-  const state = await account(page, baseURL!);
+  const state = await account(page, baseURL!); state.telegram = true;
   await page.goto(secure + '/#/products/' + ids[0]);
   await page.getByRole('button', { name: 'Pause messages' }).click();
   await expect(page.getByText('Messages about this product are paused.')).toBeVisible();
@@ -339,4 +339,87 @@ test('visitor: the footer leads to the privacy page and to the maker', async ({ 
   await expect(page.locator('.foot-maker')).toContainText('Made by Syed Rehanuddin');
   await page.locator('.foot').getByRole('link', { name: 'Privacy and terms' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Privacy and terms.');
+});
+test('dark is the look for everyone, and a choice in Settings is kept', async ({ page }) => {
+  const look = () => page.evaluate(() => document.documentElement.dataset.theme);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  expect(await look()).toBe('dark');
+  for (const [saved, shown] of [['light', 'light'], ['system', 'light'], ['dark', 'dark']]) {
+    await page.evaluate(value => localStorage.setItem('stocktracker.theme', value), saved);
+    await page.reload();
+    await expect(page.locator('h1')).toBeVisible();
+    expect(await look()).toBe(shown);
+  }
+});
+test('home: the graph shows the price the shop crosses out', async ({ page }) => {
+  await page.goto('/');
+  const graph = page.locator('.past svg');
+  await expect(graph).toHaveAccessibleName(/the shop crosses out ₹2,999/);
+  await expect(graph.getByText('₹2,999 crossed out')).toBeVisible();
+});
+test('home: a PIN code typed there appears in the message', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('Try a PIN code').fill('560001');
+  await expect(page.locator('.message')).toContainText('Confirmed for PIN 560001');
+});
+test('phone: what to do next is on the first screen', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto('/');
+  await expect(page.locator('.hero').getByText('watches Amazon.in and Flipkart')).toBeInViewport();
+  await expect(page.locator('.hero').getByRole('link', { name: 'Try the demo' })).toBeInViewport({ ratio: 1 });
+  await account(page, baseURL!);
+  await page.goto(secure + '/#/products/' + ids[1]);
+  await expect(page.getByRole('link', { name: 'Open on Amazon' }).first()).toBeInViewport({ ratio: 1 });
+});
+test('home: the same product at both shops, and the cheaper one marked', async ({ page }) => {
+  await page.goto('/');
+  const best = page.locator('.versus li[data-best]');
+  await expect(best).toHaveCount(1);
+  await expect(best).toContainText('Amazon'); await expect(best).toContainText('₹200 cheaper');
+});
+test('demo: the keyboard has one highest price', async ({ page }) => {
+  await page.goto('/#/demo/keyboard');
+  await expect(page.locator('.past').getByText('Flipkart ₹1,599 to ₹1,849')).toBeVisible();
+  await expect(page.locator('.worth').getByText('₹1,799 highest')).toBeVisible();
+});
+test('member: the line ends at today’s dot, and the label stays off the line after a price drop', async ({ page, baseURL }) => {
+  await account(page, baseURL!);
+  const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  await page.route('**/history', route => route.fulfill({ json: [[400, '5999.00'], [5, '5999.00'], [1, '4599.00']].map(([hours, price]) => ({ checked_at: at(Number(hours)), price, available: true })) }));
+  await page.goto(secure + '/#/products/' + ids[1]);
+  const drawn = (await page.locator('.stage-box > svg').boundingBox())!, dot = (await page.locator('.stage-dot').boundingBox())!, label = (await page.locator('.stage-today').boundingBox())!;
+  expect(Math.abs(drawn.x + drawn.width - (dot.x + dot.width / 2))).toBeLessThan(1.5);
+  // The old price is the highest one, so its line is the top of the drawing.
+  const top = await page.locator('.stage-line').evaluate(line => line.getBoundingClientRect().top);
+  expect(label.y + label.height < top || label.y > dot.y).toBe(true);
+});
+test('member: messages that cannot arrive are not promised', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.goto(secure + '/#/products/' + ids[1]);
+  await expect(page).toHaveTitle(/ \| Stock Tracker$/); await expect(page).not.toHaveTitle(/^Product \|/);
+  await page.getByRole('button', { name: 'Your settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Your settings' })).toBeFocused();
+  await expect(page.getByText('None can reach you yet.')).toBeVisible();
+  await expect(page.getByText('You get messages about this product.')).toHaveCount(0);
+  state.telegram = true;
+  await page.reload();
+  await expect(page.getByText('You get messages about this product.')).toBeVisible();
+});
+test('member: Add a product at the top leads to the form', async ({ page, baseURL }) => {
+  await account(page, baseURL!);
+  await page.goto(secure + '/#/products');
+  await page.getByRole('button', { name: 'Add a product' }).click();
+  await expect(page.locator('.add input').first()).toBeFocused();
+});
+test('member: a sleeping server is asked again without a click', async ({ page, baseURL }) => {
+  await page.clock.install();
+  await account(page, baseURL!);
+  let asleep = true;
+  await page.route('**/api/auth/me', route => asleep ? route.fulfill({ status: 503, json: { detail: 'no' } }) : route.fallback());
+  await page.goto(secure + '/#/products');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Waking up.');
+  asleep = false;
+  await page.clock.fastForward(9000);
+  await expect(page.locator('.strip')).toHaveCount(3);
 });

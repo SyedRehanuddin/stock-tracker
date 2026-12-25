@@ -3,7 +3,7 @@ import type { GoodPrice, Update } from '../src/lib/tracker';
 import { demoProducts } from '../src/site/demo-data';
 import { demoDetails, demoUpdates } from '../src/site/demo-details';
 import { goodPrice } from '../src/site/good-price';
-import { dayName, sentence } from '../src/site/changes';
+import { dayName, joined, sentence } from '../src/site/changes';
 
 const good: GoodPrice = { kind: 'usual', days: 60, days_needed: 14, usual: 1000, lowest: 800, highest: 1200, list_price_seen: false, target: null, target_days: null };
 const words = (more: Partial<GoodPrice>, price: number | null = 1000, list_price: number | null = null) => goodPrice({ asin: 'B0GQTSHLLR', price, list_price }, { ...good, ...more });
@@ -23,6 +23,7 @@ describe('is this a good price?', () => {
     expect(words({}, 1000, 3000).crossed).toBe('Amazon crosses out ₹3,000. It never cost that much in our 60 days of checks.');
     expect(words({ list_price_seen: true }, 1000, 1200).crossed).toBeNull();
     expect(words({ list_price_seen: null }, 1000, 3000).crossed).toBeNull();
+    expect(words({}, 1000, 1049).crossed).toBeNull(); // A few rupees are not worth a doubt.
   });
 });
 describe('what changed', () => {
@@ -51,4 +52,14 @@ describe('the demo', () => {
     expect(demoUpdates(demoProducts)[0]).toMatchObject({ kind: 'price', before: 2149, after: 1924 });
     expect(demoUpdates([])).toEqual([]);
   });
+});
+describe('one line for a change and its message', () => {
+  const told: Update = { ...change, kind: 'alert', product_id: 'a', before: null, after: null, text: 'Lowest price so far', status: 'waiting', by: ['email'] }, fell: Update = { ...change, product_id: 'a' };
+  it('puts them together only for the same product and the same check', () => {
+    expect(joined([told, fell])).toEqual([{ ...fell, told }]);
+    expect(joined([{ ...told, product_id: 'b' }, fell])).toHaveLength(2);
+    expect(joined([{ ...told, at: '2026-12-23T12:00:00Z' }, fell])).toHaveLength(2);
+    expect(joined([{ ...told, product_id: null }, { ...fell, product_id: null }])).toHaveLength(2);
+  });
+  it('says the reason in a sentence', () => { expect(sentence(told)).toBe('Email waiting to be sent: it is the lowest price so far'); });
 });

@@ -37,6 +37,16 @@ function useHash() {
   }, []);
   return hash;
 }
+/** The server rests at night and needs up to a minute. The page asks again by itself, for about three minutes. */
+function Asleep() {
+  const auth = useAuth(), { checking, refresh } = auth, tries = useRef(0);
+  useEffect(() => {
+    if (checking || tries.current >= 20) return;
+    const timer = window.setTimeout(() => { tries.current++; void refresh(); }, 8000);
+    return () => window.clearTimeout(timer);
+  }, [checking, refresh]);
+  return <Scene title="Waking up." words={<span role="status">The site was resting, or your internet is off. It can take a minute. This page tries again by itself.</span>} tone="none" line="draw"><div className="actions"><button className="button" disabled={checking} onClick={() => void refresh()}>{checking ? 'Trying…' : 'Try now'}</button><a className="button button-line" href="#/">Go to the home page</a></div></Scene>;
+}
 function Page({ route }: { route: SiteRoute }) {
   const auth = useAuth(), member = auth.status === 'authenticated' && auth.account, signedIn = useMember();
   if (route.page === 'home') return <Home />;
@@ -51,7 +61,8 @@ function Page({ route }: { route: SiteRoute }) {
   if (needsAccount(route)) {
     if (member) return route.page === 'product' ? <ProductPage id={route.id} /> : route.page === 'updates' ? <Updates /> : route.page === 'bought' ? <Bought /> : route.page === 'settings' ? <Settings /> : <Products />;
     if (auth.status === 'checking') return <Waiting words="Checking your sign-in." />;
-    return <Scene title="Not signed in." words={auth.error?.message ?? 'Sign in to see your products.'} tone="none" line="cut"><div className="actions"><button className="button" disabled={auth.checking} onClick={() => void auth.refresh()}>{auth.checking ? 'Looking…' : 'Try again'}</button><a className="button button-line" href="#/">Go to the home page</a></div></Scene>;
+    if (auth.error?.kind === 'unavailable') return <Asleep />;
+    return <Scene title={auth.error ? 'No answer.' : 'Not signed in.'} words={auth.error?.message ?? 'Sign in to see your products.'} tone="none" line="cut"><div className="actions"><button className="button" disabled={auth.checking} onClick={() => void auth.refresh()}>{auth.checking ? 'Looking…' : 'Try again'}</button><a className="button button-line" href="#/">Go to the home page</a></div></Scene>;
   }
   return <Scene title="Nothing here." words="This page doesn’t exist. The address may have a typing mistake." tone="none" line="cut"><div className="actions">{signedIn ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/">Go to the home page</a>}{signedIn ? <a className="button button-line" href="#/">Go to the home page</a> : <a className="button button-line" href="#/demo">Open the demo</a>}</div></Scene>;
 }
@@ -68,7 +79,8 @@ function Pages() {
     if (member && (route.page === 'login' || route.page === 'register')) window.location.replace('#/products');
   }, [key, auth.status, member]);
   useEffect(() => {
-    document.title = titles[route.page] + ' | Stock Tracker';
+    // A product page puts the name of the product there itself.
+    if (route.page !== 'product' && route.page !== 'demo-product') document.title = titles[route.page] + ' | Stock Tracker';
     if (shown.current === key) return;
     shown.current = key;
     document.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });

@@ -21,6 +21,8 @@
 .both h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; width: 100%; } .both h3 span { font-weight: 600; }
 .at-price { font-size: clamp(1.889rem, 4.8vw, 3.778rem); font-weight: 900; letter-spacing: -.035em; line-height: 1; } .at-none { color: var(--soft); }
 .at-read { color: var(--soft); } .at .button { margin-top: 10px; }
+/* Both sides share their rows, so the prices and the buttons are level whatever else a shop says. */
+@media (min-width: 401px) { .both { grid-template-rows: repeat(6, auto); row-gap: 8px; } .at { grid-row: span 6; grid-template-rows: subgrid; } }
 .at-leave { display: grid; gap: 12px; margin-top: 8px; } .at-leave .button { margin-top: 0; }
 .both + .small { margin-top: 26px; }
 

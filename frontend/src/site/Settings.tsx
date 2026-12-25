@@ -36,7 +36,7 @@ function Confirmed({ title, warning, button, kind }: { title: string; warning: s
     try { accountSecurityRequest(action); } catch { setError(kind === 'change-password' ? 'The new password needs 15 to 128 characters and must be different from the old one.' : 'Type your current password.'); return; }
     if (!await auth.securityAction(action)) setError('That didn’t work. Check your current password and try again.');
   }
-  return <details className="guarded"><summary>{title}</summary><form onSubmit={event => void submit(event)}><p>{warning}</p>
+  return <details className={'guarded' + (kind === 'delete-account' ? ' guarded-end' : '')}><summary>{title}</summary><form onSubmit={event => void submit(event)}><p>{warning}</p>
     <label>Current password<input name="current" type="password" autoComplete="current-password" required maxLength={256} /></label>
     {kind === 'change-password' && <><label>New password, at least 15 characters<input name="next" type="password" autoComplete="new-password" required maxLength={256} /></label><label>New password again<input name="again" type="password" autoComplete="new-password" required maxLength={256} /></label></>}
     {kind === 'delete-account' && <label>Type DELETE<input name="word" autoComplete="off" required maxLength={6} /></label>}
@@ -46,13 +46,13 @@ const Row = ({ title, children }: { title: string; children: ReactNode }) => <se
 export function Settings() {
   const auth = useAuth(), { preference, setPreference } = useTheme();
   const looks: [ThemePreference, string][] = [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as this device']];
-  return <PlainPage current="settings"><h1 tabIndex={-1} className="headline">Settings</h1>
+  return <PlainPage current="settings"><h1 tabIndex={-1} className="headline">Settings.</h1>
     <Row title="Telegram"><Telegram /></Row>
     <Row title="Email"><Email /></Row>
     <Row title="Extra alerts"><Choices /></Row>
     <Row title="Appearance"><div className="choices" role="group" aria-label="Appearance">{looks.map(([value, name]) => <button key={value} type="button" aria-pressed={preference === value} onClick={() => setPreference(value)}>{name}</button>)}</div></Row>
     <Row title="Account"><p>Signed in as <strong className="email">{auth.account?.email}</strong></p><button className="button" disabled={auth.busy} onClick={() => void auth.logout()}>Sign out</button></Row>
-    <Row title="Where you are signed in"><Sessions /></Row>
-    <Row title="Security"><Confirmed kind="change-password" title="Change password" button="Change password" warning="This signs you out in every browser, this one too. Then sign in with the new password." /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="This signs you out in every browser, this one too." /><Confirmed kind="delete-account" title="Delete my account" button="Delete my account" warning="This deletes your email address, password, products, targets, PIN codes, purchases, messages and Telegram connection. Links you shared stop working. You can’t undo this." /></Row>
+    <Row title="Where you are signed in"><Sessions /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="This signs you out in every browser, this one too." /></Row>
+    <Row title="Security"><Confirmed kind="change-password" title="Change password" button="Change password" warning="This signs you out in every browser, this one too. Then sign in with the new password." /><Confirmed kind="delete-account" title="Delete my account" button="Delete my account" warning="This deletes your email address, password, products, targets, PIN codes, purchases, messages and Telegram connection. Links you shared stop working. You can’t undo this." /></Row>
   </PlainPage>;
 }

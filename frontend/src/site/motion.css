@@ -45,10 +45,10 @@
 /* Home, further down */
 @media (prefers-reduced-motion: no-preference) { @supports (animation-timeline: view()) {
   .message-bubble { transform-origin: 0 100%; animation: arrive-message linear both; animation-timeline: view(); animation-range: entry 10% entry 90%; }
-  .clock-line li::before { animation: fill linear both; animation-timeline: view(); animation-range: cover 22% cover 30%; }
-  .clock-line li:nth-child(2)::before { animation-range: cover 30% cover 38%; } .clock-line li:nth-child(3)::before { animation-range: cover 38% cover 46%; } .clock-line li:nth-child(4)::before { animation-range: cover 46% cover 54%; }
+  .day li { animation: day-part linear both; animation-timeline: view(); animation-range: cover 2% cover 20%; }
+  .day li:nth-child(2) { animation-range: cover 6% cover 24%; } .day li:nth-child(3) { animation-range: cover 10% cover 28%; } .day li:nth-child(4) { animation-range: cover 14% cover 32%; }
 } }
-@keyframes fill { to { background: var(--text); } }
+@keyframes day-part { from { transform: translateY(70px); clip-path: inset(0 0 100% 0 round 14px); } to { clip-path: inset(0 0 0 0 round 14px); } }
 @keyframes arrive-message { from { opacity: 0; transform: translateY(50px) scale(.86); } }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { checksOf, codesOf, shopOf, type Details as Found, type More, type Product } from '../lib/tracker';
-import { ago, inr, plain, shortName } from './answer';
+import { ago, inr, plain, shortName, tidy } from './answer';
 import { goodPrice, sides, waitFor } from './good-price';
 import { Notice } from './parts';
 import { message, useStore } from './source';
@@ -22,7 +22,7 @@ export function GoodPriceSection({ product, found, onTarget }: { product: Produc
   const at = (value: number) => ({ '--at': Math.max(0, Math.min(100, (value - lowest!) / (highest! - lowest!) * 100)) }) as CSSProperties;
   return <section className="worth wrap"><h2>Is this a good price?</h2><p className="worth-words">{words}</p>
     <div className="worth-detail"><p>{detail}</p>{crossed && <p>{crossed}</p>}{wait && <><p>{wait.words}</p><button className="button button-line" onClick={() => onTarget!(wait.price)}>Make {inr(wait.price)} my target</button></>}</div>
-    {good.kind === 'early' && <progress className="worth-days" max={good.days_needed} value={good.days} aria-label="Days of prices so far" />}
+    {good.kind === 'early' && <div className="worth-days"><progress max={good.days_needed} value={good.days} aria-label="Days of prices so far" /><p className="worth-ends"><span>Day {good.days}</span><span>Day {good.days_needed}: the answer</span></p></div>}
     {usual !== null && lowest !== null && highest !== null && highest > lowest && <div className="worth-range">
       {product.price !== null && product.available && <p className="worth-at worth-now" style={at(product.price)}><b>{inr(product.price)}</b> today</p>}
       <div className="worth-line" aria-hidden />
@@ -40,6 +40,8 @@ function Gallery({ photos, name }: { photos: string[]; name: string }) {
     {shown.length > 1 && <ul className="gallery-small">{shown.map((photo, index) => <li key={photo}><button aria-pressed={photo === big} aria-label={`Photo ${index + 1}`} onClick={() => setAt(index)}><img src={photo.replace('._SL800_', '._SL160_')} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => drop(photo)} /></button></li>)}</ul>}
   </div>;
 }
+/** The heading of the page has a short name. This is the whole one, when it says more. */
+function Whole({ product }: { product: Product }) { const name = product.name && tidy(product.name); return name && name !== shortName(product) ? <p className="full-name">{name}</p> : null; }
 function Specs({ specs }: { specs: [string, string][] }) {
   const rows = (some: [string, string][]) => <dl className="facts">{some.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
   return <div className="specs"><h2>Specifications</h2>{rows(specs.slice(0, 8))}{specs.length > 8 && <details className="more-of"><summary>{specs.length - 8} more</summary>{rows(specs.slice(8))}</details>}</div>;
@@ -57,18 +59,30 @@ function Topics({ more: { topics, returned, at } }: { more: More }) {
   const groups = sides(topics);
   return <section className="topics wrap"><h2>What buyers say</h2>
     {returned && <p className="topics-back"><strong>Buyers often return this one.</strong> Amazon shows this warning on its page.</p>}
-    {groups.length > 0 && <><div className="topics-sides">{groups.map(side => <div key={side.title}><h3>{side.title}</h3><ul>{side.topics.map(({ name, liked, disliked, about }) => <li key={name}><strong>{name}</strong><span>{plain(liked)} of {plain(liked + disliked)} like it</span>{about && <p>{about}</p>}</li>)}</ul></div>)}</div>
+    {groups.length > 0 && <><div className="topics-sides">{groups.map(side => <div key={side.title}><h3>{side.title}</h3><ul>{side.topics.map(({ name, liked, disliked, about }) => <li key={name}><strong>{name.replace(/^Rgb\b/, 'RGB')}</strong><span>{plain(liked)} of {plain(liked + disliked)} like it</span>{about && <p>{about}</p>}</li>)}</ul></div>)}</div>
       <p className="small">Amazon’s own summary of its reviews, read {ago(at)}.</p></>}
   </section>;
 }
 function Shops({ more: { shops, at } }: { more: More }) {
   return <div className="shops"><h3>Price at each seller</h3><ul>{shops.map(({ name, price, rating, ratings }) => <li key={name}><span>{name}{rating !== null && ratings !== null && <small>{rating} out of 5 from {plain(ratings)} people</small>}</span><b>{inr(price)}</b></li>)}</ul><p className="small">Read {ago(at)}. Delivery can cost extra.</p></div>;
 }
-function Shop({ product, found: { seller, sellers, delivery, checked_at, more, source } }: { product: Product; found: Found }) {
+/** What was chosen on the shop's page, and the price it crosses out. With two shops, the section about them says it. */
+function extras(product: Product, found: Found): [string, string][] {
+  if (product.shops.length) return [];
+  const rows: [string, string][] = [...found.chosen], { price, list_price } = product;
+  if (found.size_unknown) rows.push(['Size', 'The one in your link. Flipkart doesn’t tell us which size that is.']);
+  if (price !== null && list_price !== null && list_price > price && Math.round((1 - price / list_price) * 100) > 0 && !goodPrice(product, found.good_price).crossed) rows.push(['Crossed-out price', `${inr(list_price)}, so ${shopOf(product.asin)} shows ${Math.round((1 - price / list_price) * 100)}% off`]);
+  return rows;
+}
+const Rows = ({ rows }: { rows: [string, string][] }) => rows.map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd></div>);
+function Shop({ product, found }: { product: Product; found: Found }) {
+  const { seller, sellers, checked_at, more, source } = found;
+  // "Order within 10 hrs 44 mins" was true when the page was read, not when it is seen here.
+  const delivery = found.delivery.map(text => text.replace(/\s*Order within [^.]*\.?/i, ''));
   return <div className="shop"><h2>Seller and delivery{product.shops.length > 0 && ` at ${shopOf(source)}`}</h2><dl className="facts">
     {seller && <div><dt>Seller</dt><dd>{seller}</dd></div>}
     {sellers !== null && sellers > 1 && <div><dt>Sellers with an offer</dt><dd>{plain(sellers)}</dd></div>}
-    {delivery.length > 0 && <div><dt>Delivery</dt><dd>{delivery.map(text => <span className="shop-line" key={text}>{text}</span>)}</dd></div>}
+    {delivery.length > 0 && <div><dt>Delivery</dt><dd>{delivery.map(text => <span className="shop-line" key={text}>{text}</span>)}</dd></div>}<Rows rows={extras(product, found)} />
   </dl>{delivery.length > 0 && <p className="small">Delivery is a general estimate{checked_at && ` read ${ago(checked_at)}`}. {shopOf(source || product.asin)} shows the date for your address.</p>}{more && more.shops.length > 1 && <Shops more={more} />}</div>;
 }
 function Option({ asin, name, current, price }: { asin: string; name: string; current: string; price: number | null }) {
@@ -86,14 +100,18 @@ function Options({ product, source, options, more }: { product: Product; /** The
 }
 /** Everything the shop's own page says about the product. Parts without an answer are left out. */
 export function FullDetails({ product, found }: { product: Product; found: Found }) {
-  const { photos, features, specs, stars, bought, rank, seller, sellers, delivery, options, more } = found;
-  if (!found.checked_at) return <section className="full wrap"><h2>Photos and details</h2><p className="full-wait">They will be here after the next check.</p></section>;
-  const buyers = product.rating !== null || stars || bought !== null || rank, shop = seller || sellers !== null && sellers > 1 || delivery.length > 0 || (more?.shops.length ?? 0) > 1;
+  const { photos, features, stars, bought, rank, seller, sellers, delivery, options, more } = found;
+  // Some sellers fill in the shop's own product number as a model name.
+  const specs = found.specs.filter(([, value]) => !/^b0[a-z0-9]{8}$/i.test(value));
+  if (!found.checked_at) return <section className="full wrap"><h2>Photos and details</h2><p className="full-wait">They will be here after the next check.</p>{extras(product, found).length > 0 && <dl className="facts"><Rows rows={extras(product, found)} /></dl>}</section>;
+  // Beside the photos there is room for a short text and the specifications. A long text fills that place alone.
+  const beside = photos.length > 0 && specs.length > 0 && features.join('').length < 380;
+  const buyers = product.rating !== null || stars || bought !== null || rank, shop = seller || sellers !== null && sellers > 1 || delivery.length > 0 || (more?.shops.length ?? 0) > 1 || extras(product, found).length > 0;
   return <>
-    {(photos.length > 0 || features.length > 0) && <section className="full wrap"><Gallery photos={photos} name={shortName(product)} />{features.length > 0 && <div className="full-words"><h2>About this product</h2><ul>{features.map(text => <li key={text}>{text}</li>)}</ul></div>}</section>}
+    {(photos.length > 0 || features.length > 0) && <section className="full wrap"><Gallery photos={photos} name={shortName(product)} />{(features.length > 0 || beside) && <div className="full-words">{features.length > 0 && <><h2>About this product</h2><Whole product={product} /><ul>{features.map(text => <li key={text}>{text}</li>)}</ul></>}{beside && <Specs specs={specs} />}</div>}</section>}
     {(buyers || shop) && <section className="pair wrap">{buyers && <Buyers product={product} found={found} />}{shop && <Shop product={product} found={found} />}</section>}
     {more && (more.topics.length > 0 || more.returned) && <Topics more={more} />}
-    {specs.length > 0 && <section className="wrap"><Specs specs={specs} /></section>}
+    {specs.length > 0 && !beside && <section className="wrap specs-wide"><Specs specs={specs} /></section>}
     {options.length > 1 && <Options product={product} source={found.source || product.asin} options={options} more={more} />}
   </>;
 }
