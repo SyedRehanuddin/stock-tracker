@@ -40,8 +40,9 @@ def browser():
                 raise unauthorized()
             return Principal(AccountResponse(**ACCOUNT), UUID('00000000-0000-0000-0000-000000000002'))
 
-        def register(self, data, peer):
+        def register(self, data, peer, *, daily_limit):
             self.mutations.append('register')
+            assert daily_limit == 20
             return AccountResponse(**ACCOUNT)
 
         def login_browser(self, data, peer, replace_token=None):

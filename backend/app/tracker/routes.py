@@ -19,7 +19,7 @@ from ..database.session import build_session_factory, session_scope
 from ..live_prices import ProductError, expand_short_link, parse_target
 from .. import mail
 from . import compare, insight, limits, shops, telegram
-from .checker import KEEP_TRYING, SEND_ATTEMPTS, Checker, LimitReached, followed
+from .checker import KEEP_TRYING, SEND_ATTEMPTS, Checker, LimitReached, followed, is_reached
 from .models import TrackerAlert, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerShare, TrackerTelegram, TrackerWatch
 from .providers import CheckFailed, http_client, load_keys
 
@@ -80,6 +80,7 @@ class ProductView(BaseModel):
     paused: bool
     share: str | None  # The code in the address of its public page, while there is one.
     shops: list[AtShop] = []  # Both, the first one first. Empty while there is only one.
+    stopped: bool = False  # Not checked by itself any more, because no message can reach this person.
 
 
 class PricePoint(BaseModel):
@@ -272,16 +273,17 @@ def price_range(session, items):
 def views(session, rows):
     shared = dict(session.execute(select(TrackerShare.watch_id, TrackerShare.code)
                                   .where(TrackerShare.watch_id.in_([watch.id for watch, _ in rows]))).all())
+    rows = [(watch, item, both(session, watch, item)) for watch, item in rows]
+    checked = set(session.scalars(select(TrackerItem.id).where(TrackerItem.id.in_([i.id for *_, items in rows for i in items]), followed())))
     found = []
-    for watch, item in rows:
-        items = both(session, watch, item)
+    for watch, item, items in rows:
         top, (low, high) = compare.best(items, utc_now()), price_range(session, items)
         rated = next((i for i in items if i.rating is not None), item)
         found.append(ProductView(id=watch.id, asin=top.asin, url=shops.url(top.asin), name=item.name or top.name,
             image_url=item.image_url or top.image_url, price=top.price, list_price=top.list_price, available=top.available,
             rating=rated.rating, ratings_count=rated.ratings_count, checked_at=top.checked_at, failed_checks=top.failures,
             lowest=low, highest=high, pin=watch.pin, target=watch.target_price, paused=watch.paused,
-            share=shared.get(watch.id), shops=at_shops(session, items)))
+            share=shared.get(watch.id), shops=at_shops(session, items), stopped=not checked.issuperset(i.id for i in items)))
     return found
 
 
@@ -353,8 +355,15 @@ def room_for(session, asin):
         raise AuthFailure(409, 'The site is watching as many products as its free checks allow. Try again later.')
 
 
-def new_item(session, asin):
-    if not limits.take(session, f'new-products:{utc_now():%Y-%m-%d}', limits.NEW_PRODUCTS_PER_DAY_ALL):
+def new_item(session, asin, user_id):
+    """When one of these limits is reached, nothing is counted: the caller's transaction ends here."""
+    today = f'{utc_now():%Y-%m-%d}'
+    # Counted by address, so that deleting the account and making it again does not start at 0.
+    if not limits.take(session, f'new-products:{limits.address(session.get(User, user_id).email)}:{today}', limits.NEW_PRODUCTS_PER_DAY):
+        raise AuthFailure(429, f'You can add {limits.NEW_PRODUCTS_PER_DAY} products a day that nobody else watches yet, and today’s are used up. Try again tomorrow.')
+    if not is_reached(session, user_id) and not limits.take(session, f'new-products:unreached:{today}', limits.NEW_PRODUCTS_UNREACHED):
+        raise AuthFailure(429, 'Many people added new products today. Connect Telegram or turn on email in Settings to add yours now, or try again tomorrow.')
+    if not limits.take(session, f'new-products:{today}', limits.NEW_PRODUCTS_PER_DAY_ALL):
         raise AuthFailure(429, 'The site has added as many new products as its free checks allow today. Try again tomorrow.')
     item = TrackerItem(asin=asin)
     session.add(item)
@@ -378,7 +387,7 @@ def add(data: NewProduct, token: str = Depends(require_token), tracker: Service 
         if session.scalar(select(func.count()).select_from(TrackerWatch).where(TrackerWatch.user_id == user_id)) >= limits.PRODUCTS_PER_USER:
             raise AuthFailure(409, f'You can watch up to {limits.PRODUCTS_PER_USER} products. Remove one first.')
         room_for(session, asin)
-        item = session.scalar(select(TrackerItem).where(TrackerItem.asin == asin)) or new_item(session, asin)
+        item = session.scalar(select(TrackerItem).where(TrackerItem.asin == asin)) or new_item(session, asin, user_id)
         watch = TrackerWatch(user_id=user_id, item_id=item.id, pin=data.pin, target_price=target)
         session.add(watch)
         session.flush()
@@ -494,14 +503,17 @@ def check_now(watch_id: UUID, token: str = Depends(require_token), tracker: Serv
 @router.post('/telegram/link')
 def telegram_link(token: str = Depends(require_token), tracker: Service = Depends(service)):
     bot = tracker.keys().get('TELEGRAM_BOT_TOKEN')
-    with tracker.scope() as session, tracker.client() as client:
-        user_id = tracker.user(session, token)
-        try:
-            if bot is None:
-                raise CheckFailed('No bot')
-            return {'url': telegram.new_link(session, client, bot, user_id), 'minutes': telegram.CODE_MINUTES}
-        except CheckFailed:
-            raise AuthFailure(503, 'Telegram isn’t available right now. Try again later.') from None
+    with tracker.scope() as session:
+        tracker.user(session, token)
+    try:
+        if bot is None:
+            raise CheckFailed('No bot')
+        with tracker.client() as client:
+            name = telegram.username(client, bot)
+    except CheckFailed:
+        raise AuthFailure(503, 'Telegram isn’t available right now. Try again later.') from None
+    with tracker.scope() as session:  # Asked again, with the lock a new password needs: a session it ended connects nothing.
+        return {'url': telegram.new_link(session, name, tracker.user(session, token, lock=True)), 'minutes': telegram.CODE_MINUTES}
 
 
 @router.post('/telegram/confirm')

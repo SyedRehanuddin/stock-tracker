@@ -53,13 +53,13 @@
 .news-photo { display: block; height: 108px; padding: 10px 14px; border-radius: 14px; background: var(--tone); color: var(--ink); }
 .news time { color: var(--soft); font-variant-numeric: tabular-nums; }
 .news strong { display: block; font-size: 1.222rem; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; } .news li span { overflow-wrap: anywhere; } .news li a { display: inline-block; padding-block: 4px; }
-.news-none { max-width: 34em; margin-top: 24px; font-size: 1.111rem; }
+.news-none { margin-top: clamp(32px, 5svh, 64px); font-size: 1.111rem; } .news-none p { max-width: 34em; margin-top: 14px; }
 @media (max-width: 760px) {
   .full, .pair { grid-template-columns: minmax(0, 1fr); }
   .news { grid-template-columns: minmax(0, 1fr); margin-top: 34px; } .news li { grid-template-columns: 92px minmax(0, 1fr); gap: 2px 16px; } .news-photo { grid-row: 1 / span 2; height: 84px; padding: 8px; } .news time { grid-column: 2; font-size: .889rem; }
 }
 /* Three links fit beside the mark on the smallest phones. */
-@media (max-width: 400px) { .top.top-member { gap: 10px; } .top.top-member nav { flex-wrap: wrap; justify-content: flex-end; gap: 0 13px; } }
+@media (max-width: 430px) { .top.top-member { gap: 10px; } .top.top-member nav { flex-wrap: wrap; justify-content: flex-end; gap: 0 13px; } .top.top-member .button { padding-inline: 10px; font-size: .944rem; } }
 
 .worth + :is(.full, .pair, .own) { margin-top: clamp(64px, 8vw, 120px); }
 

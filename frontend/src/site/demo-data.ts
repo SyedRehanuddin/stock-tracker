@@ -4,7 +4,7 @@ import { codesOf, photoUrl, type AtShop, type Line, type Point, type Product, ty
 /** Names, photos, prices and ratings were read from Amazon.in and Flipkart on 24 December 2026. Targets, PIN codes and the price history are samples. */
 export const demoDate = '24 December 2026';
 const checked = '2026-12-24T16:45:00Z';
-const base = { available: true, checked_at: checked, failed_checks: 0, paused: false, share: null, shops: [] };
+const base = { available: true, checked_at: checked, failed_checks: 0, paused: false, share: null, shops: [], stopped: false };
 type Step = [daysAgo: number, price: number];
 /** The answer each product shows in the demo, and the sample target for it as a part of the price. */
 type Shown = 'buy' | 'near' | 'wait';

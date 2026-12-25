@@ -7,6 +7,7 @@ from .schemas import (AccountResponse, LoginInput, LoginResponse, RegisterInput,
                       ReauthenticateInput, PasswordChangeInput, DeactivateInput, DeleteAccountInput, SessionPage)
 from .account import AccountSecurityService
 from .erase import erase
+from .models import UNKNOWN_PEER
 from .service import AuthService, Principal
 
 router = APIRouter(prefix='/api/auth',tags=['authentication'])
@@ -14,7 +15,7 @@ router = APIRouter(prefix='/api/auth',tags=['authentication'])
 
 def peer(request: Request) -> str:
     # Uvicorn must run with --no-proxy-headers. Never trust X-Forwarded-For here.
-    host = request.client.host if request.client is not None else 'unknown-peer'
+    host = request.client.host if request.client is not None else UNKNOWN_PEER
     try:
         address = ip_address(host.split('%', 1)[0])
         if isinstance(address, IPv6Address) and address.ipv4_mapped:

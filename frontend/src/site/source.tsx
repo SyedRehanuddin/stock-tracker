@@ -44,6 +44,8 @@ export function useStore(): Store {
   return store;
 }
 export const message = (error: unknown) => error instanceof AuthError ? error.message : 'Something went wrong. Try again.';
+/** Once a message can reach them, the next round checks everything again. */
+const going = (items: Product[]) => items.map(item => item.stopped ? { ...item, stopped: false } : item);
 const swap = (list: ProductList | null, next: Product) => list && { ...list, items: list.items.map(item => item.id === next.id ? next : item) };
 
 export function AccountStore({ children }: { children: ReactNode }) {
@@ -88,8 +90,8 @@ export function AccountStore({ children }: { children: ReactNode }) {
     leave: async (id, asin) => { const next = await guard(tracker.leave(id, asin)); setList(old => swap(old, next)); return next; },
     bought, correct: (id, paid) => guard(tracker.correct(id, paid)), forget: id => guard(tracker.forget(id)),
     buy: async (id, paid, asin) => { const next = await guard(tracker.buy(id, paid, asin)); setList(old => old && { ...old, items: old.items.filter(item => item.id !== id) }); return next; },
-    setTelegram: linked => setList(old => old && { ...old, telegram_linked: linked }),
-    setEmail: on => setList(old => old && { ...old, email_alerts: on }),
+    setTelegram: linked => { setList(old => old && { ...old, telegram_linked: linked, items: linked ? going(old.items) : old.items }); if (!linked) reload(); },
+    setEmail: on => { setList(old => old && { ...old, email_alerts: on, items: on ? going(old.items) : old.items }); if (!on) reload(); },
   }), [list, error, reload, history, details, lines, updates, bought, guard, tracker]);
   return <StoreContext value={store}>{children}</StoreContext>;
 }

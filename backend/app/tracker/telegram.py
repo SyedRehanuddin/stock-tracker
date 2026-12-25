@@ -41,9 +41,12 @@ def call(client, token, method, *, picture=None, **payload):
     return body['result']
 
 
-def new_link(session, client, token, user_id):
-    """Return the address that opens the bot. Pressing Start there sends us the code."""
-    username = call(client, token, 'getMe')['username']
+def username(client, token):
+    return call(client, token, 'getMe')['username']
+
+
+def new_link(session, name, user_id):
+    """Return the address that opens the bot called `name`. Pressing Start there sends us the code."""
     code = secrets.token_urlsafe(24)
     row = session.get(TrackerTelegram, user_id)
     if row is None:
@@ -51,7 +54,7 @@ def new_link(session, client, token, user_id):
         session.add(row)
     row.code_digest = token_digest(code)
     row.code_expires_at = utc_now() + timedelta(minutes=CODE_MINUTES)
-    return f'https://t.me/{username}?start={code}'
+    return f'https://t.me/{name}?start={code}'
 
 
 def link(session, chat_id, code, *, switch=False):

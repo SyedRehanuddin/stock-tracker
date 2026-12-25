@@ -75,10 +75,21 @@ class FrontDoor:
     """The first thing a request meets. Render ends HTTPS and forwards plain HTTP with extra headers.
 
     Cloudflare, in front of every Render site, sets CF-Connecting-IP itself, so a visitor cannot
-    choose it. X-Forwarded-For can be started by the visitor, so it is never used.
+    choose it. X-Forwarded-For can be started by the visitor, so it is never used. Cloudflare documents
+    this and Render does not promise it, so without the header a visitor has no address, instead of the
+    one of Render's own server that everybody would share. The log says once which of the two is true.
     """
     def __init__(self, app, page_headers):
-        self.app, self.page_headers = app, page_headers
+        self.app, self.page_headers, self.first, self.told = app, page_headers, None, set()
+
+    def note(self, visitor):
+        """Says it without any address. Two different visitors prove that they are told apart."""
+        self.first = self.first or visitor
+        words = ('Visitors cannot be told apart: their addresses do not arrive.' if visitor is None
+                 else 'Visitors can be told apart by their addresses.' if visitor != self.first else None)
+        if words and words not in self.told:
+            self.told.add(words)
+            print(words, flush=True)
 
     async def __call__(self, scope, receive, send):
         if scope['type'] == 'lifespan':
@@ -92,8 +103,9 @@ class FrontDoor:
         if headers.get(b'x-forwarded-proto', b'').split(b',')[0].strip() == b'https':
             scope['scheme'] = 'https'
         visitor = visitor_address(headers.get(b'cf-connecting-ip', b''))
-        if visitor is not None:
-            scope['client'] = (visitor, 0)
+        scope['client'] = (visitor, 0) if visitor is not None else None
+        if scope['path'].startswith('/api/'):  # Render's own health checks may come from inside, without an address.
+            self.note(visitor)
 
         async def send_safely(message):
             if message['type'] == 'http.response.start':

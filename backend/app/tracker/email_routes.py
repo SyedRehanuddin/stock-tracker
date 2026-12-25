@@ -28,7 +28,7 @@ class Code(Input):
 
 
 @router.post('/api/tracker/email', response_model=State)
-def turn_on(token: str = Depends(require_token), tracker: Service = Depends(service)):
+def turn_on(request: Request, token: str = Depends(require_token), tracker: Service = Depends(service)):
     keys, site = tracker.keys(), tracker.site()
     with tracker.scope() as session:
         user = session.get(User, tracker.user(session, token, lock=True))
@@ -40,6 +40,8 @@ def turn_on(token: str = Depends(require_token), tracker: Service = Depends(serv
             return State(on=True)
         if not limits.take(session, f'email-ask:{limits.address(user.email)}:{utc_now():%Y-%m-%d}', limits.ADDRESS_CHECKS_PER_DAY):
             raise AuthFailure(429, 'The link was already sent several times today. Look in Spam, or try again tomorrow.')
+        if not limits.take_visitor(session, 'address-checks', peer(request), limits.MAILS_ASKED_PER_VISITOR):
+            raise AuthFailure(429, 'Many of these emails were asked for from your internet connection today. Try again tomorrow, or connect Telegram now.')
         user_id, email = user.id, user.email
     with tracker.client() as client:
         try:

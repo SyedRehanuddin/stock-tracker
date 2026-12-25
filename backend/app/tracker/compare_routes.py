@@ -88,7 +88,7 @@ def find(watch_id: UUID, data: Link, token: str = Depends(require_token), tracke
             raise AuthFailure(429, f'You can look up {limits.COMPARE_PER_DAY} products to compare each day.')
         if unread and not limits.take(session, f'check-now:all:{today}', limits.CHECK_NOW_PER_DAY_ALL):
             raise AuthFailure(429, 'Everyone together has used up today’s free lookups. Try again tomorrow.')
-        other_id = (other or new_item(session, asin)).id
+        other_id = (other or new_item(session, asin, user_id)).id
     if unread:
         with tracker.client() as client:
             checker = Checker(tracker.auth.engine, client, tracker.keys(), site=tracker.site())

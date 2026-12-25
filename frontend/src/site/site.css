@@ -7,6 +7,7 @@
 /* The header is the black of the big letters on every page. A dark page is a little lighter, so the header still stands apart. */
 :root[data-theme='dark'] { --bar: #0c0a05; --page: #1b1710; --text: #f5f1e6; --soft: #b8b09d; --line: #433d2f; --panel: #28231a; --alarm: #ff9c8f; color-scheme: dark; }
 *, *::before, *::after { box-sizing: border-box; }
+#root { min-height: 100svh; }
 body { margin: 0; background: var(--page); color: var(--text); -webkit-font-smoothing: antialiased; }
 h1, h2, p, dl, dd, ul, ol, figure { margin: 0; padding: 0; }
 h1, h2, h3, p, dd, strong { overflow-wrap: anywhere; }
@@ -49,6 +50,11 @@ p { text-wrap: pretty; }
 .top nav a[aria-current] { border-bottom-color: var(--wait); } .field .top nav a[aria-current] { border-bottom-color: #fff; }
 @media (hover: hover) { .top nav a:not(.button, [aria-current]):hover { border-bottom-color: #fff6; } }
 .top .button { align-self: center; min-height: 46px; padding-block: 6px; border-color: var(--tone, var(--wait)); background: var(--tone, var(--wait)); color: var(--ink); }
+.account { position: relative; align-self: center; margin-left: -8px; } .account-open { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 2px solid transparent; border-radius: 50%; background: none; color: #fff; } .account-open[aria-expanded='true'] { border-color: #fff; }
+.account-menu { position: absolute; right: 0; top: calc(100% + 18px); z-index: 3; width: max-content; min-width: 230px; max-width: min(340px, calc(100vw - 2 * var(--side))); padding: 20px; border: 1px solid #fff4; border-radius: 14px; background: #0c0a05; color: #fff; box-shadow: 0 18px 40px rgb(0 0 0 / .35); font-size: 1rem; font-weight: 500; line-height: 1.4; }
+.account-menu[hidden] { display: none; } .account-menu strong { display: block; overflow-wrap: anywhere; } .account-menu > * + * { margin-top: 14px; } .top .account-menu .button { width: 100%; border-color: #fff; background: #fff; color: #17130a; }
+.top nav .account-settings.account-settings { display: none; }
+@media (hover: hover) { .account-open:hover { border-color: #fff6; } }
 @media (hover: hover) { .top .button:hover { border-color: #fff; background: #fff; color: var(--ink); } }
 
 .answer { display: block; font-weight: 900; font-stretch: var(--wide); line-height: .82; letter-spacing: -.045em; white-space: nowrap; transition: font-stretch .35s var(--ease); }
@@ -180,7 +186,8 @@ p { text-wrap: pretty; }
 .last .photo { --size: clamp(230px, 30vw, 520px); display: grid; place-items: center; width: 100%; height: clamp(230px, 30vw, 520px); } @media (min-width: 761px) { .last:has(.photo) { grid-template-columns: fit-content(66%) minmax(0, 1fr); column-gap: clamp(24px, 4vw, 72px); } /* Only the heading decides how wide the words are. */ .last:has(.photo) > :is(p, .actions) { width: 0; min-width: 100%; } .last .photo { grid-column: 2; grid-row: 1 / span 2; align-self: center; } .last:has(> p) .photo { grid-row: 1 / span 3; } .last:has(.photo) { row-gap: clamp(28px, 3.2vw, 54px); } .last:has(.photo) h2 { align-self: end; font-size: clamp(3rem, 9.2vw, 9.6rem); } .last:has(.photo) .actions { align-self: start; } }
 .last h2 { font-size: clamp(3rem, 12.2vw, 11.556rem); font-weight: 900; font-stretch: 116%; line-height: .86; letter-spacing: -.045em; }
 
-.foot { padding: 40px var(--side) 30px; background: var(--bar); color: #fff; }
+/* A page with little on it still ends with the footer at the bottom of the window. */
+.foot { position: sticky; top: 100svh; padding: 40px var(--side) 30px; background: var(--bar); color: #fff; }
 .foot-main, .foot-small { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 40px; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 0 28px; font-weight: 600; }
 .foot nav a, .foot-small a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -222,7 +229,7 @@ p { text-wrap: pretty; }
 .board-main p { margin-top: 20px; font-size: 1.111rem; font-weight: 500; }
 .after { display: grid; grid-template-columns: minmax(0, 1.6fr) auto; gap: 30px 60px; align-items: end; padding-block: clamp(56px, 7vw, 110px); }
 .after > div > p { max-width: 40em; margin-top: 16px; }
-.nudge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; margin-bottom: 26px; padding: 22px var(--side); background: var(--panel); }
+.nudge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 40px; margin-bottom: 26px; padding: 22px var(--side); background: var(--panel); } .nudge p { flex: 1 1 340px; }
 label { font-weight: 600; }
 .add, .line-form, .door-form, .guarded form { display: grid; gap: 20px; }
 .add { grid-column: 1 / -1; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; }
@@ -298,7 +305,8 @@ label { font-weight: 600; }
 .graph-empty { padding: 40px 0; font-size: 1.111rem; color: var(--soft); max-width: 34em; }
 
 /* Settings and short pages */
-.plain { min-height: 100svh; }
+.plain { display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); min-height: 100svh; }
+.plain-empty { --ground: clamp(90px, 18svh, 220px); } .plain.plain-empty main { position: relative; padding-bottom: calc(var(--ground) + 44px); }
 .plain main { padding: clamp(18px, 3.4svh, 48px) var(--side) 110px; }
 .plain .headline { margin-bottom: clamp(26px, 3.4vw, 52px); font-size: min(15vw, clamp(2.556rem, 8vw, 7.556rem)); }
 .plain main > p { margin-bottom: 24px; }
@@ -350,7 +358,7 @@ label { font-weight: 600; }
 .door-words > .actions { margin-top: 32px; } .door-words > .notice { margin-top: 20px; max-width: 34em; }
 .door-words > .door-aside { margin-top: 18px; font-size: 1rem; }
 .door .headline { font-size: min(14.4vw, 17svh, clamp(2.556rem, 7.6vw, 6.778rem)); line-height: .96; margin-block: 0; padding-bottom: .05em; }
-.door-alone .door-main { grid-template-columns: minmax(0, 1fr); } .door-alone .headline { font-size: min(15vw, 24svh, clamp(2.556rem, 10.4vw, 11.556rem)); }
+.door-alone .door-main { grid-template-columns: minmax(0, 1fr); } .door-alone .headline { font-size: min(15vw, 16.5svh, clamp(2.556rem, 10.4vw, 11.556rem)); }
 .door-wait { background: var(--page); color: var(--text); } .door-wait > * { animation: show .3s .5s both; }
 .ground { position: absolute; inset: auto 0 0; height: var(--ground); pointer-events: none; }
 .ground svg { display: block; width: 100%; height: 100%; }
@@ -387,6 +395,7 @@ label { font-weight: 600; }
 @media (max-width: 760px) {
   :root { font-size: 106.25%; }
   .top { min-height: 60px; margin-bottom: 8px; font-size: 1rem; } .top-member .brand span { display: none; } .top-wide { display: none !important; }
+  .account { margin-right: -8px; } .account-menu { right: 8px; top: calc(100% + 12px); }
   .brand { font-size: min(1.222rem, 5.8vw); gap: 9px; } .brand svg { width: 32px; height: 32px; }
   .hero-main { display: flex; flex-direction: column; min-height: 0; gap: 0; padding-bottom: 36px; }
   .hero h1 { font-size: 1.278rem; padding-right: 10%; }
@@ -436,3 +445,5 @@ label { font-weight: 600; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; }
 ::view-transition-group(*) { animation-duration: .42s; animation-timing-function: cubic-bezier(.3, .1, .2, 1); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+/* A narrow phone has no room for Settings in the header, so it stands in the account menu there. */
+@media (max-width: 380px) { .top.top-member nav { gap: 0 10px; } .top nav a.top-settings.top-settings { display: none; } .top nav .account-settings.account-settings { display: flex; } .account-open[data-current] { border-color: var(--wait); } }

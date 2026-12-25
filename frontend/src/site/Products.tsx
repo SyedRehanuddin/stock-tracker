@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
-import { byCloseness, inr, readAmount, shortName, summary } from './answer';
+import { answer, byCloseness, inr, readAmount, shortName, summary } from './answer';
 import { demoDate, demoProducts } from './demo-data';
 import { Footer, Header, Scene, useMember, Waiting } from './Frame';
 import { orders, savedOrder, saveOrder, type Order } from './list';
@@ -51,18 +51,19 @@ export function Products() {
   }
   const head = <Header current="products" demo={demo} />;
   if (!list) return error ? <Scene title="No answer." words={<span role="alert">{error}</span>} tone="none" line="cut" head={head}><div className="actions"><button className="button" onClick={reload}>Try again</button></div></Scene> : <Waiting words="Loading your products." head={head} />;
-  const { items, capacity, telegram_linked, email_alerts } = list, total = summary(items);
-  const waiting = items.filter(item => item.price !== null && item.target !== null && item.available && item.price > item.target), next = [...waiting].sort(byCloseness)[0];
+  const { items, capacity, telegram_linked, email_alerts } = list, total = summary(items), stopped = items.filter(item => item.stopped).length;
+  const waiting = items.filter(item => ['near', 'wait'].includes(answer(item).tone)), next = [...waiting].sort(byCloseness)[0];
   if (!items.length && !demo) return <Scene title="What do you want to buy?" words="Paste a link and name your price. You’ll get a message when it’s time to buy." head={head} beside={<AddProduct first />}><BoughtLink />{error && <Notice tone="error">{error}</Notice>}</Scene>;
+  if (!items.length) return <Scene title="Nothing left to watch." words="You removed every product. Reset the demo to get them back." tone="none" head={head}><div className="actions"><button className="button" onClick={reload}>Reset the demo</button>{member ? <a className="button button-line" href="#/products">Open my products</a> : <a className="button button-line" href="#/register">Create a free account</a>}</div></Scene>;
   return <><div className="board">
       {head}
-      <main id="main" className="board-main"><h1 tabIndex={-1} className="headline">{items.length ? total.words : 'Nothing left to watch.'}</h1>
-        <div className="board-line"><p>{next ? `${total.tone === 'buy' ? 'Next closest' : 'Closest'}: ${shortName(next)}. It is ${inr(next.price! - next.target!)} above your target.` : items.length ? 'Prices are checked two to four times a day.' : 'Reset the demo to get the products back.'}{demo && items.length > 0 && ' Demo with sample targets.'}</p>{!demo && <div className="actions">{items.length < capacity && <button className="button" onClick={toForm}>Add a product</button>}<BoughtLink /></div>}</div></main>
+      <main id="main" className="board-main"><h1 tabIndex={-1} className="headline">{total.words}</h1>
+        <div className="board-line"><p>{next ? `${total.tone === 'buy' ? 'Next closest' : 'Closest'}: ${shortName(next)}. It is ${inr(next.price! - next.target!)} above your target.` : stopped ? 'You can still check a price yourself, on its page.' : 'Prices are checked two to four times a day.'}{demo && ' Demo with sample targets.'}</p>{!demo && <div className="actions">{items.length < capacity && <button className="button" onClick={toForm}>Add a product</button>}<BoughtLink /></div>}</div></main>
     </div>
     {error && <div className="wrap"><Notice tone="error">{error} The list below may be out of date.</Notice></div>}
-    {!demo && !telegram_linked && !email_alerts && items.length > 0 && <section className="nudge"><p><strong>You won’t get any messages yet.</strong> Connect Telegram or turn on email, and you’ll hear about every product.</p><a className="button" href="#/settings">Open Settings</a></section>}
+    {!demo && !telegram_linked && !email_alerts && <section className="nudge">{stopped ? <p><strong>{stopped === items.length ? 'Your prices are no longer checked.' : 'Some prices are no longer checked.'}</strong> No message can reach you, so checks stop after 7 days. Connect Telegram or turn on email, and they start again.</p> : <p><strong>You won’t get any messages yet.</strong> Connect Telegram or turn on email, and you’ll hear about every product. Until then, a price is only checked for 7 days.</p>}<a className="button" href="#/settings">Open Settings</a></section>}
     {items.length > 1 && <div className="sort wrap"><span id="sort-by">Sort by</span><div className="choices" role="group" aria-labelledby="sort-by">{orders.map(({ id, name }) => <button key={id} type="button" aria-pressed={order === id} onClick={() => arrange(id)}>{name}</button>)}</div></div>}
-    {items.length > 0 && <Strips products={items} order={order} sample={sample} history={history} href={item => `${base}/${item.id}`} />}
+    <Strips products={items} order={order} sample={sample} history={history} href={item => `${base}/${item.id}`} />
     {demo ? <section className="after wrap"><div><h2>This is a demo.</h2><p>{sample ? `The names, photos and prices are from Amazon.in and Flipkart on ${demoDate}. The targets, PIN codes and price history are samples.` : 'The prices and their history are real, from the same tracker you would use. The targets are samples.'} Nothing you change here is saved.</p></div><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/register">Create a free account</a>}<button className="button button-line" onClick={reload}>Reset the demo</button></div></section>
       : <><section className="after wrap">{items.length < capacity ? <AddProduct first={false} /> : <div><h2>Your list is full.</h2><p>You can watch {capacity} products. Remove one to make room, or say that you bought it.</p></div>}</section></>}
     <Footer />

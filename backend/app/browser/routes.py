@@ -7,6 +7,7 @@ from ..auth.dependencies import get_runtime, authenticated
 from ..auth.schemas import AccountResponse, LoginInput, RegisterInput
 from ..auth.routes import peer
 from ..auth.security import token_digest
+from ..tracker import limits
 from .security import SESSION_COOKIE, PREAUTH_COOKIE, sign_csrf, set_cookie, clear_cookies, TTL
 
 router = APIRouter(prefix='/api/browser/auth', tags=['browser authentication'])
@@ -32,7 +33,7 @@ def csrf(request: Request, response: Response, runtime=Depends(get_runtime)):
 def register(data: RegisterInput, request: Request, runtime=Depends(get_runtime)):
     if request.state.browser_token is not None:
         runtime.authenticate(request.state.browser_token)
-    return runtime.register(data, peer(request))
+    return runtime.register(data, peer(request), daily_limit=limits.ACCOUNTS_PER_VISITOR)
 
 
 @router.post('/login', response_model=AccountResponse)

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '../app/auth';
 import type { Tone } from './answer';
 import { Field, Ground, type GroundLine } from './parts';
@@ -18,12 +18,28 @@ export function useMember() {
   if (status !== 'checking') return known;
   try { return localStorage.getItem(HINT) === '1'; } catch { return false; }
 }
+/** Two presses, so nobody signs out by accident. On a narrow phone it also holds Settings, because the header has no room for it there. */
+export function Account({ wide = false, current = false }: { /** Only where there is room for it. */ wide?: boolean; current?: boolean }) {
+  const auth = useAuth(), [open, setOpen] = useState(false), [failed, setFailed] = useState(false), id = useId(), box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event: Event) => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { setOpen(false); button.current?.focus(); } };
+    document.addEventListener('pointerdown', outside); document.addEventListener('focusin', outside); document.addEventListener('keydown', key);
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside); document.removeEventListener('keydown', key); };
+  }, [open]);
+  // Without an answer nobody knows whether it worked, and this button is gone. The home page or the demo would then look signed out, so go where it is said.
+  const leave = async () => { if (await auth.logout()) return; if (button.current) setFailed(true); else window.location.assign('/#/products'); };
+  return <div ref={box} className={'account' + (wide ? ' top-wide' : '')}><button ref={button} type="button" className="account-open" aria-label="Your account" aria-expanded={open} aria-controls={id} data-current={current || undefined} onClick={() => { setFailed(false); setOpen(!open); }}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4"><circle cx="12" cy="8" r="4.3" /><path d="M3.5 21c.6-4.3 4-6.6 8.5-6.6s7.9 2.3 8.5 6.6" /></svg></button>
+    <div id={id} className="account-menu" hidden={!open}>{auth.account && <p>Signed in as <strong>{auth.account.email}</strong></p>}<a className="account-settings" href="/#/settings" onClick={() => setOpen(false)}>Settings</a>
+      <button type="button" className="button" disabled={auth.busy || auth.status !== 'authenticated'} onClick={() => void leave()}>{auth.busy ? 'Signing out…' : 'Sign out'}</button>{failed && <p role="alert">That didn’t work. Reload the page and try again.</p>}</div></div>;
+}
 export function Header({ demo = false, current }: { demo?: boolean; current?: 'products' | 'updates' | 'settings' }) {
   const signedIn = useMember(), member = signedIn && !demo;
   return <header className={'top' + (signedIn || demo ? ' top-member' : '')}><Brand />
     <nav aria-label="Main">{member
-      ? <><a href="#/products" aria-current={current === 'products' ? 'page' : undefined}>My products</a><a href="#/updates" aria-current={current === 'updates' ? 'page' : undefined}>Updates</a><a href="#/settings" aria-current={current === 'settings' ? 'page' : undefined}>Settings</a></>
-      : <>{demo ? <><a href="#/demo" aria-current={current === 'products' ? 'page' : undefined}>Products</a><a href="#/demo/updates" aria-current={current === 'updates' ? 'page' : undefined}>Updates</a></> : <a className="top-wide" href="#/demo">Demo</a>}{signedIn ? <a className="button" href="#/products">My products</a> : <><a href="#/login">Sign in</a><a className="button top-wide" href="#/register">Create account</a></>}</>}</nav>
+      ? <><a href="#/products" aria-current={current === 'products' ? 'page' : undefined}>My products</a><a href="#/updates" aria-current={current === 'updates' ? 'page' : undefined}>Updates</a><a className="top-settings" href="#/settings" aria-current={current === 'settings' ? 'page' : undefined}>Settings</a><Account current={current === 'settings'} /></>
+      : <>{demo ? <><a href="#/demo" aria-current={current === 'products' ? 'page' : undefined}>Products</a><a href="#/demo/updates" aria-current={current === 'updates' ? 'page' : undefined}>Updates</a></> : <a className="top-wide" href="#/demo">Demo</a>}{signedIn ? <><a className="button" href="#/products">My products</a><Account wide /></> : <><a href="#/login">Sign in</a><a className="button top-wide" href="#/register">Create account</a></>}</>}</nav>
   </header>;
 }
 /** Full addresses, because it also stands under a public page. */
@@ -47,6 +63,6 @@ export function Waiting({ words, head }: { words: string; head?: ReactNode }) {
   return <div className="door door-alone door-wait">{head ?? <Header />}<main id="main" className="door-main"><div className="door-words"><p className="headline">One moment.</p><p role="status">{long ? 'The site was resting and is waking up. This can take a minute.' : words}</p></div></main><Ground line="draw" /></div>;
 }
 /** Pages without an answer to show: settings and changes. */
-export function PlainPage({ children, current, demo }: { children: ReactNode; current?: 'products' | 'updates' | 'settings'; demo?: boolean }) {
-  return <div className="plain"><Header current={current} demo={demo} /><main id="main">{children}</main><Footer /></div>;
+export function PlainPage({ children, current, demo, empty = false }: { children: ReactNode; /** With little to say, the price line fills the page down to the footer. */ empty?: boolean; current?: 'products' | 'updates' | 'settings'; demo?: boolean }) {
+  return <div className={'plain' + (empty ? ' plain-empty' : '')}><Header current={current} demo={demo} /><main id="main">{children}{empty && <Ground line="open" />}</main><Footer /></div>;
 }

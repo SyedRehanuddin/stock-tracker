@@ -52,7 +52,7 @@ export function Settings() {
     <Row title="Extra alerts"><Choices /></Row>
     <Row title="Appearance"><div className="choices" role="group" aria-label="Appearance">{looks.map(([value, name]) => <button key={value} type="button" aria-pressed={preference === value} onClick={() => setPreference(value)}>{name}</button>)}</div></Row>
     <Row title="Account"><p>Signed in as <strong className="email">{auth.account?.email}</strong></p><button className="button" disabled={auth.busy} onClick={() => void auth.logout()}>Sign out</button></Row>
-    <Row title="Where you are signed in"><Sessions /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="This signs you out in every browser, this one too." /></Row>
+    <Row title="Where you are signed in"><Sessions /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="This signs you out in every browser, this one too, and disconnects Telegram. You can connect it again after you sign in." /></Row>
     <Row title="Security"><Confirmed kind="change-password" title="Change password" button="Change password" warning="This signs you out in every browser, this one too. Then sign in with the new password." /><Confirmed kind="delete-account" title="Delete my account" button="Delete my account" warning="This deletes your email address, password, products, targets, PIN codes, purchases, messages and Telegram connection. Links you shared stop working. You can’t undo this." /></Row>
   </PlainPage>;
 }

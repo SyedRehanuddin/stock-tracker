@@ -24,7 +24,7 @@ from backend.app.main import create_app
 from backend.app.tracker import limits, providers, showcase
 from backend.app.tracker.checker import Checker
 from backend.app.tracker.models import (
-    TrackerAlert, TrackerChoices, TrackerDetail, TrackerFact, TrackerItem, TrackerPrice, TrackerPurchase, TrackerTelegram, TrackerUsage, TrackerWatch,
+    TrackerAlert, TrackerChoices, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerPurchase, TrackerTelegram, TrackerUsage, TrackerWatch,
 )
 
 pytestmark = pytest.mark.db_integration
@@ -139,7 +139,7 @@ class World:
 def wipe(databases, users):
     with databases.application.begin() as c:
         m.assert_identity(c, databases.app_target)
-        for table in (TrackerAlert, TrackerPurchase, TrackerWatch, TrackerPrice, TrackerDetail, TrackerFact, TrackerItem, TrackerTelegram, TrackerUsage, TrackerChoices):
+        for table in (TrackerAlert, TrackerPurchase, TrackerWatch, TrackerPrice, TrackerDetail, TrackerFact, TrackerItem, TrackerTelegram, TrackerEmail, TrackerUsage, TrackerChoices):
             c.execute(delete(table))
         for table in (AuthSession, PasswordCredential):
             c.execute(delete(table).where(table.user_id.in_(users)))
@@ -354,6 +354,68 @@ def test_several_accounts_together_cannot_use_up_the_free_checks(world, monkeypa
     monkeypatch.setattr(limits, 'NEW_PRODUCTS_PER_DAY_ALL', 2)
     assert world.add(2, product='B0TESTCCC1').status_code == 429
     assert world.add(2).status_code == 201  # Already known, so it costs no extra first check.
+
+
+def test_one_person_cannot_use_up_the_new_products_of_a_day(world, monkeypatch):
+    monkeypatch.setattr(limits, 'NEW_PRODUCTS_PER_DAY', 2)
+    ids = [world.add(product=f'B0TESTCCC{n}').json()['id'] for n in range(2)]
+    assert world.call('DELETE', '/products/' + ids[0]).status_code == 204  # Removing one gives nothing back.
+    refused = world.add(product='B0TESTCCC8')
+    assert refused.status_code == 429 and 'You can add 2 products a day' in refused.json()['detail']
+    assert world.add(1, product='B0TESTCCC8').status_code == 201
+    assert world.add(product='B0TESTCCC8').status_code == 201  # Somebody watches it already, so it costs nothing.
+    assert world.scalar(select(TrackerUsage.used).where(TrackerUsage.name == f'new-products:{datetime.now(UTC):%Y-%m-%d}')) == 3
+
+
+def test_accounts_no_message_can_reach_leave_new_products_for_the_others(world, monkeypatch):
+    monkeypatch.setattr(limits, 'NEW_PRODUCTS_UNREACHED', 1)
+    world.link(2)
+    assert world.add(0, product='B0TESTCCC1').status_code == 201
+    refused = world.add(1, product='B0TESTCCC2')
+    assert refused.status_code == 429 and 'Connect Telegram' in refused.json()['detail']
+    assert world.add(2, product='B0TESTCCC2').status_code == 201
+    world.link(1)
+    assert world.add(1, product='B0TESTCCC3').status_code == 201
+
+
+def test_checks_stop_after_a_week_for_somebody_no_message_can_reach(world, monkeypatch):
+    def age(days):
+        with world.databases.application.begin() as c:
+            c.execute(update(TrackerWatch).values(created_at=datetime.now(UTC) - timedelta(days=days)))
+    stopped = lambda who=0: [p['stopped'] for p in world.call('GET', '/products', who).json()['items']]  # noqa: E731
+    world.link(1)
+    mine = world.add(0, target='1000').json()['id']
+    world.add(1, product=OTHER)
+    age(6)
+    assert world.run()['checked'] == 2 and stopped() == [False]
+    age(8)
+    assert world.run()['checked'] == 1 and stopped() == [True] and stopped(1) == [False]
+    assert len(world.call('GET', f'/products/{mine}/history').json()) == 1  # Nothing is deleted.
+    assert world.call('POST', f'/products/{mine}/check').status_code == 200 and stopped() == [True]
+    monkeypatch.setattr(limits, 'PRODUCTS_IN_TOTAL', 2)
+    assert world.add(1, product='B0TESTCCC1').status_code == 201  # Its place is free.
+    monkeypatch.setattr(limits, 'PRODUCTS_IN_TOTAL', 60)
+    monkeypatch.setattr(showcase, 'PRODUCTS', (ASIN,))
+    assert stopped() == [False]  # The demo is always checked.
+    monkeypatch.setattr(showcase, 'PRODUCTS', ())
+    world.link(0)
+    assert stopped() == [False] and world.run()['checked'] == 3
+    assert world.call('DELETE', '/telegram').status_code == 204 and stopped() == [True]
+    with world.databases.application.begin() as c:
+        c.execute(TrackerEmail.__table__.insert().values(user_id=world.users[0], confirmed_at=func.now()))
+    assert stopped() == [True]  # Confirmed by a password link only: no alerts go there.
+    with world.databases.application.begin() as c:
+        c.execute(update(TrackerEmail).values(since=func.now()))
+    assert stopped() == [False]
+
+
+def test_a_product_shared_with_somebody_reachable_goes_on(world):
+    world.link(1)
+    world.add(0); world.add(1)
+    with world.databases.application.begin() as c:
+        c.execute(update(TrackerWatch).values(created_at=datetime.now(UTC) - timedelta(days=30)))
+    assert world.run()['checked'] == 1
+    assert world.call('GET', '/products').json()['items'][0]['stopped'] is False
 
 
 def test_more_products_wait_longer_so_the_checks_stay_the_same(world, monkeypatch):

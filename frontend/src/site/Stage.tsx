@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Point, Product } from '../lib/tracker';
-import { answer, day, inr, moment, ruler } from './answer';
+import { answer, day, inr, moment, ruler, outdated, when } from './answer';
 
 const YOUNG = 3 * 86_400_000;
 /** The graph on the screen: its own size, the size of today's label with the air it needs, and half the height of the target handle. */
@@ -107,13 +107,13 @@ export function Stage({ product, saved, points, onTarget, sample = false }: { pr
   const note = enough && span < YOUNG ? `Watching since ${day(begin)}. The line grows with every check.` : '';
   return <div className={'stage' + (held ? ' stage-held' : '') + (enough ? '' : ' stage-first')} style={spot}>
     <div ref={box} className="stage-box" onPointerMove={look} onPointerLeave={() => setRead(null)}>
-      <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" aria-label={!enough ? `The price of ${product.name ?? 'this product'} is ${inr(price)}. There is no history to show yet.` : `${sample ? 'Sample price history' : 'Price history'} of ${product.name ?? 'this product'}, from ${day(begin)} to ${day(begin + span)}. Lowest ${inr(product.lowest ?? price)}, highest ${inr(product.highest ?? price)}, today ${inr(price)}.`}>
+      <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" aria-label={!enough ? `The price of ${product.name ?? 'this product'} is ${inr(price)}. There is no history to show yet.` : `${sample ? 'Sample price history' : 'Price history'} of ${product.name ?? 'this product'}, from ${day(begin)} to ${day(begin + span)}. Lowest ${inr(product.lowest ?? price)}, highest ${inr(product.highest ?? price)}, ${when(product)} ${inr(price)}.`}>
         {enough && <Line path={path} busy={busy} />}
       </svg>
       {first && <Next below={at > price} />}
       <span className="stage-gap" aria-hidden />
       <span className="stage-dot" aria-hidden />
-      <p className={'stage-today' + (at > price ? ' stage-under' : '')}><b>{inr(price)}</b> today</p>
+      <p className={'stage-today' + (at > price ? ' stage-under' : '')}><b>{inr(price)}</b> {when(product)}</p>
       <div className="stage-goal" onPointerDown={event => { if (event.pointerType === 'mouse') down(event); }} onPointerMove={drag} onPointerUp={() => setHeld(false)} onPointerCancel={() => setHeld(false)}>
         <div className="stage-handle" data-origin role="slider" tabIndex={0} aria-orientation="vertical" aria-label="Your target price" aria-valuemin={Math.max(1, Math.round(low))} aria-valuemax={Math.round(high)} aria-valuenow={at} aria-valuetext={target === null ? 'No target yet' : `${inr(target)}. ${now.words}`} onPointerDown={event => { event.stopPropagation(); down(event); }} onKeyDown={key}>
           <svg viewBox="0 0 14 24" width="14" height="24" aria-hidden><path d="M2 9l5-6 5 6M2 15l5 6 5-6" fill="none" stroke="currentColor" strokeWidth="2.6" /></svg>
@@ -122,6 +122,6 @@ export function Stage({ product, saved, points, onTarget, sample = false }: { pr
       </div>
       {read && <p className="stage-read" style={{ '--end': (Date.parse(read.checked_at) - begin) / span } as CSSProperties} aria-hidden><span style={{ transform: `translateX(${-(Date.parse(read.checked_at) - begin) / span * 100}%)` }}>{read.price === null ? 'Sold out' : inr(read.price)}<small>{moment(read.checked_at)}</small></span></p>}
     </div>
-    <div className="stage-dates">{first ? <FirstDates begin={begin} /> : <><span>{note || (points.length ? day(begin) : '')}</span>{!note && !same && ![day(begin), day(begin + span)].includes(day(middle)) && <span>{day(middle)}</span>}<span>Today</span></>}</div>
+    <div className="stage-dates">{first ? <FirstDates begin={begin} /> : <><span>{note || (points.length ? day(begin) : '')}</span>{!note && !same && ![day(begin), day(begin + span)].includes(day(middle)) && <span>{day(middle)}</span>}<span>{outdated(product) ? day(product.checked_at!) : 'Today'}</span></>}</div>
   </div>;
 }

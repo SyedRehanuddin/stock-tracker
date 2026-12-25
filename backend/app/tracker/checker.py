@@ -28,10 +28,23 @@ LATE = timedelta(hours=1)
 EARLY = timedelta(minutes=30)  # Scheduled runs never start at exactly the same minute.
 
 
+def reached():
+    """Whether any message can get to a person. Needs outer joins to TrackerTelegram and TrackerEmail."""
+    return or_(TrackerTelegram.chat_id.is_not(None), TrackerEmail.since.is_not(None))
+
+
+def is_reached(session, user_id):
+    return session.scalar(select(reached()).select_from(User).outerjoin(TrackerTelegram, TrackerTelegram.user_id == User.id)
+                          .outerjoin(TrackerEmail, TrackerEmail.user_id == User.id).where(User.id == user_id))
+
+
 def followed():
-    """Products somebody with an open account watches or just bought, and the ones the demo shows."""
-    watched = select(TrackerWatch.id).join(User, User.id == TrackerWatch.user_id).where(
-        or_(TrackerWatch.item_id == TrackerItem.id, TrackerWatch.other_id == TrackerItem.id), User.status == AccountStatus.ACTIVE).exists()
+    """Products somebody with an open account watches or just bought, and the ones the demo shows. Places are few, so
+    a product is only checked for a week for somebody no message can reach. It goes on once one can."""
+    watched = select(TrackerWatch.id).join(User, User.id == TrackerWatch.user_id).outerjoin(
+        TrackerTelegram, TrackerTelegram.user_id == User.id).outerjoin(TrackerEmail, TrackerEmail.user_id == User.id).where(
+        or_(TrackerWatch.item_id == TrackerItem.id, TrackerWatch.other_id == TrackerItem.id), User.status == AccountStatus.ACTIVE,
+        or_(reached(), TrackerWatch.created_at > utc_now() - timedelta(days=limits.UNREACHED_DAYS))).exists()
     bought = select(TrackerPurchase.id).join(User, User.id == TrackerPurchase.user_id).where(
         TrackerPurchase.item_id == TrackerItem.id, TrackerPurchase.follow_until > utc_now(), User.status == AccountStatus.ACTIVE).exists()
     return or_(watched, bought, TrackerItem.asin.in_(showcase.codes()))

@@ -1,7 +1,7 @@
 import type { Product } from '../lib/tracker';
 import { answer, byCloseness, inr } from './answer';
 
-type Listed = Pick<Product, 'price' | 'target' | 'available' | 'checked_at' | 'highest'>;
+type Listed = Pick<Product, 'price' | 'target' | 'available' | 'checked_at' | 'highest'> & Partial<Pick<Product, 'stopped'>>;
 const buyable = (p: Listed) => p.price !== null && p.available !== false;
 /** How far the price is under the highest one saved, from 0 to 1. */
 export const drop = (p: Listed) => buyable(p) && p.highest ? Math.max(0, 1 - p.price! / p.highest) : 0;

@@ -16,7 +16,7 @@ from backend.app.auth.models import AuthRateLimit, AuthSession, PasswordCredenti
 from backend.app.auth.recovery import RecoveryService, FictionalRecoverySink, challenge_digest
 from backend.app.auth.recovery_models import AccountEmailProof, RecoveryChallenge
 from backend.app.auth.security import hash_password, token_digest, verify_password
-from backend.app.auth.service import AuthFailure, AuthService, rate_key
+from backend.app.auth.service import AuthFailure, AuthService, login_keys, rate_key
 from backend.app.browser.config import BrowserSettings
 from backend.app.browser.security import SESSION_COOKIE
 from backend.app.database.models import User
@@ -49,6 +49,7 @@ def recovery(watch):
                 keys = [rate_key(action, scope, value) for action in ['proof_request','proof_consume','login','reauth']
                     for scope, values in [('account', addresses + [str(u) for u in w.users]),
                                           ('peer', ['127.0.0.1','testclient','recovery-test'])] for value in values]
+                keys += [login_keys(email, peer)[1] for email in addresses for peer in ('127.0.0.1', 'testclient', 'recovery-test')]
                 c.execute(delete(AuthRateLimit).where(AuthRateLimit.key_digest.in_(keys)))
 
 

@@ -6,7 +6,7 @@ from sqlalchemy import delete,select
 from backend.app.database import migrations as m
 from backend.app.database.models import User,Product,UserSubscription,StockCheckAttempt
 from backend.app.auth.models import AuthSession,PasswordCredential,AuthRateLimit
-from backend.app.auth.service import rate_key
+from backend.app.auth.service import login_keys, rate_key
 from backend.tests.integration.test_auth_http import local_server,request
 
 pytestmark=pytest.mark.db_integration
@@ -16,7 +16,7 @@ def test_real_http_two_user_watchlist_crud_isolation_and_cleanup(databases):
     emails=[f'fictional-watch-http-{uuid4().hex}@example.com' for _ in range(2)]
     password=secrets.token_urlsafe(24)
     keys=[rate_key(action,scope,value) for action in ('register','login')
-        for scope,value in [('peer','127.0.0.1'),*[('account',email) for email in emails]]]
+        for scope,value in [('peer','127.0.0.1'),*[('account',email) for email in emails]]]+[login_keys(email,'127.0.0.1')[1] for email in emails]
     with databases.application.connect() as c:
         m.assert_identity(c,databases.app_target)
         assert c.scalar(select(AuthRateLimit.key_digest).where(AuthRateLimit.key_digest.in_(keys))) is None

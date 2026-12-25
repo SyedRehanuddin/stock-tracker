@@ -68,7 +68,7 @@ async function serve(page: Page, baseURL: string, shown: Case[], linked = true) 
     if (path.endsWith('/csrf')) return reply({ csrf_token: 'x' });
     if (path === '/api/auth/me') return reply({ id: uuid(99), email: 'a.very.long.address.that.somebody.really.uses.every.day@mail.department.example.com', role: 'MEMBER', status: 'ACTIVE', created_at: '2026-10-19T10:00:00Z' });
     if (path === '/api/auth/sessions') return reply({ items: [1, 2].map(n => ({ id: uuid(n), created_at: '2026-12-20T10:00:00Z', expires_at: '2027-01-20T10:00:00Z', revoked_at: null, current: n === 1, status: 'ACTIVE' })), next_cursor: null });
-    if (path.endsWith('/password/forgot')) return reply({ email: true, telegram: true, minutes: 30 });
+    if (path.endsWith('/password/forgot')) return reply({ email: true, telegram: true, minutes: 30, crowded: true });
     if (path.endsWith('/telegram/link')) return reply({ url: 'https://t.me/A_Rather_Long_Name_For_A_Bot?start=AbCdEfGhIjKlMnOpQrStUvWxYz012345', minutes: 15 });
     if (path.endsWith('/telegram/confirm')) return reply({ linked: false });
     if (path.endsWith('/details')) { const n = Number(path.split('/')[4].slice(-12)); return reply(more(n, cases[n - 1])); }
@@ -84,6 +84,9 @@ async function faults(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const wide = document.documentElement.clientWidth, found: string[] = [], boxes: { name: string; element: Element; l: number; r: number; t: number; b: number }[] = [];
     if (document.documentElement.scrollWidth > wide) found.push(`the page is ${document.documentElement.scrollWidth - wide}px too wide`);
+    // The footer, or the scene on a page without one, is the last thing on the page and touches the bottom of the window.
+    const last = document.querySelector('.foot, .door'), under = Math.max(innerHeight, document.documentElement.scrollHeight) - (last ? last.getBoundingClientRect().bottom + scrollY : 0);
+    if (Math.abs(under) > 1) found.push(`there are ${Math.round(under)}px of nothing under the page`);
     const solid = '.stage-today, .stage-handle, .button, .ping, .choices button, input, .notice';
     const seen = (element: Element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !element.closest('.skip, .stage-read');
     const put = (name: string, element: Element, l: number, t: number, r: number, b: number) => { if (r - l > 1 && b - t > 1) boxes.push({ name, element, l, r, t: t + scrollY, b: b + scrollY }); };
@@ -110,10 +113,15 @@ async function faults(page: Page): Promise<string[]> {
     for (const box of boxes) if (box.l < -1 || box.r > wide + 1) found.push(`${box.name} leaves the screen, ${Math.round(box.l)} to ${Math.round(box.r)} of ${wide}`);
     for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j];
-      if (a.element === b.element || a.element.contains(b.element) || b.element.contains(a.element) || a.element.closest('.ping') || b.element.closest('.ping') || a.element.closest('.secret') && b.element.closest('.secret')) continue;
+      if (a.element === b.element || a.element.contains(b.element) || b.element.contains(a.element) || a.element.closest('.ping') || b.element.closest('.ping') || a.element.closest('.secret') && b.element.closest('.secret') || !a.element.closest('.account-menu') !== !b.element.closest('.account-menu')) continue;
       const x = Math.min(a.r, b.r) - Math.max(a.l, b.l), y = Math.min(a.b, b.b) - Math.max(a.t, b.t);
       if (x > 2 && y > 2) found.push(`${a.name} covers ${b.name} by ${Math.round(x)} by ${Math.round(y)}`);
     }
+    // The line along the bottom of an empty page stays clear of the words and buttons above it.
+    document.querySelectorAll<SVGPathElement>('.plain-empty .ground path').forEach(path => {
+      const matrix = path.getScreenCTM()!, points = Array.from({ length: 200 }, (_, k) => path.getPointAtLength(path.getTotalLength() * k / 199).matrixTransform(matrix));
+      for (const box of boxes) if (box.element.closest('.news-none') && points.some(({ x, y }) => x > box.l && x < box.r && y + scrollY > box.t && y + scrollY < box.b)) found.push(`the line runs through ${box.name}`);
+    });
     document.querySelectorAll('.headline, h2, .day strong').forEach(heading => heading.childNodes.forEach(node => {
       for (const word of node.nodeType === Node.TEXT_NODE ? node.textContent!.matchAll(/\S+/g) : []) {
         const range = document.createRange(); range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length);
@@ -186,7 +194,53 @@ async function everyPage(page: Page, baseURL: string, label: string) {
   }
   expect(wrong).toEqual([]);
 }
+/** Little on the page: that is where a gap under the footer shows, and where nobody looks. */
+async function shortPages(page: Page, baseURL: string, label: string) {
+  const wrong: string[] = [], open = async (hash: string) => { await page.goto('about:blank'); await page.goto(secure + hash); await expect(page.locator('h1')).toBeVisible(); };
+  const menu = async (where: string) => {
+    await page.getByRole('button', { name: 'Your account' }).click();
+    await expect(page.getByRole('button', { name: 'Sign out', exact: true }).first()).toBeInViewport({ ratio: 1 });
+    await look(page, `${label} ${where} account menu`, wrong);
+    await page.keyboard.press('Escape');
+  };
+  await serve(page, baseURL, cases.slice(0, 1));
+  await page.route('**/api/tracker/updates', route => route.fulfill({ json: news.slice(0, 1) }));
+  await page.route('**/api/tracker/bought', route => route.fulfill({ json: [] }));
+  await open('/#/updates');
+  await look(page, `${label} one change`, wrong);
+  await menu('updates');
+  await page.getByRole('button', { name: 'Messages' }).click();
+  await expect(page.getByText('No messages yet.')).toBeVisible();
+  await look(page, `${label} no messages`, wrong);
+  await page.route('**/api/tracker/updates', route => route.fulfill({ json: news.slice(2, 3) }));
+  await open('/#/updates');
+  await page.getByRole('button', { name: 'Prices and stock' }).click();
+  await expect(page.getByText('No price or stock changes yet.')).toBeVisible();
+  await look(page, `${label} no prices`, wrong);
+  await page.getByRole('button', { name: 'Show everything' }).click();
+  await expect(page.locator('.news li')).toHaveCount(1);
+  for (const hash of ['/#/products', '/#/products/' + uuid(1), '/#/bought', '/#/settings', '/#/privacy', '/#/home']) { await open(hash); await look(page, `${label} ${hash}`, wrong); await menu(hash); }
+  await open(`/p/${link(1)}`); await menu('public page');
+  await open('/#/demo');
+  for (let left = await page.locator('.strip').count(); left > 0; left--) {
+    await page.locator('.strip').first().click();
+    await page.getByRole('button', { name: 'Stop watching this product' }).click();
+    await page.getByRole('button', { name: 'Yes, stop' }).click();
+    if (left > 1) await expect(page.locator('.strip')).toHaveCount(left - 1);
+  }
+  await expect(page.locator('h1')).toHaveText('Nothing left to watch.');
+  await look(page, `${label} emptied demo`, wrong);
+  await page.getByRole('button', { name: 'Reset the demo' }).click();
+  await expect(page.locator('.strip').first()).toBeVisible();
+  expect(wrong).toEqual([]);
+}
 test.use({ reducedMotion: 'reduce' } as never);
+for (const [width, height] of [...screens, [1512, 777], [1920, 970], [1080, 1920]] as const) test(`a short page ends at the bottom of a ${width} by ${height} screen`, async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: width % 4 ? 'dark' : 'light' });
+  await page.setViewportSize({ width, height });
+  await shortPages(page, baseURL!, `short ${width}`);
+});
 for (const [width, height] of screens) test(`any product fits a ${width} by ${height} screen`, async ({ page, baseURL }) => {
   test.setTimeout(120_000);
   await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: width % 4 ? 'dark' : 'light' });

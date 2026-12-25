@@ -30,7 +30,8 @@ export function Forgot() {
   }
   if (sent) return <Scene title={sent.email ? 'Check your email.' : 'Check Telegram.'} words={`The link works once, for ${sent.minutes} minutes.`} beside={<section className="door-form" aria-label="Link sent"><div role="status" className="door-sent"><p>If <b>{email.trim()}</b> has an account here, a link is on its way.</p>
       {sent.email && <p><b>Email.</b> If it isn’t there after a few minutes, look in Spam.</p>}
-      {sent.telegram && <p><b>Telegram.</b> {sent.email ? 'If you connected it, the link is there too.' : 'Emails can’t be sent right now, so the link only goes to Telegram, if you connected it.'}</p>}</div>
+      {sent.telegram && <p><b>Telegram.</b> {sent.email ? 'If you connected it, look there too.' : 'Emails can’t be sent right now, so the link only goes to Telegram, if you connected it.'}</p>}
+      {sent.crowded && <p>Many links were asked for from your internet connection today. If none comes, try again tomorrow or from another connection, such as mobile data.</p>}</div>
       <button type="button" className="button button-line" onClick={() => setSent(null)}>Send it again</button>
       <p><a href="#/login">Back to sign in</a></p></section>} />;
   return <Scene title="Forgot your password?" words="It happens. Type your email, and we’ll send you a link to choose a new one." beside={<form className="door-form" onSubmit={event => void submit(event)} aria-busy={busy} aria-label="Forgot password">
@@ -51,8 +52,7 @@ export function ChoosePassword({ code }: { code: string }) {
     if (busy || insecure) return;
     setProblem(''); setBusy(true);
     try {
-      await passwords.choose(code, password);
-      await auth.recoveryCompleted();
+      await auth.recoveryCompleted(await passwords.choose(code, password));
       window.location.replace('#/login');
     } catch (failure) {
       if (failure instanceof AuthError && failure.kind === 'not-found') setEnded(true); else setProblem(reason(failure));

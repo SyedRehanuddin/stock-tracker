@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import delete, select, text
 
 from backend.app.auth.models import AuthRateLimit, AuthSession, PasswordCredential
-from backend.app.auth.service import rate_key
+from backend.app.auth.service import login_keys, rate_key
 from backend.app.database import migrations
 from backend.app.database.models import (User, UserSettings, UserSubscription, Product,
     StockCheckAttempt, StockEvent, NotificationOutbox, EmailTestAttempt,
@@ -68,6 +68,7 @@ class AuditGraph:
             keys = [rate_key(action, scope, value) for action in ('register', 'login')
                 for scope, value in [('peer', '127.0.0.1'), *[('account', email) for email in self.emails]]]
             keys += [rate_key('reauth', 'peer', '127.0.0.1')]
+            keys += [login_keys(email, '127.0.0.1')[1] for email in self.emails]
             keys += [rate_key('reauth', 'account', str(owner)) for owner in owners]
             connection.execute(delete(AuthRateLimit).where(AuthRateLimit.key_digest.in_(keys)))
             connection.execute(delete(Product).where(Product.id.in_(self.products)))

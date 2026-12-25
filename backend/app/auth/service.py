@@ -7,7 +7,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from ..database.models import User, AccountRole, AccountStatus
 from ..database.session import build_session_factory, session_scope
-from .models import AuthRateLimit, AuthSession, PasswordCredential
+from ..tracker import limits as daily
+from .models import UNKNOWN_PEER, AuthRateLimit, AuthSession, PasswordCredential
 from .schemas import AccountResponse
 from .security import HASHER, dummy_hash, hash_password, new_token, token_digest, verify_password
 
@@ -26,6 +27,11 @@ def unauthorized():
 
 def rate_key(action: str, scope: str, value: str) -> str:
     return token_digest(action+'\0'+scope+'\0'+value)
+
+
+def login_keys(email: str, peer: str):
+    """The counters of wrong guesses for this address: from everywhere, and from this visitor."""
+    return rate_key('login','account',email), rate_key('login','both',email+'\0'+peer)
 
 
 @dataclass(frozen=True)
@@ -49,16 +55,24 @@ class AuthService:
         Sorted key order avoids lock inversion. Atomic UPSERT serializes concurrent
         workers even for new keys. Count all valid requests, not only failures.
         Saturate counts to avoid integer overflow; blocked calls never slide window.
+
+        Signing in has one more counter, for this address from this visitor. It is asked first, so
+        somebody who guesses is stopped before the owner of the address, who comes from elsewhere, is.
+        Without a visitor's address everyone would share its counters, so then they are left out.
         """
-        limits = {'login':(5,30), 'register':(3,15), 'reauth':(5,30),
+        limits = {'login':(30,30), 'register':(3,15), 'reauth':(5,30),
                   'proof_request':(3,15), 'proof_consume':(5,30)}
         account_limit, peer_limit = limits[action]
-        buckets = sorted([(rate_key(action,'account',email),account_limit),
-                          (rate_key(action,'peer',peer),peer_limit)])
+        account = (rate_key(action,'account',email),account_limit)
+        own = [(rate_key(action,'peer',peer),peer_limit)] if peer != UNKNOWN_PEER else []
+        if action == 'login' and own:
+            groups = [sorted([*own,(login_keys(email,peer)[1],5)]),[account]]
+        else:
+            groups = [sorted([*own,account])]
         blocked = False
         retry_after = 1
         with self.engine.begin() as connection:
-            for key, limit in buckets:
+            for key, limit in (bucket for group in groups if not blocked for bucket in group):
                 now = func.clock_timestamp()
                 expired = AuthRateLimit.window_started_at <= now - timedelta(seconds=WINDOW_SECONDS)
                 statement = insert(AuthRateLimit).values(key_digest=key,window_started_at=now,attempts=1)
@@ -74,7 +88,7 @@ class AuthService:
         if blocked:
             raise AuthFailure(429,'Too many authentication attempts. Try again later.',{'Retry-After':str(retry_after)})
 
-    def register(self, data, peer: str):
+    def register(self, data, peer: str, *, daily_limit: int | None = None):
         self.reserve(data.email,peer,'register')
         encoded = hash_password(data.password.get_secret_value())
         with session_scope(build_session_factory(self.engine)) as session:
@@ -85,6 +99,8 @@ class AuthService:
                 session.add(PasswordCredential(user_id=user.id,password_hash=encoded))
                 session.flush()
                 result = AccountResponse.model_validate(user)
+                if daily_limit is not None and not daily.take_visitor(session,'accounts',peer,daily_limit):
+                    raise AuthFailure(429,'Many accounts were made from your internet connection today. Try again tomorrow, or use another connection, such as mobile data.')
             except IntegrityError as error:
                 original = getattr(error,'orig',None)
                 constraint = getattr(getattr(original,'diag',None),'constraint_name',None)

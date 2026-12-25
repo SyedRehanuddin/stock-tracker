@@ -5,7 +5,7 @@ import { Compare } from './Compare';
 import { verdict as compared } from './two-shops';
 import { ago, inr, shortName, type Tone } from './answer';
 import { FullDetails, GoodPriceSection } from './Details';
-import { Footer, Mark, Scene, useMember, Waiting } from './Frame';
+import { Account, Footer, Mark, Scene, useMember, Waiting } from './Frame';
 import { Field, Ground, Photo } from './parts';
 import { PriceGraph } from './PriceGraph';
 import { Trace } from './Stage';
@@ -37,7 +37,7 @@ export async function readShared(code: string, signal?: AbortSignal, transport: 
 /** Links lead back to the start of the site, not to a # on this address. */
 function Top() {
   const member = useMember();
-  return <header className="top top-shared"><Mark href="/#/" /><nav aria-label="Main">{member ? <a className="button" href="/#/products">My products</a> : <><a className="top-wide" href="/#/demo">Demo</a><a className="button" href="/#/register">Create account</a></>}</nav></header>;
+  return <header className="top top-shared"><Mark href="/#/" /><nav aria-label="Main">{member ? <><a className="button" href="/#/products">My products</a><Account /></> : <><a className="top-wide" href="/#/demo">Demo</a><a className="button" href="/#/register">Create account</a></>}</nav></header>;
 }
 function Open({ found: { product, points, details, lines } }: { found: Shared }) {
   const { tone, words } = verdict(product, details.good_price), big = bigWords(product), name = shortName(product), member = useMember(), traced = points.some(point => point.price !== null);

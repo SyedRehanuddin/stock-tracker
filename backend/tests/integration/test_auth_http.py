@@ -16,7 +16,7 @@ from sqlalchemy import delete, select, update
 from backend.app.database import migrations as m
 from backend.app.database.models import User
 from backend.app.auth.models import AuthSession, PasswordCredential, AuthRateLimit
-from backend.app.auth.service import rate_key
+from backend.app.auth.service import login_keys, rate_key
 
 pytestmark=pytest.mark.db_integration
 
@@ -69,7 +69,7 @@ def test_real_http_registration_login_identity_logout_and_process_restart(databa
     email=f'fictional-http-{uuid4().hex}@example.com'
     password=secrets.token_urlsafe(24)
     keys=[rate_key(action,scope,value) for action in ('register','login')
-          for scope,value in [('peer','127.0.0.1'),('account',email)]]
+          for scope,value in [('peer','127.0.0.1'),('account',email)]]+[login_keys(email,'127.0.0.1')[1]]
     with databases.application.connect() as c:
         m.assert_identity(c,databases.app_target)
         # Avoid deleting anyone else's pre-existing loopback counters in cleanup.

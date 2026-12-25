@@ -19,7 +19,7 @@ interface AuthContextValue extends AuthSnapshot {
   tracker: Tracker;
   accountSecurity: ReturnType<typeof createAuthSession>['accountSecurity'];
   securityAction: (action: AccountSecurityAction) => Promise<boolean>;
-  recoveryCompleted: () => Promise<void>;
+  recoveryCompleted: (telegramDisconnected?: boolean) => Promise<void>;
 }
 const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -56,10 +56,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (success) { try { channel.current?.postMessage('session-changed'); } catch { /* No secrets or identity are transferred. */ } }
     return success;
   };
-  const recoveryCompleted = async () => {
+  const recoveryCompleted = async (telegramDisconnected?: boolean) => {
     // The server cleared its cookies. Drop cached owner state and notify other tabs.
     try { channel.current?.postMessage('session-changed'); } catch { /* The local refresh remains available. */ }
-    await session.recoveryCompleted();
+    await session.recoveryCompleted(telegramDisconnected);
   };
   return <AuthContext value={{ ...state, recoveryCompleted, accountSecurity: services.accountSecurity, securityAction: action => announce(session.securityAction(action)), tracking: services.tracking, tracker: services.tracker, watchlistActions: services.watchlistActions, loadWatchlist: services.loadWatchlist, refresh: session.refresh, loadDashboard: services.loadDashboard, rejectRead: session.rejectRead, login: credentials => announce(session.login(credentials)), register: credentials => announce(session.register(credentials)), logout: () => announce(session.logout()) }}>{children}</AuthContext>;
 }

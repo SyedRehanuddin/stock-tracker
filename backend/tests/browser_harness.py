@@ -13,7 +13,8 @@ from backend.app.database import migrations as m
 from backend.app.database.session import build_engine
 from backend.app.database.models import User
 from backend.app.auth.models import AuthSession, AuthRateLimit, PasswordCredential
-from backend.app.auth.service import rate_key
+from backend.app.auth.service import login_keys, rate_key
+from backend.app.tracker.models import TrackerUsage
 
 ACTIONS = ('login', 'register', 'reauth')
 
@@ -93,7 +94,8 @@ def run(action, prefix):
                     connection.execute(delete(AuthSession).where(AuthSession.user_id.in_(ids)))
                     connection.execute(delete(PasswordCredential).where(PasswordCredential.user_id.in_(ids)))
                     connection.execute(delete(User).where(User.email.in_(emails)))
-                    connection.execute(delete(AuthRateLimit).where(AuthRateLimit.key_digest.in_(proven)))
+                    connection.execute(delete(AuthRateLimit).where(AuthRateLimit.key_digest.in_([*proven, *(login_keys(email, '127.0.0.1')[1] for email in emails)])))
+                    connection.execute(delete(TrackerUsage).where(TrackerUsage.name.like('accounts:%')))
                 elif action == 'expire':
                     now = connection.scalar(select(func.clock_timestamp()))
                     connection.execute(update(AuthSession).where(AuthSession.user_id.in_(ids)).values(
@@ -111,6 +113,7 @@ def run(action, prefix):
                             raise ValueError('Owned login counter required.')
                         delta += 5 - rows[key]
                         connection.execute(update(AuthRateLimit).where(AuthRateLimit.key_digest == key).values(attempts=5))
+                        connection.execute(update(AuthRateLimit).where(AuthRateLimit.key_digest == login_keys(email, '127.0.0.1')[1]).values(attempts=5))
                     connection.execute(update(AuthRateLimit).where(AuthRateLimit.key_digest == peer).values(attempts=rows[peer]+delta))
                 else:
                     raise ValueError('Unknown fixture action.')

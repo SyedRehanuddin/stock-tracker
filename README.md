@@ -21,7 +21,7 @@ The screenshots show the demo: real names, photos and prices from 24 December 20
 ## What it does
 
 - Watches up to five products per account from a link or product code, with photo, price, discount, rating and stock.
-- Checks each product two to four times a day, depending on how many the site follows, or when you press **Check now**.
+- Checks each product two to four times a day, depending on how many the site follows, or when you press **Check now**. Without Telegram or email alerts, a product is checked for its first seven days, and goes on once you connect one.
 - Sorts your products by distance from target, price, biggest drop or newest, each with a small price graph.
 - Draws the price history with its lowest and highest price. Once it has prices from 14 days, it says whether today's price is good compared with the usual one, and suggests a target that is worth waiting for.
 - Compares one product on Amazon and Flipkart. Add the second link, confirm that it is the same product, and see which shop is cheaper, with both price histories in one graph. One target counts for both, and alerts name the shop. Delivery charges, coupons and bank offers are not included. The [keyboard in the demo](https://stock-tracker-v2-mzcr.onrender.com/#/demo/keyboard) shows it.
@@ -69,10 +69,10 @@ Two problems shaped the design:
 ## Security
 
 - Passwords are hashed with Argon2, and sessions live in `HttpOnly` cookies that can be signed out from Settings.
-- Changes need a CSRF token and must come from the site itself. Sign-in attempts are limited per account and per visitor.
-- A forgotten password is replaced through a link sent by email or Telegram. It works once, for 30 minutes. The answer never tells whether an email has an account, and no link is stored.
+- Changes need a CSRF token and must come from the site itself. Sign-in attempts are limited per account, and per visitor when the visitor's address is known.
+- A forgotten password is replaced through a link sent by email or Telegram, and only by email once you have confirmed your address. It works once, for 30 minutes. A link used from the email also disconnects Telegram, so whoever reads the account's email has the last word. The answer never tells whether an email has an account, and no link is stored.
 - The site's [privacy and terms page](https://stock-tracker-v2-mzcr.onrender.com/#/privacy) says in plain words what is saved and which services see it.
-- Price alerts are emailed only after someone opens the link sent to that address, and they stop at 100 emails a day so password links always have room.
+- Price alerts are emailed only after someone opens the link sent to that address, and they stop at 100 emails a day. Password links have their own daily share, so alerts can't use it up.
 - **Delete my account** in Settings erases your email address, password, products, targets, PIN codes, purchases, messages and Telegram connection at once. Only the shared product prices stay, because they name nobody. Backups and messages already delivered can still hold your data.
 - Every product request checks its owner. The public server answers only a short list of addresses.
 - Keys are kept in the host's settings, not in this repository.

@@ -7,3 +7,4 @@
 .top-shared .button { white-space: nowrap; }
 @media (max-width: 760px) { .top-shared { flex-wrap: wrap; gap: 6px; padding-block: 8px; } .top-shared .brand { gap: 9px; font-size: 1.056rem; } .top-shared .button { min-height: 44px; padding-inline: 13px; font-size: .944rem; } .shared .one-tools { align-items: flex-start; } .shared .one-tools .button { padding-inline: 26px; } }
 @media (max-width: 389px) { .top-shared .brand span { display: none; } }
+@media (max-width: 430px) { .top-shared:has(.account) .brand span { display: none; } }

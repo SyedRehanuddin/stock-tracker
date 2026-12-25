@@ -126,6 +126,11 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
         if (response.status === 422) throw new AuthError('validation', 'Check your email and password. A new password needs 15 to 128 characters.');
         if (response.status === 429) {
           const raw = response.headers.get('Retry-After');
+          // A limit for the whole day has no countdown. The server says in words what to do instead.
+          if (raw === null && path === '/api/browser/auth/register') {
+            const body: unknown = await response.json().catch(() => null);
+            throw new AuthError('rate-limited', object(body) && typeof body.detail === 'string' && body.detail.length <= 300 ? body.detail : 'Too many accounts were made today. Try again tomorrow.');
+          }
           const seconds = raw && /^\d+$/.test(raw) ? Number(raw) : raw ? Math.ceil((Date.parse(raw) - Date.now()) / 1000) : 60;
           const retry = Number.isFinite(seconds) ? Math.max(1, Math.min(86400, seconds)) : 60;
           throw new AuthError('rate-limited', `Too many attempts. Wait ${retry} seconds before trying again.`, retry);

@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { checksOf, codesOf, shopOf, type Details as Found, type More, type Product } from '../lib/tracker';
-import { ago, inr, plain, shortName, tidy } from './answer';
+import { ago, inr, plain, shortName, tidy, when } from './answer';
 import { goodPrice, sides, waitFor } from './good-price';
 import { Notice } from './parts';
 import { message, useStore } from './source';
@@ -24,7 +24,7 @@ export function GoodPriceSection({ product, found, onTarget }: { product: Produc
     <div className="worth-detail"><p>{detail}</p>{crossed && <p>{crossed}</p>}{wait && <><p>{wait.words}</p><button className="button button-line" onClick={() => onTarget!(wait.price)}>Make {inr(wait.price)} my target</button></>}</div>
     {good.kind === 'early' && <div className="worth-days"><progress max={good.days_needed} value={good.days} aria-label="Days of prices so far" /><p className="worth-ends"><span>Day {good.days}</span><span>Day {good.days_needed}: the answer</span></p></div>}
     {usual !== null && lowest !== null && highest !== null && highest > lowest && <div className="worth-range">
-      {product.price !== null && product.available && <p className="worth-at worth-now" style={at(product.price)}><b>{inr(product.price)}</b> today</p>}
+      {product.price !== null && product.available && <p className="worth-at worth-now" style={at(product.price)}><b>{inr(product.price)}</b> {when(product)}</p>}
       <div className="worth-line" aria-hidden />
       <p className="worth-at worth-usual" style={at(usual)}><b>{inr(usual)}</b> usual</p>
       <p className="worth-ends"><span>{inr(lowest)} lowest</span><span>{inr(highest)} highest</span></p>

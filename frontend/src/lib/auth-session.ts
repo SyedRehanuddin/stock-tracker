@@ -90,7 +90,7 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
       const signsOut = receipt.signedOut;
       if (signsOut) {
         recognizedSession = false;
-        const notice = input.kind === 'change-password' ? 'Password changed, and every browser is signed out. Sign in with your new password.' : input.kind === 'delete-account' ? 'Your account and everything in it are deleted.' : input.kind === 'logout-all' ? 'Every browser is signed out, this one too.' : 'You are signed out here.';
+        const notice = input.kind === 'change-password' ? 'Password changed, and every browser is signed out. Sign in with your new password.' : input.kind === 'delete-account' ? 'Your account and everything in it are deleted.' : input.kind === 'logout-all' ? 'Every browser is signed out, this one too. Telegram is disconnected.' : 'You are signed out here.';
         update({ status: 'anonymous', account: null, needsCheck: false, notice });
       } else update({ notice: 'That browser is signed out.' });
       return true;
@@ -110,10 +110,10 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
     getSnapshot: () => state,
     subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
     refresh, cancelCheck, securityAction,
-    recoveryCompleted: async () => {
+    recoveryCompleted: async (telegramDisconnected = false) => {
       cancelCheck();
       recognizedSession = false;
-      update({ status: 'anonymous', account: null, busy: false, checking: false, needsCheck: false, error: null, retryAt: 0, notice: 'Password saved, and every browser is signed out. Sign in with your new password.' });
+      update({ status: 'anonymous', account: null, busy: false, checking: false, needsCheck: false, error: null, retryAt: 0, notice: 'Password saved, and every browser is signed out. Sign in with your new password.' + (telegramDisconnected ? ' Telegram was disconnected too. You can connect it again in Settings.' : '') });
       await refresh();
     },
     accountSecurity: {

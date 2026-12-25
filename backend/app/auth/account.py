@@ -1,11 +1,12 @@
 """Owner account security. Credentials and session invalidation commit together."""
 from uuid import UUID
-from sqlalchemy import func, select, tuple_, update
+from sqlalchemy import delete, func, select, tuple_, update
 from ..database.models import (AccountStatus, User, TelegramBinding, TelegramLinkChallenge,
                                Product, NotificationOutbox)
 from ..database.session import build_session_factory, session_scope
 from ..notifications.coordination import coordinate
 from ..notification_delivery.storage import cancel_work
+from ..tracker.models import TrackerTelegram
 from .models import AuthSession, PasswordCredential
 from .schemas import SessionPage, SessionResponse
 from .security import hash_password, verify_password
@@ -72,6 +73,8 @@ class AccountSecurityService:
             owner = self.auth.authenticate_in_session(session, token, lock=True).account.id
             self._verify(session, owner, data.current_password)
             self._revoke_all(session, owner)
+            # A chat can change products too, so it does not stay connected either.
+            session.execute(delete(TrackerTelegram).where(TrackerTelegram.user_id == owner))
 
     def change_password(self, token, data, peer):
         self._reserve(token, peer)

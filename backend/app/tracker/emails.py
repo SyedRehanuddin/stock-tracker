@@ -55,7 +55,7 @@ def ask(scope, client, keys, site, user_id, email):
     mail.send(scope, client, keys, email, 'Do you want price alerts by email?',
         ['Someone with a Stock Tracker account asked for price alerts at this address. If it was you, open this link:',
          f'It works for {CONFIRM_HOURS} hours.', 'If it wasn’t you, do nothing. No alerts will come.'],
-        ('Yes, send me alerts', link), uses=(('alert-mail:all', limits.ALERT_MAILS_PER_DAY_ALL),))
+        ('Yes, send me alerts', link), uses=(('address-check:all', limits.ADDRESS_CHECKS_PER_DAY_ALL),))
 
 
 def week(message, site, stop_code):

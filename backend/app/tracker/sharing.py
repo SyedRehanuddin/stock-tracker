@@ -147,7 +147,7 @@ def tags(found, address):
     words = verdict(product, found.details.good_price)[1]
     if product.lowest is not None and product.lowest != product.highest:
         words += f' Between {cards.inr(product.lowest)} and {cards.inr(product.highest)} so far.'
-    words += f' See the price history on {" and ".join(place(one.asin) for one in product.shops) or place(product.asin)}, checked two to four times a day.'
+    words += f' See the price history on {" and ".join(place(one.asin) for one in product.shops) or place(product.asin)}' + (', checked two to four times a day.' if compare.is_fresh(product, utc_now()) else '.')
     picture = f'{address}.png?v={int(product.checked_at.timestamp()) if product.checked_at else 0}'
     pairs = [('name', 'description', words), ('name', 'robots', 'noindex'), ('property', 'og:type', 'website'),
              ('property', 'og:site_name', 'Stock Tracker'), ('property', 'og:title', title), ('property', 'og:description', words),

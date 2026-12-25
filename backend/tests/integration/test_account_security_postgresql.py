@@ -9,7 +9,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 from backend.tests.integration.test_watchlist_postgresql import watch
 from backend.app.auth.models import AuthSession, AuthRateLimit, PasswordCredential
-from backend.app.auth.service import rate_key
+from backend.app.auth.service import login_keys, rate_key
 from backend.app.auth.service import AuthService, AuthFailure
 from backend.app.auth.config import AuthSettings
 from backend.app.database.session import session_scope, build_session_factory
@@ -31,6 +31,7 @@ def account(watch):
         keys = [rate_key('reauth', 'account', str(u)) for u in watch.users]
         keys += [rate_key('reauth', 'peer', peer) for peer in ('testclient', '127.0.0.1')]
         keys += [rate_key('login', 'account', f'fictional-watch-{u.hex}@example.com') for u in watch.users]
+        keys += [login_keys(f'fictional-watch-{u.hex}@example.com', peer)[1] for u in watch.users for peer in ('testclient', '127.0.0.1')]
         keys += [rate_key('login', 'peer', peer) for peer in ('testclient', '127.0.0.1')]
         with watch.databases.application.begin() as c:
             c.execute(delete(TelegramLinkChallenge).where(TelegramLinkChallenge.user_id.in_(watch.users)))

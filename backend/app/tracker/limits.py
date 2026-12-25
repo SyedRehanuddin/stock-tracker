@@ -6,7 +6,7 @@ from math import ceil
 from sqlalchemy import delete, func
 from sqlalchemy.dialects.postgresql import insert
 
-from ..auth.models import AuthRateLimit
+from ..auth.models import UNKNOWN_PEER, AuthRateLimit
 from ..database.base import utc_now
 from .models import TrackerUsage
 
@@ -27,6 +27,9 @@ BRIGHTDATA_PER_MONTH = 4500
 BRIGHTDATA_PER_DAY = 145
 CHECK_NOW_PER_DAY_ALL = 25
 NEW_PRODUCTS_PER_DAY_ALL = 25
+NEW_PRODUCTS_PER_DAY = 6           # For one person
+NEW_PRODUCTS_UNREACHED = 15        # For everybody together who gets no messages yet. The rest is kept for the others.
+UNREACHED_DAYS = 7                 # A product is checked this long for somebody no message can reach.
 BRIGHTDATA_CHECK_NOW_UNTIL = 4200  # The rest is kept for the scheduled checks.
 BRIGHTDATA_KEEP_FREE = 500         # Also stop when their own counter shows this few left.
 # Scrape.do gives 1,000 free checks a month. It refuses at zero, so this only keeps one person from using them all.
@@ -39,10 +42,17 @@ ASA_IN_TOTAL, ASA_PER_USER = 900, 90
 
 # Brevo gives 300 free emails a day for the whole account, which other projects may share.
 MAILS_PER_DAY_ALL = 200
-PASSWORD_LINKS_PER_DAY = 6
-# Alerts and address checks stop here, so at least 100 a day are always left for forgotten passwords.
+# Each kind has its own part of those, so that none can use up the emails of another.
 ALERT_MAILS_PER_DAY_ALL, ALERT_MAILS_PER_DAY = 100, 10
-ADDRESS_CHECKS_PER_DAY = 3
+ADDRESS_CHECKS_PER_DAY_ALL, ADDRESS_CHECKS_PER_DAY = 40, 3
+PASSWORD_LINKS_PER_DAY_ALL, PASSWORD_LINKS_PER_DAY = 50, 6
+PASSWORD_NOTICES_PER_DAY_ALL = 10
+# Anybody can type in an address that is not theirs. Until its owner has confirmed it, it gets less.
+UNPROVEN_LINKS_PER_DAY_ALL, UNPROVEN_LINKS_PER_DAY = 30, 3
+# From one internet connection. A home, a school or a phone company can share one, so these only stop what could
+# be somebody else's address, and never signing in or a confirmed address.
+MAILS_ASKED_PER_VISITOR = 10
+ACCOUNTS_PER_VISITOR = 20
 
 BOT_MESSAGES_PER_MINUTE = 30  # From one chat. More are ignored.
 
@@ -55,6 +65,13 @@ def check_every(products):
 def address(email):
     """Names an address in a counter without showing it. A new account for the same address does not start again at 0."""
     return sha256(('counter\0' + email).encode()).hexdigest()[:32]
+
+
+def take_visitor(session, name, peer, limit):
+    """Count one use today for whoever has this internet address. The address itself is not saved."""
+    if peer == UNKNOWN_PEER:
+        return True  # Everyone would share one counter. The limits for the whole site still hold.
+    return take(session, f'{name}:{sha256(("visitor\0" + peer).encode()).hexdigest()[:32]}:{utc_now():%Y-%m-%d}', limit)
 
 
 def forget(session):

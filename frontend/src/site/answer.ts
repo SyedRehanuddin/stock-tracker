@@ -2,15 +2,22 @@ import { shopOf, type Product } from '../lib/tracker';
 
 export type Tone = 'wait' | 'near' | 'buy' | 'none';
 export interface Answer { tone: Tone; words: string; /** Letter width, 62 to 125: the answer gets wider as the price gets closer. */ width: number; detail: string }
-type Priced = Pick<Product, 'price' | 'target' | 'available' | 'checked_at'>;
+type Priced = Pick<Product, 'price' | 'target' | 'available' | 'checked_at'> & Partial<Pick<Product, 'stopped'>>;
 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 /** 4599 is ₹4,599 and 4599.5 is ₹4,599.50. */
 export const inr = (value: number) => rupees.format(value).replace(/(\.\d)$/, '$10');
 export const plain = (value: number) => value.toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
-const NEAR = 0.05, FAR = 0.3;
-export function answer({ price, target, available, checked_at }: Priced): Answer {
+const NEAR = 0.05, FAR = 0.3, OLD = 36 * 3_600_000;
+/** Checks have stopped and the last one was a while ago, so its price is no reason to buy or to wait. */
+export const outdated = ({ stopped, checked_at }: Pick<Priced, 'stopped' | 'checked_at'>) => stopped === true && checked_at !== null && Date.now() - Date.parse(checked_at) > OLD;
+/** What the last price is called: today's, unless it is too old for that. */
+export const when = (product: Pick<Priced, 'stopped' | 'checked_at'>) => outdated(product) ? 'on ' + day(product.checked_at!) : 'today';
+export function answer(product: Priced): Answer {
+  const { price, target, available, checked_at } = product;
+  if (checked_at !== null && outdated(product)) return price === null || available === false ? { tone: 'none', words: 'Sold out.', width: 74, detail: `It was sold out on ${day(checked_at)}.` } : { tone: 'none', words: 'Old price.', width: 80, detail: `This price is from ${day(checked_at)}.` };
+  if (checked_at === null && product.stopped) return { tone: 'none', words: 'No price.', width: 84, detail: 'Its price was never read.' };
   if (checked_at === null) return { tone: 'none', words: 'Checking.', width: 84, detail: 'The first price arrives with the next check.' };
   if (available === false || price === null) return { tone: 'none', words: 'Sold out.', width: 74, detail: 'You get a message when it is back in stock.' };
   if (target === null) return { tone: 'none', words: 'Your call.', width: 92, detail: 'Set a target and this page answers for you.' };
@@ -24,7 +31,7 @@ export function answer({ price, target, available, checked_at }: Priced): Answer
 }
 /** Closest to buying first, then products without a target, then those without a price. */
 export const byCloseness = (a: Priced, b: Priced) => rank(a) - rank(b);
-const rank = (p: Priced) => p.price === null || p.available === false ? 3 : p.target === null ? 2 : Math.min(1, (p.price - p.target) / p.price);
+const rank = (p: Priced) => p.price === null || p.available === false ? 3 : p.target === null || outdated(p) ? 2 : Math.min(1, (p.price - p.target) / p.price);
 
 /** Amazon names carry the whole specification. Keep the part people say out loud. */
 export function shortName(product: Pick<Product, 'name' | 'asin'>): string {
@@ -74,7 +81,7 @@ export function summary(products: Priced[]): { tone: Tone; words: string } {
   if (buy) return { tone: 'buy', words: buy === 1 ? 'One to buy today.' : `${['', '', 'Two', 'Three', 'Four', 'Five'][buy] ?? buy} to buy today.` };
   if (answers.some(a => a.tone === 'near')) return { tone: 'near', words: 'Nearly there.' };
   if (answers.some(a => a.tone === 'wait')) return { tone: 'wait', words: 'Nothing to buy today.' };
-  return { tone: 'none', words: 'Waiting for prices.' };
+  return { tone: 'none', words: products.some(p => !p.stopped) ? 'Waiting for prices.' : 'Checks have stopped.' };
 }
 
 /** The photo rises and grows a little as the target comes closer to today's price. */

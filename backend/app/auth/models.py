@@ -7,6 +7,9 @@ from ..database.base import Base, CreatedMixin, IdentityMixin, UTCDateTime
 from ..database import models as business_models  # Register referenced users declaration.
 
 
+UNKNOWN_PEER = 'unknown-peer'  # The visitor's address did not arrive, so nothing can be counted for one visitor.
+
+
 class PasswordCredential(CreatedMixin, Base):
     __tablename__ = 'password_credentials'
     __table_args__ = (CheckConstraint("password_hash LIKE '$argon2id$%' AND length(password_hash) > 40", name='argon2id'),)

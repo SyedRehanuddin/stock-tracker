@@ -1,7 +1,7 @@
 import { AuthError, validateCredentials } from './browser-auth';
 
 /** What the site can use to send a link. It says nothing about the account. */
-export interface Sent { email: boolean; telegram: boolean; minutes: number }
+export interface Sent { email: boolean; telegram: boolean; minutes: number; /** Many links were asked for from this internet connection today, so one may not come. */ crowded: boolean }
 
 const offline = () => new AuthError('unavailable', 'The site didn’t answer. It can take a minute to wake up. Try again.');
 
@@ -32,11 +32,13 @@ export function createForgottenPassword(transport: typeof fetch = (...request) =
     async ask(email: string): Promise<Sent> {
       const response = await post('password/forgot', { email: validateCredentials({ email, password: 'only the email is checked' }, false).email });
       const body = await response.json().catch(() => null) as Partial<Sent> | null;
-      return { email: body?.email === true, telegram: body?.telegram === true, minutes: Number(body?.minutes) || 30 };
+      return { email: body?.email === true, telegram: body?.telegram === true, minutes: Number(body?.minutes) || 30, crowded: body?.crowded === true };
     },
-    async choose(code: string, password: string): Promise<void> {
+    /** Answers whether Telegram was disconnected too. */
+    async choose(code: string, password: string): Promise<boolean> {
       try { validateCredentials({ email: 'someone@example.com', password }, true); } catch { throw new AuthError('validation', 'The new password needs 15 to 128 characters.'); }
-      await post('password/reset', { code, new_password: password });
+      const response = await post('password/reset', { code, new_password: password });
+      return (await response.json().catch(() => null) as { telegram_disconnected?: unknown } | null)?.telegram_disconnected === true;
     },
     /** The links in emails about price alerts. They work without signing in. */
     async alerts(action: 'confirm' | 'stop', code: string): Promise<void> { await post('email/' + action, { code }); },

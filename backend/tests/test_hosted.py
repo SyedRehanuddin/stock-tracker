@@ -84,13 +84,13 @@ def seen_by_app(headers):
     scope = {'type': 'http', 'method': 'GET', 'path': '/', 'scheme': 'http', 'client': ('10.0.0.1', 9),
              'headers': [(k.encode(), v.encode()) for k, v in headers]}
     asyncio.run(hosted.FrontDoor(app, [])(scope, receive, None))
-    return seen['client'][0], seen['scheme']
+    return seen['client'] and seen['client'][0], seen['scheme']
 
 
 def test_visitor_address_cannot_be_chosen_with_forwarded_for():
-    assert seen_by_app([('x-forwarded-for', '1.2.3.4')]) == ('10.0.0.1', 'http')
+    assert seen_by_app([('x-forwarded-for', '1.2.3.4')]) == (None, 'http')  # Not Render's own address, which everybody shares.
     assert seen_by_app([('x-forwarded-for', '1.2.3.4'), ('cf-connecting-ip', '203.0.113.7'), ('x-forwarded-proto', 'https')]) == ('203.0.113.7', 'https')
-    assert seen_by_app([('cf-connecting-ip', 'nonsense')])[0] == '10.0.0.1'
+    assert seen_by_app([('cf-connecting-ip', 'nonsense')])[0] is None
     # One home line has a whole IPv6 block, so changing the last half must not give a fresh limit.
     assert seen_by_app([('cf-connecting-ip', '2001:db8:1:2::5')])[0] == seen_by_app([('cf-connecting-ip', '2001:db8:1:2:9:9:9:9')])[0]
 

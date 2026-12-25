@@ -172,7 +172,8 @@ def test_old_alerts_paused_products_and_closed_accounts_send_no_email(box):
 
 def test_alerts_leave_emails_for_forgotten_passwords(box, monkeypatch):
     box.world.add(target='1000'); box.turn_on()
-    monkeypatch.setattr(limits, 'ALERT_MAILS_PER_DAY_ALL', 1)  # The address check already used it.
+    monkeypatch.setattr(limits, 'ALERT_MAILS_PER_DAY_ALL', 0)  # The address check did not come out of this part.
+    monkeypatch.setattr(limits, 'ADDRESS_CHECKS_PER_DAY_ALL', 1)
     result = box.run()
     assert (result['emails_sent'], result['emails_waiting']) == (0, 1)
     assert box.world.scalar(select(TrackerAlert.mail_attempts)) == 0  # Not a failed try.

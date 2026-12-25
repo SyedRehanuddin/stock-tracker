@@ -14,6 +14,7 @@ export interface Product {
   lowest: number | null; highest: number | null; pin: string | null; target: number | null; /** No messages about it. The price is still checked. */ paused: boolean;
   /** The code in the address of its public page, while there is one. */ share: string | null;
   /** Both, the first one first. Empty while it is followed at one shop. */ shops: AtShop[];
+  /** Not checked by itself any more, because no message can reach this person. */ stopped: boolean;
 }
 export interface Point { checked_at: string; price: number | null; available: boolean }
 /** The prices at one shop. */
@@ -106,7 +107,7 @@ export function product(value: unknown): Product {
     id: value.id, asin: value.asin, url: address(value.asin), name: words(value.name), image_url: photoUrl(words(value.image_url)),
     price: number(value.price), list_price: number(value.list_price), available: value.available, rating: number(value.rating),
     ratings_count: number(value.ratings_count), checked_at: value.checked_at === null ? null : time(value.checked_at), failed_checks: value.failed_checks,
-    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true, share: shareCode(value.share), shops: listOf(value.shops ?? [], atShop),
+    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true, share: shareCode(value.share), shops: listOf(value.shops ?? [], atShop), stopped: value.stopped === true,
   };
 }
 function productList(value: unknown): ProductList {
@@ -190,7 +191,7 @@ function choices(value: unknown): AlertChoices {
 /** Read without signing in. The product gets a made-up id and no settings, because it is nobody's in particular here. */
 export function shared(value: unknown): Shared {
   if (!record(value) || !record(value.product)) throw unexpected();
-  const nobody = { id: '00000000-0000-4000-8000-000000000000', failed_checks: 0, pin: null, target: null, paused: false, share: null };
+  const nobody = { id: '00000000-0000-4000-8000-000000000000', failed_checks: 0, pin: null, target: null, paused: false, share: null, stopped: false };
   return { product: product({ ...value.product, ...nobody }), points: points(value.points), details: details(value.details), lines: lines(value.lines) };
 }
 export function createTracker(send: TrackerSend) {

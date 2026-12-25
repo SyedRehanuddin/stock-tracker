@@ -19,6 +19,12 @@ describe('the answer', () => {
     expect(answer({ ...seen, target: 4399 }).tone).toBe('near');
     expect(answer({ ...seen, target: 4599 })).toMatchObject({ tone: 'buy', words: 'Buy it.', width: 125 });
     expect(answer({ ...seen, target: 4599, available: false }).words).toBe('Sold out.');
+    const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+    expect(answer({ ...seen, target: 4599, stopped: true, checked_at: hours(1) }).words).toBe('Buy it.'); // Just looked at by hand.
+    expect(answer({ ...seen, target: 4599, stopped: true, checked_at: hours(50) })).toMatchObject({ tone: 'none', words: 'Old price.' });
+    expect(answer({ ...seen, target: 4599, stopped: false, checked_at: hours(50) }).words).toBe('Buy it.');
+    expect(answer({ ...seen, price: null, available: false, target: 4599, stopped: true, checked_at: hours(50) }).detail).toMatch(/^It was sold out on /);
+    expect(summary([{ ...seen, target: 4599, stopped: true, checked_at: hours(50) }]).words).toBe('Checks have stopped.');
     expect(answer({ ...seen, target: null }).words).toBe('Your call.');
     expect(answer({ ...seen, price: null, available: null, checked_at: null }).words).toBe('Checking.');
   });

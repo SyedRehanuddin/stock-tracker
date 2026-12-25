@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 from backend.app.auth.config import AuthSettings
 from backend.app.auth.models import AuthSession, AuthRateLimit, PasswordCredential
 from backend.app.auth.security import token_digest
-from backend.app.auth.service import rate_key
+from backend.app.auth.service import login_keys, rate_key
+from backend.app.tracker.models import TrackerUsage
 from backend.app.browser.config import BrowserSettings
 from backend.app.browser.security import SESSION_COOKIE, PREAUTH_COOKIE
 from backend.app.database import migrations as migrations
@@ -98,7 +99,9 @@ def browser_db(databases):
                 keys = [rate_key(action, scope, value) for action in ('register', 'login', 'reauth')
                     for scope, value in ([('account', email) for email in emails] + [('peer', peer) for peer in peers]
                         + [('account', str(user)) for user in harness.users])]
+                keys += [login_keys(email, peer)[1] for email in emails for peer in peers]
                 connection.execute(delete(AuthRateLimit).where(AuthRateLimit.key_digest.in_(keys)))
+                connection.execute(delete(TrackerUsage).where(TrackerUsage.name.like('accounts:%')))
 
 
 def test_browser_register_login_identity_logout_and_durable_replay(browser_db):

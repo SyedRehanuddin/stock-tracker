@@ -128,6 +128,53 @@ test('member: list, target, check now and Telegram', async ({ page, baseURL }) =
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
 });
+test('member: signing out from any page takes two presses', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!), open = page.getByRole('button', { name: 'Your account' }), out = page.getByRole('button', { name: 'Sign out', exact: true });
+  await page.goto(secure + '/#/products');
+  await expect(page.locator('.strip').first()).toBeVisible();
+  await expect(out).toHaveCount(0);
+  await open.click();
+  await expect(open).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('Signed in as someone@example.com')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(out).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await open.click();
+  await page.locator('h1').click();
+  await expect(out).toHaveCount(0);
+  expect(state.calls).toEqual([]);
+  await open.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(out).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+  await expect(page.getByText('You have signed out.')).toBeVisible();
+  expect(state.calls).toHaveLength(1);
+});
+test('member: a small phone has Settings and Sign out in the account menu', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await account(page, baseURL!);
+  await page.goto(secure + '/#/updates');
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByLabel('Main').getByRole('link', { name: 'Settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Settings.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Your account' }).click();
+  await page.getByLabel('Main').getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+});
+test('member: a failed sign-out says so', async ({ page, baseURL }) => {
+  await account(page, baseURL!);
+  await page.route(/\/logout$/, route => route.fulfill({ status: 500, json: { detail: 'no' } }));
+  // The home page and the demo look the same to a visitor, so they must not pass for a sign-out that worked.
+  for (const hash of ['/#/products', '/#/home', '/#/demo']) {
+    await page.goto('about:blank'); await page.goto(secure + hash);
+    await page.getByRole('button', { name: 'Your account' }).click();
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByText('this may or may not have worked')).toBeVisible();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.locator('.strip').first()).toBeVisible();
+  }
+});
 test('member: leaving the page still saves the target', async ({ page, baseURL }) => {
   const state = await account(page, baseURL!);
   await page.goto(secure + '/#/products/' + ids[0]);
@@ -156,6 +203,7 @@ for (const address of ['/#/products', '/#/products/' + ids[0], '/#/settings']) t
   await page.setViewportSize({ width: 320, height: 640 });
   await account(page, baseURL!);
   await page.goto(secure + address);
+  await page.getByRole('button', { name: 'Your account' }).click();
   await expect(page.getByLabel('Main').getByRole('link', { name: 'Settings' })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
@@ -284,10 +332,10 @@ test('forgot password: ask for a link, then choose a new password', async ({ pag
   const shot = async (name: string) => { if (process.env.SHOTS) { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(700); await page.screenshot({ path: process.env.SHOTS + `/${name}.png` }); } };
   await account(page, baseURL!, { signedIn: false });
   const sent: string[] = [];
-  let email = true, answer = 204;
+  let email = true, answer = 200, crowded = false;
   await page.route('**/api/browser/auth/password/*', route => {
     sent.push(route.request().postData()!);
-    return route.request().url().endsWith('/forgot') ? route.fulfill({ status: 202, json: { email, telegram: true, minutes: 30 } }) : answer === 204 ? route.fulfill({ status: 204 }) : route.fulfill({ status: answer, json: { detail: 'no' } });
+    return route.request().url().endsWith('/forgot') ? route.fulfill({ status: 202, json: { email, telegram: true, minutes: 30, crowded } }) : answer === 200 ? route.fulfill({ json: { telegram_disconnected: true } }) : route.fulfill({ status: answer, json: { detail: 'no' } });
   });
   await page.goto(secure + '/#/login'); await shot('1-sign-in');
   await page.getByRole('link', { name: 'Forgot password?' }).click();
@@ -295,10 +343,12 @@ test('forgot password: ask for a link, then choose a new password', async ({ pag
   await page.getByRole('button', { name: 'Send me a link' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Check your email.');
   await expect(page.getByText('Look in Spam')).toBeVisible(); await shot('3-sent');
-  email = false;
+  await expect(page.getByText('from your internet connection')).toHaveCount(0);
+  email = false; crowded = true;
   await page.getByRole('button', { name: 'Send it again' }).click();
   await page.getByRole('button', { name: 'Send me a link' }).click();
   await expect(page.getByText('can’t be sent right now')).toBeVisible();
+  await expect(page.getByText('Many links were asked for from your internet connection today.')).toBeVisible();
   expect(sent).toEqual(Array(2).fill('{"email":"someone@example.com"}'));
 
   await page.goto(secure + '/#/reset/one-time_code');
@@ -309,7 +359,7 @@ test('forgot password: ask for a link, then choose a new password', async ({ pag
   await field.fill('a long private passphrase'); await shot('4-new-password');
   await save.click();
   await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
-  await expect(page.getByText('Sign in with your new password.')).toBeVisible(); await shot('5-done');
+  await expect(page.getByText('Sign in with your new password. Telegram was disconnected too. You can connect it again in Settings.')).toBeVisible(); await shot('5-done');
   expect(sent[2]).toBe('{"code":"one-time_code","new_password":"a long private passphrase"}');
   answer = 400;
   await page.goto(secure + '/#/reset/one-time_code');
@@ -415,6 +465,49 @@ test('member: the line ends at today’s dot, and the label stays off the line a
   // The old price is the highest one, so its line is the top of the drawing.
   const top = await page.locator('.stage-line').evaluate(line => line.getBoundingClientRect().top);
   expect(label.y + label.height < top || label.y > dot.y).toBe(true);
+});
+for (const [screen, size] of [['pc', { width: 1512, height: 777 }], ['phone', { width: 390, height: 844 }]] as const) for (const colorScheme of ['light', 'dark'] as const)
+  test(`member: a price that is no longer checked says so, on a ${screen} in ${colorScheme}`, async ({ page, baseURL }) => {
+    const shot = async (name: string) => { if (process.env.SHOTS) { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(1200); await page.screenshot({ path: process.env.SHOTS + `/${name}-${screen}-${colorScheme}.png`, fullPage: name === 'list' }); } };
+    await page.setViewportSize(size); await page.addInitScript(value => localStorage.setItem('stocktracker.theme', value), colorScheme);
+    const state = await account(page, baseURL!), old = new Date(Date.now() - 9 * 86_400_000).toISOString();
+    // This one is under its target, but nobody has looked at the price for nine days.
+    Object.assign(state.items[1], { stopped: true, checked_at: old }); Object.assign(state.items[2], { stopped: true });
+    await page.goto(secure + '/#/products/' + ids[1]);
+    await expect(page.locator('.one-answer')).toHaveText('Old price.');
+    await expect(page.locator('.one-detail')).toContainText('This price is from');
+    await expect(page.locator('.stage-today')).not.toContainText('today');
+    await expect(page.locator('.one-status')).toContainText('Automatic checks have stopped.');
+    await expect(page.locator('.nudge')).toContainText('No message can reach you, so checks stopped after 7 days.');
+    await expect(page.getByRole('button', { name: 'Check now' })).toBeEnabled(); await shot('product');
+    await page.locator('.nudge').scrollIntoViewIfNeeded(); await shot('product-notice');
+    await expect(page.locator('.messages')).toContainText('So this price is no longer checked by itself.');
+    await page.goto(secure + '/#/products');
+    await expect(page.locator('.strip')).toHaveCount(3);
+    await expect(page.locator('h1')).toHaveText('Nothing to buy today.');
+    await expect(page.locator('.strip', { hasText: 'EvoFox' })).toContainText('Checks have stopped.');
+    await expect(page.locator('.nudge')).toContainText('Some prices are no longer checked.'); await shot('list');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+    await page.goto(secure + '/#/settings');
+    await page.getByText('Sign out everywhere').first().click();
+    await expect(page.getByText('and disconnects Telegram')).toBeVisible(); await shot('settings');
+    state.pressed = true;
+    await page.getByRole('button', { name: 'Connect Telegram' }).click();
+    await page.getByRole('button', { name: 'Check now' }).click();
+    await expect(page.getByText('Connected. Messages will arrive in Telegram.')).toBeVisible();
+    await page.getByRole('link', { name: 'My products' }).first().click();
+    await expect(page.locator('.strip')).toHaveCount(3);
+    await expect(page.getByText('Checks have stopped.')).toHaveCount(0); // The next round checks them again.
+  });
+test('member: too many new accounts from one connection are explained without a countdown', async ({ page, baseURL }) => {
+  await account(page, baseURL!, { signedIn: false });
+  await page.route('**/api/browser/auth/register', route => route.fulfill({ status: 429, json: { detail: 'Many accounts were made from your internet connection today. Try again tomorrow, or use another connection, such as mobile data.' } }));
+  await page.goto(secure + '/#/register');
+  await page.getByRole('textbox', { name: /email/i }).fill('someone@example.com');
+  await page.getByRole('textbox', { name: /password/i }).first().fill('a long private passphrase');
+  await page.locator('form button.button').click();
+  await expect(page.getByRole('alert')).toContainText('Try again tomorrow, or use another connection');
+  await expect(page.getByText(/seconds/)).toHaveCount(0);
 });
 test('member: messages that cannot arrive are not promised', async ({ page, baseURL }) => {
   const state = await account(page, baseURL!);

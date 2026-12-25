@@ -42,7 +42,7 @@ class Harness:
 def api(databases):
     from backend.app.main import create_app
     from backend.app.auth.config import AuthSettings
-    from backend.app.auth.service import rate_key
+    from backend.app.auth.service import login_keys, rate_key
     email=f'fictional-{uuid4().hex}@example.com'
     peer=f'fictional-peer-{uuid4().hex}'
     app=create_app(database_settings=databases.app_target.settings,auth_settings=AuthSettings(120))
@@ -59,6 +59,7 @@ def api(databases):
                 connection.execute(delete(User).where(User.email==email))
                 keys=[rate_key(action,scope,value) for action in ('register','login')
                     for scope,value in [('peer',peer),('account',email),('account','unknown-'+email)]]
+                keys+=[login_keys(address,peer)[1] for address in (email,'unknown-'+email)]
                 connection.execute(delete(AuthRateLimit).where(AuthRateLimit.key_digest.in_(keys)))
 
 
@@ -190,10 +191,10 @@ def test_concurrent_throttle_reservations_cannot_exceed_limit(api):
 def test_throttle_window_expiry_allows_attempts_again(api):
     for _ in range(5):assert api.login().status_code==401
     assert api.login().status_code==429
-    from backend.app.auth.service import rate_key
+    from backend.app.auth.service import login_keys, rate_key
     with api.databases.application.begin() as c:
         c.execute(update(AuthRateLimit).where(AuthRateLimit.key_digest.in_([
-            rate_key('login','account',api.email),rate_key('login','peer',api.peer)]))
+            *login_keys(api.email,api.peer),rate_key('login','peer',api.peer)]))
             .values(window_started_at=func.now()-text("interval '16 minutes'")))
     assert api.login().status_code==401
 
