@@ -57,7 +57,7 @@ function Open({ found: { product, points, details, lines } }: { found: Shared })
     {points.length > 1 && <section className="past wrap"><h2>What it cost before.</h2><PriceGraph points={points} lines={lines} target={null} name={name} /></section>}
     {product.checked_at !== null && <div className="shared-worth"><GoodPriceSection product={product} found={details} /></div>}
     {details.checked_at && <FullDetails product={product} found={details} />}
-    <section className="last field" data-tone="buy"><h2>Name your price.</h2><Photo product={product} morph={false} /><p>Stock Tracker checks the price two to four times a day, and messages you when it reaches the amount you want to pay.</p><div className="actions">{member ? <a className="button" href="/#/products">Open my products</a> : <><a className="button" href="/#/register">Create a free account</a><a className="button button-line" href="/#/demo">Try the demo</a></>}</div></section>
+    <section className="last field" data-tone="buy"><h2>Name<br />your price.</h2><Photo product={product} morph={false} /><p>Stock Tracker checks the price two to four times a day, and messages you when it reaches the amount you want to pay.</p><div className="actions">{member ? <a className="button" href="/#/products">Open my products</a> : <><a className="button" href="/#/register">Create a free account</a><a className="button button-line" href="/#/demo">Try the demo</a></>}</div></section>
     <Footer />
   </>;
 }

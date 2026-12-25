@@ -320,10 +320,10 @@ test('forgot password: ask for a link, then choose a new password', async ({ pag
 });
 test('member: the site offers their own products, not the demo', async ({ page, baseURL }) => {
   await account(page, baseURL!);
-  await page.goto(secure + '/');
+  await page.goto(secure + '/#/home');
   await expect(page.locator('.hero-offer .button')).toHaveText(['Open my products']);
   await expect(page.locator('.last .button')).toHaveText(['Open my products']);
-  await expect(page.locator('.foot nav a')).toHaveText(['My products', 'Updates', 'Settings', 'Privacy and terms']);
+  await expect(page.locator('.foot nav a')).toHaveText(['My products', 'Updates', 'Settings', 'Home page', 'Privacy and terms']);
   await expect(page.locator('a[href*="demo"]')).toHaveCount(0);
   await page.goto(secure + '/#/nowhere');
   await expect(page.locator('a[href*="demo"]')).toHaveCount(0);
@@ -332,6 +332,27 @@ test('member: the site offers their own products, not the demo', async ({ page, 
   await expect(page.locator('.strip-answer').first()).toBeVisible();
   const heights = await page.locator('.strip-answer').evaluateAll(all => all.map(item => Math.round(item.getBoundingClientRect().height)));
   expect(new Set(heights).size).toBe(1);
+});
+test('member: the site and its logo open their own products, and the home page stays in reach', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!);
+  await page.goto(secure + '/');
+  await expect(page).toHaveURL(/#\/products$/);
+  await expect(page.locator('.strip').first()).toBeVisible();
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Home page' }).click();
+  await expect(page.locator('.hero-pick')).toBeVisible();
+  await page.getByRole('link', { name: 'Stock Tracker, my products' }).first().click();
+  await expect(page.locator('.strip').first()).toBeVisible();
+  // The demo and links from messages open what they name.
+  await page.goto(secure + '/#/demo');
+  await expect(page.locator('.strip')).toHaveCount(5);
+  await page.goto(secure + '/#/products/' + ids[1]);
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('EvoFox');
+  // After signing out, the same address is the home page again.
+  state.signedIn = false;
+  await page.evaluate(() => localStorage.removeItem('stocktracker.member'));
+  await page.goto('about:blank'); await page.goto(secure + '/');
+  await expect(page.locator('.hero-offer .button')).toHaveText(['Try the demo', 'Create account']);
+  await expect(page).toHaveURL(secure + '/');
 });
 test('visitor: the footer leads to the privacy page and to the maker', async ({ page }) => {
   await page.goto('/');
@@ -352,11 +373,12 @@ test('dark is the look for everyone, and a choice in Settings is kept', async ({
     expect(await look()).toBe(shown);
   }
 });
-test('home: the graph shows the price the shop crosses out', async ({ page }) => {
+test('home: the graph keeps its own scale, and the old price is told beside it', async ({ page }) => {
   await page.goto('/');
   const graph = page.locator('.past svg');
-  await expect(graph).toHaveAccessibleName(/the shop crosses out ₹2,999/);
-  await expect(graph.getByText('₹2,999 crossed out')).toBeVisible();
+  await expect(graph).toHaveAccessibleName(/Lowest ₹1,499, highest ₹1,799/);
+  await expect(graph).not.toContainText('2,999');
+  await expect(page.getByText('Its old price of ₹2,999 is far above this whole graph.')).toBeVisible();
 });
 test('home: a PIN code typed there appears in the message', async ({ page }) => {
   await page.goto('/');

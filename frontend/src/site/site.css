@@ -159,8 +159,11 @@ p { text-wrap: pretty; }
 .clock-words { display: grid; grid-template-columns: 1.9fr 1fr; gap: 20px 60px; align-items: end; } .clock-words p { font-size: 1.056rem; }
 .day { display: grid; grid-template-columns: 1fr 1fr 1fr 1.9fr; gap: 10px; margin: 44px 0 18px; color: var(--ink); }
 .day li { position: relative; display: flex; flex-direction: column; min-height: clamp(220px, 34svh, 320px); padding: 18px 22px 20px; border-radius: 14px; background: var(--tone); font-weight: 600; }
-.day strong { margin-top: auto; font-size: clamp(1.556rem, 2.7vw, 2.444rem); font-weight: 900; line-height: 1.05; letter-spacing: -.02em; } .day b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.day strong { margin-top: auto; font-size: clamp(1.556rem, 2.7vw, 2.444rem); font-weight: 900; line-height: 1.05; letter-spacing: -.02em; } .day b { margin-top: 5px; font-size: 1.167rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.day li > span { font-size: clamp(1.333rem, 1.9vw, 1.667rem); font-weight: 800; letter-spacing: -.015em; line-height: 1.15; }
 .day [data-tone='buy'] strong { font-size: clamp(2.667rem, 5vw, 4.8rem); font-stretch: 112%; line-height: .95; }
+/* Four in a row are too narrow for the words here. */
+@media (min-width: 761px) and (max-width: 1100px) { .day { grid-template-columns: repeat(3, minmax(0, 1fr)); } .day li:last-child { grid-column: 1 / -1; } }
 .day li:last-child { display: grid; grid-template-columns: max-content minmax(0, 1fr); grid-template-rows: 1fr auto auto; column-gap: 14px; } .day li:last-child > :not(.photo) { grid-column: 1; }
 .day .photo { --size: clamp(120px, 21svh, 200px); grid-column: 2; grid-row: 1 / -1; align-self: center; justify-self: end; width: 100%; max-width: 230px; height: clamp(110px, 23svh, 200px); }
 .pin-try { display: block; max-width: 30em; margin-top: 34px; padding-top: 22px; border-top: 2px solid var(--line); font-weight: 500; }
@@ -174,7 +177,7 @@ p { text-wrap: pretty; }
 .limits dt { font-size: 1.278rem; font-weight: 750; line-height: 1.2; letter-spacing: -.01em; text-wrap: balance; }
 .limits dd { margin-top: 10px; color: var(--soft); }
 .last { display: grid; gap: clamp(32px, 3.4vw, 56px); justify-items: start; padding: clamp(72px, 9vw, 140px) var(--side); }
-.last .photo { --size: clamp(200px, 27vw, 430px); display: grid; place-items: center; width: 100%; height: clamp(200px, 27vw, 430px); } @media (min-width: 761px) { .last:has(.photo) { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); } .last .photo { grid-column: 2; grid-row: 1 / span 3; align-self: center; } .last:has(.photo) h2 { align-self: end; max-width: 5.6em; font-size: clamp(3rem, 9.4vw, 9.2rem); } .last:has(.photo) .actions { align-self: start; } }
+.last .photo { --size: clamp(230px, 30vw, 520px); display: grid; place-items: center; width: 100%; height: clamp(230px, 30vw, 520px); } @media (min-width: 761px) { .last:has(.photo) { grid-template-columns: fit-content(66%) minmax(0, 1fr); column-gap: clamp(24px, 4vw, 72px); } /* Only the heading decides how wide the words are. */ .last:has(.photo) > :is(p, .actions) { width: 0; min-width: 100%; } .last .photo { grid-column: 2; grid-row: 1 / span 2; align-self: center; } .last:has(> p) .photo { grid-row: 1 / span 3; } .last:has(.photo) { row-gap: clamp(28px, 3.2vw, 54px); } .last:has(.photo) h2 { align-self: end; font-size: clamp(3rem, 9.2vw, 9.6rem); } .last:has(.photo) .actions { align-self: start; } }
 .last h2 { font-size: clamp(3rem, 12.2vw, 11.556rem); font-weight: 900; font-stretch: 116%; line-height: .86; letter-spacing: -.045em; }
 
 .foot { padding: 40px var(--side) 30px; background: var(--bar); color: #fff; }

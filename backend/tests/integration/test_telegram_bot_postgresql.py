@@ -172,7 +172,7 @@ def test_connecting_happens_in_the_chat_and_the_website_sees_it(chat):
     assert 'Connected.' in texts[-1] and 'Start with one thing' in texts[-1]
     assert chat.world.call('POST', '/telegram/confirm').json() == {'linked': True}
     assert not any(r.url.path.endswith('getUpdates') for r in chat.phone.requests)
-    assert 'expired' in chat.write('/start ' + 'x' * 32)['text']
+    assert 'no longer works, but this chat is already connected' in chat.write('/start ' + 'x' * 32)['text']
 
 
 def test_a_strangers_link_cannot_take_the_chat_without_a_yes(chat):
@@ -187,7 +187,7 @@ def test_a_shared_link_is_added_read_and_shown_with_its_photo(chat):
     connect(chat)
     chat.phone.more = MORE | {'image_url': 'https://m.media-amazon.com/images/I/a.jpg'}
     card = chat.write(f'Look at this: https://www.amazon.in/Some-Name/dp/{ASIN}/ref=sr_1_3?crid=1&keywords=x%20y&th=1 nice')
-    assert '<b>₹1,000</b>' in card['text'] and 'Your call.' in card['text'] and 'Sold by Shop A' in card['text']
+    assert '<b>₹1,000</b>' in card['text'] and 'Your call.' in card['text']
     assert 'What do you want to pay?' in card['text'] and 'From now on I check it' in card['text']
     assert card['photo'] == 'https://m.media-amazon.com/images/I/a._SL800_.jpg'
     assert [p['asin'] for p in items(chat)] == [ASIN]  # The website has it too.
@@ -204,7 +204,7 @@ def test_the_limits_of_the_website_hold_in_the_chat(chat, monkeypatch):
     used = chat.phone.count('api.brightdata.com')
     assert 'times a day' in chat.write('/check')['text'] and chat.phone.count('api.brightdata.com') == used == limits.CHECK_NOW_PER_DAY
     monkeypatch.setattr(limits, 'PRODUCTS_PER_USER', 1)
-    assert 'up to 1 products' in chat.write('/add ' + OTHER)['text']
+    assert 'All 1 places are used.' in chat.write('/add ' + OTHER)['text']
     assert 'All 1 places are used' in chat.write('/add')['text'] and 'All 1 places are used' in chat.write('/list')['text']
 
 
@@ -244,7 +244,7 @@ def test_the_pin_code_is_set_and_removed(chat):
     connect(chat); chat.write(ASIN)
     chat.press('More'); chat.press('Add a PIN code')
     assert 'six digits' in chat.reply('12')['text']
-    assert f'PIN code {PIN}' in chat.reply('700 001')['text'] and items(chat)[0]['pin'] == PIN
+    assert f'the price for {PIN}' in chat.reply('700 001')['text'] and items(chat)[0]['pin'] == PIN
     chat.press('More'); chat.press('Change PIN code'); chat.press('Remove PIN code')
     assert items(chat)[0]['pin'] is None
 
@@ -300,7 +300,7 @@ def test_an_alert_is_dressed_up_and_its_buttons_leave_it_alone(chat):
     assert world_run(chat)['alerts_sent'] == 1
     number, alert = max(chat.phone.chat), chat.newest()
     assert alert['text'].startswith('🟢 <b>Buy it: ₹899.50</b>\nTom &amp; &lt;Jerry&gt; buds') and alert['photo']
-    assert 'Your target: ₹900' in alert['text'] and 'Lowest seen: ₹899.50' in alert['text']
+    assert '₹0.50 below your target of ₹900' in alert['text'] and 'the lowest price so far' in alert['text']
     chat.press('Change target', number); chat.press('Price chart', number); chat.press('Pause messages', number)
     assert chat.phone.chat[number] == alert and items(chat)[0]['paused'] is True
     saved = next(u for u in chat.world.call('GET', '/updates').json() if u['kind'] == 'alert')
@@ -331,7 +331,7 @@ def test_buying_saves_the_price_and_a_cheaper_one_is_told(chat):
     chat.phone.price = 800
     assert world_run(chat)['alerts_sent'] == 1
     alert = chat.newest()
-    assert alert['text'].startswith('<b>Cheaper than you paid: ₹800</b>\nTest product') and 'You paid: ₹1,000' in alert['text'] and alert['photo']
+    assert alert['text'].startswith('<b>Cheaper than you paid: ₹800</b>\nTest product') and '₹200 less than the ₹1,000 you paid' in alert['text'] and alert['photo']
     chat.press('What you bought')  # An alert stays as it is, so the answer is a new message.
     assert 'At my last check: ₹800, ₹200 less' in chat.newest()['text']
 

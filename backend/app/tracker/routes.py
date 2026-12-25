@@ -226,7 +226,7 @@ def product_code(words):
     if code := shops.flipkart_code(words):
         return code
     if shops.FLIPKART_SHORT.search(words):
-        raise AuthFailure(422, 'Flipkart\'s short links hide the product. Open the link, then copy the address from your browser.')
+        raise AuthFailure(422, 'Flipkart’s short links hide the product. Open the link, then copy the address from your browser.')
     try:
         short = None if shops.AMAZON.search(words) else shops.AMAZON_SHORT.search(words)
         found = shops.AMAZON.search(expand_short_link(short[0]) if short else words)
@@ -476,7 +476,7 @@ def check_now(watch_id: UUID, token: str = Depends(require_token), tracker: Serv
         user_id = tracker.user(session, token)
         ids = [item.id for item in both(session, *owned(session, user_id, watch_id))]
         if not limits.take(session, f'check-now:{user_id}:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY):
-            raise AuthFailure(429, f'You can use "Check now" {limits.CHECK_NOW_PER_DAY} times a day.')
+            raise AuthFailure(429, f'You can use "Check now" {limits.CHECK_NOW_PER_DAY} times a day, and today’s are used up.')
         if not all([limits.take(session, f'check-now:all:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY_ALL) for _ in ids]):
             raise AuthFailure(429, 'Everyone together has used up today\'s "Check now". The next automatic check still comes.')
     with tracker.client() as client:

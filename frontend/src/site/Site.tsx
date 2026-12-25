@@ -16,7 +16,7 @@ import { SignIn } from './SignIn';
 import { AccountStore, DemoStore } from './source';
 import { Updates } from './Updates';
 
-const titles: Record<SiteRoute['page'], string> = { home: 'Is it a good price today?', products: 'My products', product: 'Product', updates: 'What changed', bought: 'What you bought', settings: 'Settings', login: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'New password', email: 'Price alerts by email', demo: 'Demo', 'demo-updates': 'What changed in the demo', 'demo-product': 'Demo product', privacy: 'Privacy and terms', missing: 'Page not found' };
+const titles: Record<SiteRoute['page'], string> = { home: 'Is it a good price today?', welcome: 'Is it a good price today?', products: 'My products', product: 'Product', updates: 'What changed', bought: 'What you bought', settings: 'Settings', login: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'New password', email: 'Price alerts by email', demo: 'Demo', 'demo-updates': 'What changed in the demo', 'demo-product': 'Demo product', privacy: 'Privacy and terms', missing: 'Page not found' };
 function useHash() {
   const [hash, setHash] = useState(window.location.hash);
   useEffect(() => {
@@ -45,11 +45,11 @@ function Asleep() {
     const timer = window.setTimeout(() => { tries.current++; void refresh(); }, 8000);
     return () => window.clearTimeout(timer);
   }, [checking, refresh]);
-  return <Scene title="Waking up." words={<span role="status">The site was resting, or your internet is off. It can take a minute. This page tries again by itself.</span>} tone="none" line="draw"><div className="actions"><button className="button" disabled={checking} onClick={() => void refresh()}>{checking ? 'Trying…' : 'Try now'}</button><a className="button button-line" href="#/">Go to the home page</a></div></Scene>;
+  return <Scene title="Waking up." words={<span role="status">The site was resting, or your internet is off. It can take a minute. This page tries again by itself.</span>} tone="none" line="draw"><div className="actions"><button className="button" disabled={checking} onClick={() => void refresh()}>{checking ? 'Trying…' : 'Try now'}</button><a className="button button-line" href="#/home">Go to the home page</a></div></Scene>;
 }
 function Page({ route }: { route: SiteRoute }) {
   const auth = useAuth(), member = auth.status === 'authenticated' && auth.account, signedIn = useMember();
-  if (route.page === 'home') return <Home />;
+  if (route.page === 'home' || route.page === 'welcome') return <Home />;
   if (route.page === 'demo') return <Products />;
   if (route.page === 'demo-updates') return <Updates />;
   if (route.page === 'demo-product') return <ProductPage id={route.id} />;
@@ -62,9 +62,9 @@ function Page({ route }: { route: SiteRoute }) {
     if (member) return route.page === 'product' ? <ProductPage id={route.id} /> : route.page === 'updates' ? <Updates /> : route.page === 'bought' ? <Bought /> : route.page === 'settings' ? <Settings /> : <Products />;
     if (auth.status === 'checking') return <Waiting words="Checking your sign-in." />;
     if (auth.error?.kind === 'unavailable') return <Asleep />;
-    return <Scene title={auth.error ? 'No answer.' : 'Not signed in.'} words={auth.error?.message ?? 'Sign in to see your products.'} tone="none" line="cut"><div className="actions"><button className="button" disabled={auth.checking} onClick={() => void auth.refresh()}>{auth.checking ? 'Looking…' : 'Try again'}</button><a className="button button-line" href="#/">Go to the home page</a></div></Scene>;
+    return <Scene title={auth.error ? 'No answer.' : 'Not signed in.'} words={auth.error?.message ?? 'Sign in to see your products.'} tone="none" line="cut"><div className="actions"><button className="button" disabled={auth.checking} onClick={() => void auth.refresh()}>{auth.checking ? 'Looking…' : 'Try again'}</button><a className="button button-line" href="#/home">Go to the home page</a></div></Scene>;
   }
-  return <Scene title="Nothing here." words="This page doesn’t exist. The address may have a typing mistake." tone="none" line="cut"><div className="actions">{signedIn ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/">Go to the home page</a>}{signedIn ? <a className="button button-line" href="#/">Go to the home page</a> : <a className="button button-line" href="#/demo">Open the demo</a>}</div></Scene>;
+  return <Scene title="Nothing here." words="This page doesn’t exist. The address may have a typing mistake." tone="none" line="cut"><div className="actions">{signedIn ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/home">Go to the home page</a>}{signedIn ? <a className="button button-line" href="#/home">Go to the home page</a> : <a className="button button-line" href="#/demo">Open the demo</a>}</div></Scene>;
 }
 export function Site() {
   // A public page has a real address, because LinkedIn and WhatsApp cannot read what comes after a #.
@@ -72,12 +72,14 @@ export function Site() {
   return place ? <SharedPage code={place[1]} /> : <Pages />;
 }
 function Pages() {
-  const auth = useAuth(), route = siteRoute(useHash()), key = JSON.stringify(route), shown = useRef(key);
+  const auth = useAuth(), asked = siteRoute(useHash()), own = useMember() && asked.page === 'home', route: SiteRoute = own ? { page: 'products' } : asked, key = JSON.stringify(route), shown = useRef(key);
   const member = auth.status === 'authenticated' && auth.account ? auth.account.id : null;
   useEffect(() => {
+    // The sample products are for visitors.
+    if (own) window.location.replace('#/products');
     if (needsAccount(route) && auth.status === 'anonymous') window.location.replace('#/login');
     if (member && (route.page === 'login' || route.page === 'register')) window.location.replace('#/products');
-  }, [key, auth.status, member]);
+  }, [key, own, auth.status, member]);
   useEffect(() => {
     // A product page puts the name of the product there itself.
     if (route.page !== 'product' && route.page !== 'demo-product') document.title = titles[route.page] + ' | Stock Tracker';

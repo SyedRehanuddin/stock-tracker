@@ -73,8 +73,8 @@ def test_the_lowest_price_reaches_only_the_person_who_wanted_it(world):  # noqa:
     world.internet.price = 950
     assert world.run()['alerts_sent'] == 1
     number, text = world.internet.messages[0]
-    assert number == 100 and text.startswith('Lowest price in the 9 days we have checked\nTest product\nPrice: ₹950.00')
-    assert 'not confirmed for your PIN' in text and world.internet.count('api.clair.im') == 0  # PIN lookups are few.
+    assert number == 100 and text.startswith('Lowest price so far\nTest product\nPrice: ₹950.00')
+    assert 'Not confirmed for PIN' in text and world.internet.count('api.clair.im') == 0  # PIN lookups are few.
     assert world.run()['alerts_sent'] == 0  # The same price is not the lowest again.
     saved = next(u for u in world.call('GET', '/updates').json() if u['kind'] == 'alert')
     assert saved['text'].startswith('Lowest price') and saved['product_id'] and saved['name'] == 'Test product'
@@ -152,7 +152,7 @@ def test_the_weekly_summary_comes_once_by_both_ways(box, sunday):  # noqa: F811
     assert (result['alerts_sent'], result['emails_sent']) == (1, 1)
     text = world.internet.messages[-1][1]
     assert text.startswith('Your week\n2 products\n\nTest product\n₹1,000, down ₹100 since ') and '₹100 above your target.' in text and '/dp/' not in text
-    assert box.post.mails[-1]['subject'] == 'Your week: 2 products'
+    assert box.post.mails[-1]['subject'] == 'Your week: nothing to buy yet'
     assert box.run()['alerts_sent'] == 0
     saved = next(u for u in world.call('GET', '/updates').json() if u['kind'] == 'alert')
     assert (saved['text'], saved['name'], saved['product_id'], saved['by']) == ('Your week', '2 products', None, ['telegram', 'email'])
@@ -176,14 +176,14 @@ def test_no_summary_without_products_when_late_or_for_a_closed_account(world, su
 
 def test_the_choices_can_be_changed_in_the_chat(chat):  # noqa: F811
     connect(chat)
-    assert '▫️ Lowest price so far' in str(chat.write('/alerts')['markup'])
+    assert '⬜ Lowest price so far' in str(chat.write('/alerts')['markup'])
     number = max(chat.phone.chat)
     assert '✅ Lowest price so far' in str(chat.press('Lowest price', number)['markup']) and chat.phone.toasts[-1] == 'Turned on.'
     assert '✅ Quiet from 10 PM to 7 AM' in str(chat.press('Quiet', number)['markup'])
     assert chat.world.call('GET', '/alerts').json() == OFF | {'lowest': True, 'quiet_from': 22, 'quiet_until': 7}
     choose(chat.world, quiet_from=23, quiet_until=8)
     chat.write('/alerts')
-    assert '▫️ Quiet from 10 PM to 7 AM' in str(chat.press('Quiet from 11 PM to 8 AM')['markup'])
+    assert '⬜ Quiet from 10 PM to 7 AM' in str(chat.press('Quiet from 11 PM to 8 AM')['markup'])
     chat.press('Lowest price')
     assert chat.world.call('GET', '/alerts').json() == OFF and chat.phone.toasts[-1] == 'Turned off.'
     chat.push('e:nothing:1', max(chat.phone.chat))
@@ -196,7 +196,7 @@ def test_the_summary_in_the_chat_has_buttons_that_work(chat, sunday):  # noqa: F
     from backend.tests.integration.test_telegram_bot_postgresql import world_run
     assert world_run(chat)['alerts_sent'] == 1
     number, shown = max(chat.phone.chat), chat.newest()
-    assert shown['text'].startswith('<b>Your week</b>\n\n<b>Test product</b>\n₹1,000')
+    assert shown['text'].startswith('<b>Your week: 1 product</b>\n\n<b>Test product</b>\n₹1,000')
     chat.press('My products', number)
     assert 'Test product' in chat.newest()['text']
     chat.press('Choose your messages', number)

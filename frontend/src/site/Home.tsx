@@ -25,7 +25,7 @@ const versus = (() => {
 
 /** The same lines and buttons as the real one (backend/app/tracker/cards.py). */
 function Message({ product, price, target, pin }: { product: Product; price: number; target: number; pin: string }) {
-  return <figure className="message"><div className="message-bubble"><Photo key={product.id} product={product} morph={false} /><p>🟢 Buy it: {inr(price)}</p><p>{product.name}</p><p>Your target: {inr(target)}</p><p>{/^[1-9]\d{5}$/.test(pin) ? `Confirmed for PIN ${pin}` : 'Confirmed for your PIN'}</p></div>
+  return <figure className="message"><div className="message-bubble"><Photo key={product.id} product={product} morph={false} /><p>🟢 Buy it: {inr(price)}</p><p>{product.name}</p><p>{price < target ? `${inr(target - price)} below` : 'Exactly at'} your target of {inr(target)}</p><p>{/^[1-9]\d{5}$/.test(pin) ? `Confirmed for PIN ${pin}` : 'Confirmed for your PIN'}</p></div>
     <div className="message-buttons" aria-hidden><span>Open on Amazon</span><span>I bought it</span><span>Price chart</span></div><figcaption>An example of the message in Telegram</figcaption></figure>;
 }
 export function Home() {
@@ -57,7 +57,7 @@ export function Home() {
       <div className="versus-row"><Photo product={crossed} morph={false} /><ul>{versus.prices.map(({ shop, price }) => <li key={shop} data-best={price === versus.best || undefined}><h3>{shop}</h3><strong>{inr(price)}</strong><span>{price === versus.best ? `${inr(versus.gap)} cheaper` : `${inr(versus.gap)} more`}</span></li>)}</ul></div>
       <p className="small">{crossed.name} on {versus.day}. These two prices are a sample.</p></div></section>
 
-    <section className="past wrap"><div className="past-words"><h2>“47% off” doesn’t mean it is cheap.</h2><p>Amazon crosses out {inr(crossed.list_price!)} for this keyboard and asks {inr(crossed.price!)}. The history shows if it ever cost that much, or if this is just the usual price.</p></div><PriceGraph points={crossedHistory} target={null} crossed={crossed.list_price} name={crossed.name!} sample /><p className="small">{crossed.name}. The crossed-out price and today’s price are real, read on {demoDate}. The history is a sample.</p></section>
+    <section className="past wrap"><div className="past-words"><h2>“47% off” doesn’t mean it is cheap.</h2><p>Amazon asks {inr(crossed.price!)} for this keyboard and calls it 47% off. Its old price of {inr(crossed.list_price!)} is far above this whole graph.</p></div><PriceGraph points={crossedHistory} target={crossed.target} name={crossed.name!} sample /><p className="small">{crossed.name}. Amazon’s old price and today’s price are real, read on {demoDate}. The history is a sample.</p></section>
 
     <section className="clock"><div className="wrap"><div className="clock-words"><h2>It keeps looking, even while you sleep.</h2><p>Every price is checked two to four times a day, at night too. Can’t wait? Press Check now on a product and you see today’s price in about a minute.</p></div>
       <ol className="day">{day.map(({ part, price, now }) => <li key={part} data-tone={now.tone}><span>{part}</span>{part === 'Night' && <Photo product={speaker} morph={false} />}<strong>{now.words}</strong><b>{inr(price)}</b></li>)}</ol>
@@ -65,7 +65,7 @@ export function Home() {
 
     <section className="limits"><div className="wrap"><h2>Good to know before you start.</h2><dl><div><dt>It never buys for you.</dt><dd>You get a message with a link. The decision stays yours.</dd></div><div><dt>Your list has a limit.</dt><dd>The site is free to use, so every account can watch five products at a time.</dd></div><div><dt>Very short deals can slip past.</dt><dd>A price that lasts only an hour or two can come and go between checks.</dd></div></dl></div></section>
 
-    <section className="last field" data-tone="buy"><h2>Name your price.</h2><Photo key={product.id} product={product} morph={false} /><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <><a className="button" href="#/register">Create a free account</a><a className="button button-line" href={'#/demo/' + product.id}>See it in the demo</a></>}</div></section>
+    <section className="last field" data-tone="buy"><h2>Name<br />your price.</h2><Photo key={product.id} product={product} morph={false} /><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <><a className="button" href="#/register">Create a free account</a><a className="button button-line" href={'#/demo/' + product.id}>See it in the demo</a></>}</div></section>
     <Footer />
   </>;
 }

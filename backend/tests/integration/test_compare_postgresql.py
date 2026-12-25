@@ -221,8 +221,8 @@ def test_the_chat_knows_both_shops(chat):  # noqa: F811
     chat.write(ASIN)
     offered = chat.press('I bought it')
     assert 'What did you pay' in offered['text']
-    chat.press('Another amount at Amazon')
-    assert 'You paid ₹980.' in chat.reply('980')['text']
+    chat.press('Other, Amazon')
+    assert 'You paid ₹980 at Amazon.' in chat.reply('980')['text']
     assert chat.world.call('GET', '/bought').json()[0]['asin'] == ASIN
 
 

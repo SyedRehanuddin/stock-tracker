@@ -11,7 +11,7 @@ const change = { kind: 'price', at: '2026-12-23T10:00:00Z', product_id: id, name
 const changes = [change, { ...change, kind: 'seller', before: null, after: null, seller_before: 'Shop A', seller: long }, { ...change, kind: 'alert', at: '2026-12-22T10:00:00Z', product_id: null, name: 'Old thing', before: null, after: null, text: 'Back in stock', status: 'waiting' }];
 
 /** The pages need https, so they are served on a pretend secure address with a pretend server behind it. */
-async function member(page: Page, baseURL: string, { details = full as object, updates = changes as object[], status = 200 } = {}) {
+async function member(page: Page, baseURL: string, { details = full as object, updates = changes as object[], status = 200, item = product as object } = {}) {
   const added: string[] = [];
   await page.route('https://m.media-amazon.com/**', route => route.request().url().includes('gone') ? route.fulfill({ status: 404 }) : route.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="teal"/></svg>' }));
   await page.route(secure + '/**', async route => {
@@ -23,7 +23,7 @@ async function member(page: Page, baseURL: string, { details = full as object, u
     if (path.endsWith('/details')) return reply(status === 200 ? details : {}, status);
     if (path.endsWith('/updates')) return reply(updates);
     if (request.method() === 'POST') { const asin = request.postDataJSON().product as string; added.push(asin); return added.length > 1 ? reply({ detail: 'You can watch up to 5 products. Remove one first.' }, 409) : reply({ ...product, id: id.replace(/1$/, '2'), asin, name: null, target: null }, 201); }
-    return reply({ items: [product], capacity: 5, telegram_linked: true });
+    return reply({ items: [item], capacity: 5, telegram_linked: true });
   });
   return added;
 }
@@ -48,6 +48,29 @@ test('full product page: price answer, photos, buyers and other versions', async
   await page.locator('.options button').click();
   await expect(page.getByRole('alert')).toHaveText('You can watch up to 5 products. Remove one first.');
   expect(added).toEqual(['B0GQTNXDYM', 'B0GQTNXDYX']);
+});
+test('a shop that sends only pictures never fills the page with one of them', async ({ page, baseURL }) => {
+  test.setTimeout(90_000);
+  const only = { ...nothing, checked_at: product.checked_at, photos: ['tall', 'wide', 'small'].map(name => `https://m.media-amazon.com/images/I/${name}._SL1500_.jpg`) }, sizes: Record<string, [number, number]> = { tall: [300, 4000], wide: [4000, 300], small: [40, 40] };
+  const unrated = { ...product, rating: null, ratings_count: null, list_price: null }, flipkart = { ...unrated, asin: 'itm0123456789abc', url: 'https://www.flipkart.com/product/p/itm0123456789abc' };
+  for (const [item, more, beside] of [[product, {}, 'Buyer ratings'], [flipkart, { seller: 'Clicktech', sellers: 1 }, 'Seller and delivery'], [flipkart, {}, 'Photos'], [unrated, { specs: [['Colour', 'Silver']] }, 'Specifications'], [flipkart, { features: ['One line'] }, 'About this product']] as const) {
+    await page.unrouteAll();
+    await member(page, baseURL!, { item, details: { ...only, source: item.asin, ...more } });
+    await page.route('https://m.media-amazon.com/**', route => { const [width, height] = sizes[/(\w+)\._SL/.exec(route.request().url())![1]]; return route.fulfill({ contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="${width}" height="${height}" fill="teal"/></svg>` }); });
+    for (const [width, height] of [[1512, 777], [2560, 1000], [844, 390], [390, 664]]) {
+      await page.setViewportSize({ width, height });
+      await page.goto('about:blank'); await page.goto(`${secure}/#/products/${id}`);
+      await expect(page.locator('.full').getByRole('heading', { name: beside })).toBeVisible();
+      for (const photo of [1, 2, 3]) {
+        await page.getByRole('button', { name: `Photo ${photo}` }).click();
+        await expect.poll(() => page.locator('.gallery-big').evaluate(big => (big as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+        const big = (await page.locator('.gallery-big').boundingBox())!;
+        expect(big.height, `${beside} ${width} by ${height}, photo ${photo}`).toBeLessThanOrEqual(Math.max(341, height * 0.77));
+        expect(big.width).toBeLessThanOrEqual(width > 760 ? width / 2 : width);
+      }
+      await fits(page, width);
+    }
+  }
 });
 test('a product without details yet, and a server that cannot send them', async ({ page, baseURL }) => {
   await member(page, baseURL!, { details: nothing });

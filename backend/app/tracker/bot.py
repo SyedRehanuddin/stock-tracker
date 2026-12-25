@@ -173,8 +173,10 @@ class Bot:
             return self.add(text)
         items = self.list().items
         if re.search(r'https?://', text, re.I):
-            return self.say(cards.unknown('I can only watch products from Amazon.in and Flipkart.'))
+            return self.say(cards.unknown('I can only watch products from Amazon.in and Flipkart.', link=True))
         price = amount(text)
+        if price and not items:
+            return self.say(cards.unknown('You have no products yet. Send me a link first, then pick your price.', link=True))
         if price and items:
             # With one product there is nothing to choose, unless the number is above its price and so may mean something else.
             if len(items) == 1 and items[0].price is not None and Decimal(price) <= items[0].price:
@@ -201,9 +203,11 @@ class Bot:
         if name == 'bought':
             return self.show_bought()
         verb = {'check': 'c', 'target': 't', 'chart': 'g', 'pause': 'm', 'resume': 'm', 'remove': 'r'}.get(name)
-        if verb is None:
-            return self.help()
         items = self.list().items
+        if verb is None:
+            return self.say(cards.unknown(f'I don’t know /{name}. Send me a product link from Amazon.in or Flipkart, or press a button.'))
+        if verb == 'g':
+            items = [p for p in items if p.price is not None] or items
         if not items:
             return self.show_list()
         if verb == 'm':
@@ -228,7 +232,7 @@ class Bot:
         if verb == 'k':
             return self.connect(id, switch=True, old=old)
         if verb == 'n':
-            self.say(telegram.Card('Nothing was changed.'), old)
+            self.say(cards.kept(), old)
         elif verb == 'l':
             self.show_list(old)
         elif verb == 'a':
@@ -274,7 +278,7 @@ class Bot:
             p = self.product(id)
             self.say(cards.ask(p, ASKS[verb], code=self.at(p, second=verb == 'q') if ASKS[verb] == 'paid' else None))
         elif verb == 'o':
-            self.say(cards.more(self.product(id), self.origin), old)
+            self.say(cards.more(self.product(id), self.origin, self.details(id)), old)
         elif verb in ('b', 'f') and value:
             self.buy(id, value, old, self.at(self.product(id), second=verb == 'f'))
         elif verb == 'b':
@@ -331,7 +335,7 @@ class Bot:
         return p.shops[int(second)].asin if p.shops else None
 
     def buy(self, id, paid, old=None, code=None):
-        self.say(cards.was_bought(bought.buy(id, bought.Bought(paid=paid, asin=code), self.chat, self.service), self.origin), old)
+        self.say(cards.was_bought(bought.buy(id, bought.Bought(paid=paid, asin=code), self.chat, self.service), self.origin, code is not None), old)
 
     def replied(self, code, what, text, question):
         self.answered(code, what, text)
@@ -351,7 +355,7 @@ class Bot:
             if not re.fullmatch('[1-9][0-9]{5}', digits):
                 return self.say(cards.ask(p, 'pin', 'A PIN code has six digits and doesn’t start with 0. Try again.'))
             self.change(p.id, pin=digits)
-            self.say(self.card(p.id, f'Before I message you, I check the price for {digits}.'))
+            self.say(self.card(p.id, cards.pin_rule(digits)))
         elif amount(text) is None:
             return self.say(cards.ask(p, what, 'Write only the amount, such as 3999.', at))
         elif what == 'paid':
@@ -361,22 +365,27 @@ class Bot:
             self.say(self.card(p.id, f'Target saved: {cards.inr(p.target)}.'))
 
     def add(self, words):
-        self.list()  # First: only members can make the server open a short link.
-        asin = routes.product_code(words)
+        mine = self.list()  # First: only members can make the server open a short link.
+        try:
+            asin = routes.product_code(words)
+        except AuthFailure as error:
+            return self.say(cards.unknown(error.detail, link=True))
         p = self.named(asin)
         if p is not None:
             return self.say(self.card(p.id, 'You’re already watching this one.'))
+        if len(mine.items) >= mine.capacity:
+            return self.say(cards.full(mine.capacity))
         p = routes.add(NewProduct(product=asin), self.chat, self.service)
         if p.checked_at is None:
             return self.check(p.id, None)
         self.say(self.card(p.id, 'Added.'))
 
     def check(self, id, old):
-        self.product(id)
+        p = self.product(id)
         if not BUSY.start(id):
             return 'I’m already checking this price.'
         try:
-            shown = self.say(self.card(id, 'Checking the price. This can take a minute.'), old)
+            shown = self.say(cards.first_check(p) if p.checked_at is None else self.card(id, cards.checking(p)), old)
             self.later(id, shown)
         except BaseException:
             BUSY.stop(id)
@@ -405,8 +414,10 @@ class Bot:
         if result == 'other':
             self.say(cards.switch(code), old)
         elif result == 'expired':
-            self.say(telegram.Card('That link has expired or was already used. Make a new one on the website.',
-                [[cards.button('Open the website', url=self.origin + '/#/settings')]]), old)
+            try:  # Pressed a second time, usually.
+                self.show_list(old, 'That link no longer works, but this chat is already connected.')
+            except NotConnected:
+                self.say(cards.old_link(self.origin), old)
         else:
             self.show_list(old, 'Connected. Your messages will arrive here.')
 

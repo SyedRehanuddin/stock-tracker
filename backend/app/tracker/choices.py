@@ -57,7 +57,8 @@ def extra(wanted, *, price, seller, rows, sellers, now):
     price: None when the price itself is no news, because another shop asks less."""
     reasons, lines = [], []
     if price is not None and wanted.lowest and (days := lowest_yet(rows, price)):
-        reasons.append(f'Lowest price in the {days} days we have checked')
+        reasons.append('Lowest price so far')
+        lines.append(f'In {days} days of checks it never cost less')
     if price is not None and wanted.big_drop and (top := big_drop(rows, price, now)):
         reasons.append(f'Price down {int((top - price) * 100 / top)}% this week')
         lines.append(f'Highest in the last 7 days: ₹{top:,.2f}')

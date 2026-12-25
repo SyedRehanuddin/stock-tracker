@@ -46,8 +46,8 @@ def test_only_a_seller_never_seen_before_is_new():
 def test_one_check_gives_one_message_and_nothing_that_was_not_asked_for():
     facts = dict(price=D(80), seller='Shop B', rows=days(*[100] * 9), sellers=['Shop A'], now=NOW)
     every = choices.extra(ALL, **facts)
-    assert every.reason == 'Lowest price in the 9 days we have checked'
-    assert every.lines == ['Highest in the last 7 days: ₹100.00', 'Now sold by Shop B, before by Shop A']
+    assert every.reason == 'Lowest price so far'
+    assert every.lines == ['In 9 days of checks it never cost less', 'Highest in the last 7 days: ₹100.00', 'Now sold by Shop B, before by Shop A']
     assert choices.extra(N(lowest=False, big_drop=True, new_seller=False), **facts).reason == 'Price down 20% this week'
     assert choices.extra(N(lowest=False, big_drop=False, new_seller=True), **facts).reason == 'New seller'
     assert choices.extra(N(lowest=False, big_drop=False, new_seller=False), **facts) is None
@@ -96,7 +96,7 @@ def test_the_seller_is_named_once_and_a_late_message_says_when_the_price_was_see
 def test_the_summary_is_dressed_up_for_the_chat_and_for_email():
     message = 'Your week\n2 products\n\nTom & Jerry\n₹90, down ₹10 this week.\n\nBuds\nSold out.'
     card = cards.alert(message, None, None, None, None, site='https://x.example')
-    assert card.text == '<b>Your week</b>\n\n<b>Tom &amp; Jerry</b>\n₹90, down ₹10 this week.\n\n<b>Buds</b>\nSold out.'
+    assert card.text == '<b>Your week: 2 products</b>\n\n<b>Tom &amp; Jerry</b>\n₹90, down ₹10 this week.\n\n<b>Buds</b>\nSold out.'
     subject, content = emails.alert(message, None, None, None, None, N(origin='https://x.example'), 'code')
     assert subject == 'Your week: 2 products' and 'Tom &amp; Jerry' in content and '/#/email/stop/code' in content
     assert cards.alert(message, None, None, None, None).buttons  # Also without the public address.

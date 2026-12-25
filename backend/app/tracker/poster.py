@@ -4,15 +4,9 @@ from io import BytesIO
 
 from PIL import Image
 
-from .chart import FINE, TONES, Pen, day, plain_name
+from .chart import FINE, TONES, Pen, day, fitting, plain_name
 
 WIDTH, HEIGHT, SIDE = 1200, 630, 64  # The shape LinkedIn, WhatsApp and others ask for.
-
-
-def fitting(pen, words, size, weight, width, room):
-    """The largest size up to `size` at which the words fit in one line."""
-    length = pen.length(words, size, weight, width)
-    return size if length <= room else int(size * room / length)
 
 
 @lru_cache(maxsize=32)  # Drawing takes a moment, and one post can bring many readers of the same picture.

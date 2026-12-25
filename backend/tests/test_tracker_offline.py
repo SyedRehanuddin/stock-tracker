@@ -204,5 +204,5 @@ def test_keys_prefer_the_environment_and_skip_blanks(tmp_path):
 
 def test_message_says_whether_the_pin_was_confirmed():
     text = alert_text('Back in stock', ASIN, 'Earbuds', D('151599'), D('160000'), PIN, False)
-    assert 'not confirmed for your PIN (700001)' in text and '₹151,599.00' in text
+    assert 'Not confirmed for PIN 700001.' in text and '₹151,599.00' in text
     assert 'Confirmed for PIN 700001' in alert_text('x', ASIN, 'n', D('1'), None, PIN, True)

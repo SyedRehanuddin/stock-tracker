@@ -15,7 +15,7 @@ const Insecure = () => window.location.protocol === 'https:' ? null : <Notice>Ac
 /** What an alert email looks like, so nobody has to guess what they say yes to. */
 function ExampleEmail() {
   const product = demoProducts.find(item => item.id === 'lego')!;
-  return <figure className="mail"><figcaption>An example of the email</figcaption><div className="mail-paper"><p className="mail-title">Buy it.</p><p>{product.name}</p><div className="mail-photo"><Photo product={product} morph={false} /></div><p>Price: <b>{inr(product.price!)}</b></p><p>Your target: {inr(product.target!)}</p><span className="mail-button">Open on Amazon</span></div></figure>;
+  return <figure className="mail"><figcaption>An example of the email</figcaption><div className="mail-paper"><p className="mail-title">Buy it.</p><p>{product.name}</p><div className="mail-photo"><Photo product={product} morph={false} /></div><p>Price: <b>{inr(product.price!)}</b></p><p>{inr(product.target! - product.price!)} below your target of {inr(product.target!)}</p><span className="mail-button">Open on Amazon</span></div></figure>;
 }
 
 /** Ask for a link. The answer is the same whether or not the address has an account. */

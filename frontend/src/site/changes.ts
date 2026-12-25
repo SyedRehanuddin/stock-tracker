@@ -23,6 +23,6 @@ export function sentence({ kind, before, after, seller, seller_before, text, sta
   if (kind === 'sold-out') return 'Sold out' + at;
   if (kind === 'back') return 'Back in stock' + at + (after === null ? '' : ` ${at ? 'for' : 'at'} ${inr(after)}`);
   if (kind === 'seller') return `Now sold by ${seller}${at}, before by ${seller_before}`;
-  const reason = text === null ? '' : reasons[text] ?? text, what = by.length === 2 ? 'Telegram message and email' : by[0] === 'email' ? 'Email' : by[0] === 'telegram' ? 'Telegram message' : 'Message';
+  const reason = text === null ? '' : reasons[text] ?? text.replace(/^Lowest price in/, 'it is the lowest price in').replace(/^Price down/, 'the price is down'), what = by.length === 2 ? 'Telegram message and email' : by[0] === 'email' ? 'Email' : by[0] === 'telegram' ? 'Telegram message' : 'Message';
   return `${what} ${status === 'sent' ? 'sent' : status === 'waiting' ? 'waiting to be sent' : 'not sent'}${reason && ': ' + reason + at}`;
 }

@@ -104,7 +104,7 @@ def test_an_email_alone_is_enough_and_says_what_telegram_says(box):
     assert (result['alerts_sent'], result['emails_sent'], result['emails_waiting']) == (0, 1, 0)
     sent = box.post.mails[0]
     assert sent['subject'] == 'Buy it: Test product, ₹1,000' and sent['to'] == [{'email': box.address()}]
-    for words in ('Price: <b>₹1,000</b>', 'Your target: ₹1,000', f'href="https://www.amazon.in/dp/{ASIN}"', '/#/products/'):
+    for words in ('Price: <b>₹1,000</b>', 'Exactly at your target of ₹1,000', f'href="https://www.amazon.in/dp/{ASIN}"', '/#/products/'):
         assert words in sent['htmlContent']
     saved = next(u for u in box.world.call('GET', '/updates').json() if u['kind'] == 'alert')
     assert (saved['text'], saved['status'], saved['by']) == ('At or below your target price', 'sent', ['email']) and saved['product_id']

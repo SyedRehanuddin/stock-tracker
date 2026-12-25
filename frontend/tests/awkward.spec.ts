@@ -114,7 +114,7 @@ async function faults(page: Page): Promise<string[]> {
       const x = Math.min(a.r, b.r) - Math.max(a.l, b.l), y = Math.min(a.b, b.b) - Math.max(a.t, b.t);
       if (x > 2 && y > 2) found.push(`${a.name} covers ${b.name} by ${Math.round(x)} by ${Math.round(y)}`);
     }
-    document.querySelectorAll('.headline, h2').forEach(heading => heading.childNodes.forEach(node => {
+    document.querySelectorAll('.headline, h2, .day strong').forEach(heading => heading.childNodes.forEach(node => {
       for (const word of node.nodeType === Node.TEXT_NODE ? node.textContent!.matchAll(/\S+/g) : []) {
         const range = document.createRange(); range.setStart(node, word.index); range.setEnd(node, word.index + word[0].length);
         if (new Set([...range.getClientRects()].map(box => Math.round(box.top))).size > 1) found.push(`the word ${word[0]} in a heading is split over two lines`);
@@ -171,11 +171,11 @@ async function everyPage(page: Page, baseURL: string, label: string) {
   await page.getByRole('button', { name: 'Connect Telegram' }).click();
   await page.locator('details').evaluateAll(all => all.forEach(entry => { (entry as HTMLDetailsElement).open = true; }));
   await look(page, `${label} settings`, wrong);
-  for (const hash of ['/', '/#/demo', '/#/demo/keyboard', '/#/demo/updates', '/#/updates', '/#/login', '/#/register', '/#/forgot', '/#/reset/AbCdEfGh', '/#/nowhere']) {
+  for (const hash of ['/#/home', '/#/demo', '/#/demo/keyboard', '/#/demo/updates', '/#/updates', '/#/login', '/', '/#/register', '/#/forgot', '/#/reset/AbCdEfGh', '/#/nowhere']) {
     if (hash.includes('login')) { await page.unrouteAll({ behavior: 'ignoreErrors' }); await serve(page, baseURL, []); await page.route('**/api/auth/me', route => route.fulfill({ status: 401, json: { detail: 'no' } })); }
     await page.goto('about:blank'); await page.goto(secure + hash);
     await expect(page.locator('h1')).toBeVisible();
-    if (hash === '/') await expect(page.locator('.photo:not(.photo-clean)')).toHaveCount(0);
+    if (hash === '/' || hash === '/#/home') { await expect(page.locator('.last')).toBeVisible(); await expect(page.locator('.photo:not(.photo-clean)')).toHaveCount(0); }
     await look(page, `${label} ${hash}`, wrong);
     if (hash.includes('forgot')) {
       await page.getByLabel('Your account’s email').fill('a.very.long.address.that.somebody.really.uses.every.day@mail.department.example.com');

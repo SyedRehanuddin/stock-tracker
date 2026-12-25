@@ -99,7 +99,7 @@ def alert_text(reason, asin, name, price, target, pin, confirmed, more=()):
     if target is not None:
         lines.append(f'Your target: {rupees(target)}')
     if pin is not None:
-        lines.append(f'Confirmed for PIN {pin}' if confirmed else f'Price not confirmed for your PIN ({pin})')
+        lines.append(f'Confirmed for PIN {pin}' if confirmed else f'Not confirmed for PIN {pin}. Look at the price in the shop first.')
     return '\n'.join([*lines, shops.url(asin)])
 
 
@@ -197,7 +197,7 @@ class Checker:
         here, there = seen.price if seen.available else None, other.price if compare.on_sale(other) else None
         place, words = f'{cards.ELSEWHERE}{shops.shop(other.asin)}', None
         if there is not None and not compare.is_fresh(other, utc_now()):
-            there, words = None, f'{place}: no new price since {cards.moment(other.checked_at)}'
+            there, words = None, f'{place}: no new price since {cards.date(other.checked_at)}'
         # A price that does not count for this person's PIN code is no price for them.
         refused_here, refused_there = watch.rejected(item.asin), watch.rejected(other.asin)
         if there is not None and refused_there is not None and there >= refused_there:
@@ -380,7 +380,8 @@ class Checker:
             or_(TrackerWatch.item_id == item.id, TrackerWatch.other_id == item.id)))
         detail = session.get(TrackerDetail, item.id)
         ids = [watch.item_id, watch.other_id] if watch is not None and watch.other_id else [item.id]
-        lowest = session.scalar(select(func.min(TrackerPrice.price)).where(TrackerPrice.item_id.in_(ids)))
+        lowest, highest = session.execute(select(func.min(TrackerPrice.price), func.max(TrackerPrice.price)).where(TrackerPrice.item_id.in_(ids))).one()
+        lowest = None if lowest == highest else lowest  # A price that never moved is no low one.
         item = session.get(TrackerItem, ids[0]) or item
         return watch, item, lowest, detail and detail.data.get('seller')
 

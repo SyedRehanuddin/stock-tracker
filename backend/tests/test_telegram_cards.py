@@ -93,9 +93,46 @@ def test_a_product_without_a_target_offers_prices_at_once():
     assert 'What do you want to pay?' not in cards.product(product(target=None, available=False), good()).text
 
 
-def test_an_advertised_price_it_never_had_is_not_shown():
-    assert '<s>₹9,999</s>' in cards.product(product(list_price=D('9999')), good()).text
-    assert '9,999' not in cards.product(product(list_price=D('9999')), good(list_price_seen=False)).text
+def test_the_shops_crossed_out_price_is_not_shown():
+    assert '9,999' not in cards.product(product(list_price=D('9999')), good()).text
+
+
+def test_targets_far_below_every_price_are_not_offered():
+    assert '20% less' not in str(pressed(cards.target(product(), good()))) and '20% less' in str(pressed(cards.target(product())))
+
+
+def test_two_colours_keep_different_names_on_short_buttons():
+    names = [f'Apple iPhone 17 256GB Storage Smartphone | 5G ({colour})' for colour in ('Black', 'Mist Blue')]
+    first, second = [pressed(cards.products([product(name=name)], 5, 'https://x'))[0] for name in names]
+    assert first.endswith('…, Black') and second.endswith('…, Mist Blue') and max(len(first), len(second)) <= cards.BUTTON + 3
+    assert cards.short_name('Buds (Pack of 2, Black)', 'B0TESTAAA1') == 'Buds'
+
+
+def test_what_just_happened_is_said_first_and_leaves_no_gap():
+    assert cards.product(product(), None, 'Target saved: ₹4,099.').text.startswith('<i>Target saved: ₹4,099.</i>\n\n<b>Buds 4 Pro</b>')
+    for more in ({}, {'checked_at': None, 'price': None, 'failed_checks': 1}, {'available': False, 'paused': True}):
+        assert '\n\n\n' not in cards.product(product(**more), None, 'x').text
+    assert 'No price yet.' in cards.product(product(checked_at=None, price=None, failed_checks=1)).text
+    assert 'You get a message' not in cards.product(product(available=False, paused=True)).text
+
+
+def test_an_alert_compares_with_the_target_and_the_other_shop():
+    def said(price, *more, lowest=None, reason='Back in stock'):
+        text = checker.alert_text(reason, 'B0TESTAAA1', 'Buds', D(price), D('4100'), '700001', False, more)
+        return cards.alert(text, SimpleNamespace(id=uuid4()), product(), lowest, None).text
+    assert '₹99.50 above your target of ₹4,100' in said('4199.50') and 'Exactly at your target of ₹4,100' in said('4100')
+    assert said('4000').startswith('🟢') and '₹100 below your target' in said('4000') and not said('4200').startswith('🟢')
+    assert 'On Flipkart: ₹4,250, ₹250 more' in said('4000', 'On Flipkart: ₹4,250.00')
+    assert 'On Flipkart: ₹3,900, but not for your PIN code' in said('4000', 'On Flipkart: ₹3,900.00, but not for your PIN code')
+    assert 'Not confirmed for PIN 700001.' in said('4000') and 'the lowest price so far' in said('4000', lowest=D('4000')) and 'Lowest so far: ₹3,900' in said('4000', lowest=D('3900'))
+    unknown = cards.alert(checker.alert_text('Price dropped', 'B0TESTAAA1', 'Buds | Black', D('90'), None, None, False), None, None, None, None)
+    assert unknown.text.startswith('<b>The price dropped: ₹90</b>\nBuds') and 'https' not in unknown.text and unknown.photo is None
+
+
+def test_the_weekly_summary_starts_with_what_there_is_to_buy():
+    text = 'Your week\n2 products\n\nBuds\n₹90, no change this week. {}\n\nMouse\n₹80, no change this week. ₹5 above your target.'
+    assert cards.week(text.format('At your target.'), None).text.startswith('<b>Your week: one to buy</b>\n\n🟢 <b>Buds</b>')
+    assert cards.week(text.format('₹1 above your target.'), None).text.startswith('<b>Your week: nothing to buy yet</b>')
 
 
 def test_the_list_starts_with_what_is_closest_to_buying():
@@ -104,7 +141,7 @@ def test_the_list_starts_with_what_is_closest_to_buying():
     assert 'All 5 places are used' in cards.products(kinds + kinds[:1], 5, 'https://x').text
 
 
-@pytest.mark.parametrize('before, after, words', [({}, {}, 'still the same'), ({'price': D('4799')}, {}, 'It was ₹4,799 before.'),
+@pytest.mark.parametrize('before, after, words', [({}, {}, 'still the same'), ({'price': D('4799')}, {}, '₹200 less than at the last check.'),
     ({'available': False}, {}, 'back in stock'), ({}, {'available': False}, 'It sold out'), ({'checked_at': None, 'price': None}, {}, 'From now on')])
 def test_a_check_says_what_it_found(before, after, words):
     assert words in cards.checked(product(**before), product(**after))
@@ -132,8 +169,8 @@ def test_an_alert_about_something_bought_has_its_photo_and_no_dead_buttons():
 
 
 @pytest.mark.parametrize('reason, headline', [('At or below your target price', 'Buy it'), ('Back in stock', 'Back in stock'),
-    ('Price dropped', 'The price dropped'), ('Cheaper than you paid', 'Cheaper than you paid'), ('New seller', 'New seller'),
-    ('Lowest price in the 9 days we have checked', 'Lowest price in the 9 days we have checked')])
+    ('Price dropped', 'The price dropped'), ('Cheaper than you paid', 'Cheaper than you paid'),
+    ('Lowest price so far', 'Lowest price so far')])
 def test_the_price_joins_the_headline_only_in_the_chat(reason, headline):
     """The Updates page reads the saved text, whose first line must stay the bare reason."""
     saved = checker.alert_text(reason, 'B0TESTAAA1', 'Buds 4 Pro', D('4099'), D('4100'), None, False)

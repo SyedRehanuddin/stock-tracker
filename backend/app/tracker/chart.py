@@ -46,6 +46,12 @@ class Pen:
         self.draw.line([(x * FINE, y * FINE) for x, y in points], INK, width * FINE, joint='curve')
 
 
+def fitting(pen, words, size, weight, width, room):
+    """The largest size up to `size` at which the words fit in one line."""
+    length = pen.length(words, size, weight, width)
+    return size if length <= room else int(size * room / length)
+
+
 def plain_name(name):
     """Without the letters and signs the font does not have."""
     return ' '.join(''.join(c for c in name if ord(c) < 0x180 or c in '–—’‘“”').split())
@@ -70,7 +76,8 @@ def draw(product, points, shops=()):
     tone, words, _ = answer(product)
     image = Image.new('RGB', (WIDTH * FINE, HEIGHT * FINE), TONES[tone])
     pen = Pen(image)
-    pen.text(SIDE, 92, plain_name(short_name(product.name, product.asin)), 38, 600)
+    name = plain_name(short_name(product.name, product.asin))
+    pen.text(SIDE, 92, name, fitting(pen, name, 38, 600, 100, WIDTH - 2 * SIDE), 600)
     pen.text(SIDE - 6, 226, words, 136, 900, {'buy': 125, 'near': 112, 'wait': 84}.get(tone, 80))
     facts = [(f'Now{at_shop(product)}' if product.available else 'Last price', product.price), ('Target', product.target), ('Lowest', min(p.price for p in points if p.price is not None))]
     for index, (name, value) in enumerate((name, value) for name, value in facts if value is not None):

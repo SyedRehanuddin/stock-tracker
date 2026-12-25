@@ -231,7 +231,7 @@ def test_pin_checks_move_from_clair_to_asa_and_then_to_an_honest_message(world, 
     world.internet.price = 900
     world.run()
     assert world.internet.count('api.clair.im') == world.internet.count('api.amazonscraperapi.com') == 1
-    assert 'not confirmed for your PIN' in world.internet.messages[1][1]
+    assert 'Not confirmed for PIN' in world.internet.messages[1][1]
 
 
 def test_the_monthly_pin_service_goes_first_and_clair_stands_in(world, monkeypatch):
@@ -265,7 +265,7 @@ def test_flipkart_is_asked_whether_it_delivers_to_the_pin(world, monkeypatch):
     monkeypatch.setattr(limits, 'SERPAPI_PER_USER', 2)
     world.internet.price = 900
     world.run()
-    assert f'Price not confirmed for your PIN ({PIN})' in world.internet.messages[1][1] and world.internet.count('serpapi.com') == 2
+    assert f'Not confirmed for PIN {PIN}.' in world.internet.messages[1][1] and world.internet.count('serpapi.com') == 2
 
 
 def test_checks_stop_before_the_free_credits_run_out(world, monkeypatch):

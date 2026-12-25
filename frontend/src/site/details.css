@@ -19,7 +19,7 @@
 .full h2, .pair h2, .specs h2, .versions h2 { font-size: clamp(1.556rem, 2.8vw, 2.222rem); }
 .full-wait { font-size: 1.111rem; color: var(--soft); }
 .gallery { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.gallery-big { display: block; width: 100%; aspect-ratio: 1; padding: 5%; border: 1px solid var(--line); border-radius: 18px; background: #fff; object-fit: contain; }
+.gallery-big { display: block; width: 100%; aspect-ratio: 1; max-height: max(340px, 76svh); padding: 5%; border: 1px solid var(--line); border-radius: 18px; background: #fff; object-fit: contain; }
 .gallery-small { display: flex; flex-wrap: wrap; gap: 12px; padding: 6px; margin-inline: -6px; }
 .gallery-small li { width: 68px; } .gallery-small button { display: block; width: 100%; aspect-ratio: 1; padding: 5px; border: 2px solid var(--line); border-radius: 10px; background: #fff; }
 .gallery-small button[aria-pressed='true'] { border-color: transparent; box-shadow: 0 0 0 3px var(--page), 0 0 0 6px var(--text); }
