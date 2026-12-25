@@ -1,14 +1,25 @@
 import { AuthError } from './browser-auth';
 import type { TrackerMethod } from './tracker-paths';
 
+/** One of the two shops of a compared product. */
+export interface AtShop {
+  asin: string; url: string; price: number | null; list_price: number | null; available: boolean | null; checked_at: string | null; failed_checks: number;
+  /** An old price is shown, but never called the cheaper one. */ fresh: boolean; /** The colour or size, when the shop names it. */ chosen: [string, string][];
+}
+/** With two shops, the code, address, price and stock are those of the better one. Name and photo stay the same. */
 export interface Product {
   id: string; asin: string; url: string; name: string | null; image_url: string | null;
   price: number | null; list_price: number | null; available: boolean | null;
   rating: number | null; ratings_count: number | null; checked_at: string | null; failed_checks: number;
   lowest: number | null; highest: number | null; pin: string | null; target: number | null; /** No messages about it. The price is still checked. */ paused: boolean;
   /** The code in the address of its public page, while there is one. */ share: string | null;
+  /** Both, the first one first. Empty while it is followed at one shop. */ shops: AtShop[];
 }
 export interface Point { checked_at: string; price: number | null; available: boolean }
+/** The prices at one shop. */
+export interface Line { asin: string; points: Point[] }
+/** What the link of the second shop leads to, before the person says that it is the same. */
+export interface Match { asin: string; url: string; name: string | null; image_url: string | null; price: number | null; available: boolean | null; chosen: [string, string][]; doubts: string[]; /** On the list as a product of its own. */ followed: boolean }
 /** early: too few days to say. none: there is no price now. */
 export type PriceKind = 'early' | 'lowest' | 'low' | 'usual' | 'high' | 'none';
 export interface GoodPrice { kind: PriceKind; days: number; days_needed: number; usual: number | null; lowest: number | null; highest: number | null; /** Whether it ever cost as much as the crossed-out price. */ list_price_seen: boolean | null; /** A lower price it really had, on `target_days` days. */ target: number | null; target_days: number | null }
@@ -20,6 +31,7 @@ export interface Details {
   checked_at: string | null; photos: string[]; features: string[]; specs: [string, string][]; /** People who gave 1, 2, 3, 4 and 5 stars. */ stars: number[] | null;
   bought: number | null; rank: { place: number; name: string } | null; seller: string | null; sellers: number | null; delivery: string[];
   options: { asin: string; name: string }[]; more: More | null; good_price: GoodPrice;
+  /** The colour or size of a Flipkart product, when it names it. */ chosen: [string, string][]; /** Clothes and shoes: Flipkart does not say which size this is. */ size_unknown: boolean; /** The product all of this is from. Only the good price is about both shops. */ source: string;
 }
 /** Something the person bought. usual, lowest and highest come from the prices saved until that day. */
 export interface Purchase {
@@ -30,10 +42,10 @@ export interface Purchase {
 export type UpdateKind = 'price' | 'sold-out' | 'back' | 'seller' | 'alert';
 export interface Update {
   kind: UpdateKind; at: string; product_id: string | null; name: string | null; before: number | null; after: number | null;
-  seller_before: string | null; seller: string | null; text: string | null; status: 'sent' | 'waiting' | 'not-sent' | null; /** How a message was sent. */ by: ('telegram' | 'email')[];
+  seller_before: string | null; seller: string | null; text: string | null; /** Where it happened, for a product at two shops. */ shop: string | null; status: 'sent' | 'waiting' | 'not-sent' | null; /** How a message was sent. */ by: ('telegram' | 'email')[];
 }
 /** A public page: everything anyone with the link may see. */
-export interface Shared { product: Product; points: Point[]; details: Details }
+export interface Shared { product: Product; points: Point[]; details: Details; /** Each shop by itself, when there are two. */ lines: Line[] }
 export interface ProductList { items: Product[]; capacity: number; telegram_linked: boolean; email_alerts: boolean; /** Whether this site can send email at all. */ email_ready: boolean }
 export interface WatchSettings { pin?: string | null; target?: string | null; paused?: boolean }
 /** What a person hears about besides their target and restocks. Quiet hours are whole hours in India, both set or neither. */
@@ -61,6 +73,14 @@ const code = /^(?:[A-Z0-9]{10}|itm[a-z0-9]{13}(?:-[A-Z0-9]{16})?)$/;
 /** The code alone says which shop a product is from. */
 export const shopOf = (asin: string) => asin.startsWith('itm') ? 'Flipkart' as const : 'Amazon' as const;
 const address = (asin: string) => shopOf(asin) === 'Flipkart' ? 'https://www.flipkart.com/product/p/' + asin.replace('-', '?pid=') : 'https://www.amazon.in/dp/' + asin;
+/** The one place that knows where a PIN code can be checked. */
+const PIN_SHOPS: readonly string[] = ['Amazon'];
+export const pinChecked = (asin: string) => PIN_SHOPS.includes(shopOf(asin));
+export const pinCheckedLink = (link: string) => PIN_SHOPS.includes(/flipkart\./i.test(link) ? 'Flipkart' : 'Amazon');
+/** Every code a product is followed under. */
+export const codesOf = ({ asin, shops }: Pick<Product, 'asin' | 'shops'>) => shops.length ? shops.map(shop => shop.asin) : [asin];
+/** Changes with every check at any of its shops. */
+export const checksOf = ({ checked_at, shops }: Pick<Product, 'checked_at' | 'shops'>) => shops.length ? shops.map(shop => shop.checked_at).join() : checked_at;
 /** Only the shops' own picture hosts are shown. Anything else falls back to a drawing. */
 export function photoUrl(value: string | null): string | null {
   if (!value) return null;
@@ -71,6 +91,18 @@ export function photoUrl(value: string | null): string | null {
   } catch { return null; }
 }
 const shareCode = (value: unknown): string | null => typeof value === 'string' && /^[A-Za-z0-9]{22}$/.test(value) ? value : null;
+const chosen = (value: unknown): [string, string][] => listOf(value ?? [], row => { const pair = listOf(row, line); if (pair.length !== 2) throw unexpected(); return [pair[0], pair[1]]; });
+const known = (value: unknown): string => { if (typeof value !== 'string' || !code.test(value)) throw unexpected(); return value; };
+function atShop(value: unknown): AtShop {
+  if (!record(value) || typeof value.fresh !== 'boolean' || value.available !== null && typeof value.available !== 'boolean') throw unexpected();
+  const asin = known(value.asin);
+  return { asin, url: address(asin), price: number(value.price), list_price: number(value.list_price), available: value.available, checked_at: value.checked_at === null ? null : time(value.checked_at), failed_checks: number(value.failed_checks) ?? 0, fresh: value.fresh, chosen: chosen(value.chosen) };
+}
+function match(value: unknown): Match {
+  if (!record(value) || typeof value.followed !== 'boolean' || value.available !== null && typeof value.available !== 'boolean') throw unexpected();
+  const asin = known(value.asin);
+  return { asin, url: address(asin), name: words(value.name), image_url: photoUrl(words(value.image_url)), price: number(value.price), available: value.available, chosen: chosen(value.chosen), doubts: listOf(value.doubts, line), followed: value.followed };
+}
 export function product(value: unknown): Product {
   if (!record(value) || typeof value.id !== 'string' || !new RegExp(`^${id}$`, 'i').test(value.id) || typeof value.asin !== 'string' || !code.test(value.asin) ||
       value.available !== null && typeof value.available !== 'boolean' || typeof value.failed_checks !== 'number') throw unexpected();
@@ -78,7 +110,7 @@ export function product(value: unknown): Product {
     id: value.id, asin: value.asin, url: address(value.asin), name: words(value.name), image_url: photoUrl(words(value.image_url)),
     price: number(value.price), list_price: number(value.list_price), available: value.available, rating: number(value.rating),
     ratings_count: number(value.ratings_count), checked_at: value.checked_at === null ? null : time(value.checked_at), failed_checks: value.failed_checks,
-    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true, share: shareCode(value.share),
+    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true, share: shareCode(value.share), shops: listOf(value.shops ?? [], atShop),
   };
 }
 function productList(value: unknown): ProductList {
@@ -92,6 +124,7 @@ function points(value: unknown): Point[] {
     return { checked_at: time(row.checked_at), price: number(row.price), available: row.available };
   });
 }
+const lines = (value: unknown): Line[] => listOf(value ?? [], row => { if (!record(row)) throw unexpected(); return { asin: known(row.asin), points: points(row.points) }; });
 function listOf<T>(value: unknown, read: (row: unknown) => T): T[] {
   if (!Array.isArray(value)) throw unexpected();
   return value.map(read);
@@ -138,6 +171,7 @@ function details(value: unknown): Details {
     features: listOf(value.features, line), specs: listOf(value.specs, row => { const pair = listOf(row, line); if (pair.length !== 2) throw unexpected(); return [pair[0], pair[1]]; }),
     stars, bought: number(value.bought), rank: rank && { place: amount(rank.place), name: line(rank.name) }, seller: words(value.seller), sellers: number(value.sellers),
     delivery: listOf(value.delivery, line), options: listOf(value.options, row => { if (!record(row) || !/^[A-Z0-9]{10}$/.test(line(row.asin))) throw unexpected(); return { asin: line(row.asin), name: line(row.name) }; }),
+    chosen: chosen(value.chosen), size_unknown: value.size_unknown === true, source: words(value.source ?? '') ?? '',
     more: more(value.more), good_price: { kind: oneOf(good.kind, ['early', 'lowest', 'low', 'usual', 'high', 'none']), days: amount(good.days), days_needed: amount(good.days_needed), usual: number(good.usual), lowest: number(good.lowest), highest: number(good.highest), list_price_seen: good.list_price_seen, target: number(good.target ?? null), target_days: number(good.target_days ?? null) },
   };
 }
@@ -145,7 +179,7 @@ function update(value: unknown): Update {
   if (!record(value)) throw unexpected();
   return {
     kind: oneOf(value.kind, ['price', 'sold-out', 'back', 'seller', 'alert']), at: time(value.at), product_id: words(value.product_id), name: words(value.name),
-    before: number(value.before), after: number(value.after), seller_before: words(value.seller_before), seller: words(value.seller), text: words(value.text),
+    before: number(value.before), after: number(value.after), seller_before: words(value.seller_before), seller: words(value.seller), text: words(value.text), shop: words(value.shop ?? null),
     status: value.status === null ? null : oneOf(value.status, ['sent', 'waiting', 'not-sent'] as const),
     by: value.by === undefined ? [] : listOf(value.by, way => oneOf(way, ['telegram', 'email'] as const)),
   };
@@ -161,7 +195,7 @@ function choices(value: unknown): AlertChoices {
 export function shared(value: unknown): Shared {
   if (!record(value) || !record(value.product)) throw unexpected();
   const nobody = { id: '00000000-0000-4000-8000-000000000000', failed_checks: 0, pin: null, target: null, paused: false, share: null };
-  return { product: product({ ...value.product, ...nobody }), points: points(value.points), details: details(value.details) };
+  return { product: product({ ...value.product, ...nobody }), points: points(value.points), details: details(value.details), lines: lines(value.lines) };
 }
 export function createTracker(send: TrackerSend) {
   const at = (watch: string) => '/api/tracker/products/' + watch;
@@ -176,7 +210,12 @@ export function createTracker(send: TrackerSend) {
     check: async (watch: string) => product(await send('POST', at(watch) + '/check')),
     share: async (watch: string) => product(await send('POST', at(watch) + '/share')),
     unshare: async (watch: string) => product(await send('DELETE', at(watch) + '/share')),
-    buy: async (watch: string, paid: string) => purchase(await send('POST', at(watch) + '/bought', { paid })),
+    /** Read what the link of the other shop leads to. Nothing changes yet. */
+    match: async (watch: string, link: string) => match(await send('POST', at(watch) + '/shops/find', { product: link })),
+    join: async (watch: string, asin: string) => product(await send('POST', at(watch) + '/shops', { asin })),
+    leave: async (watch: string, asin: string) => product(await send('DELETE', at(watch) + '/shops/' + asin)),
+    lines: async (watch: string, signal?: AbortSignal) => lines(await send('GET', at(watch) + '/shops', undefined, signal)),
+    buy: async (watch: string, paid: string, asin?: string) => purchase(await send('POST', at(watch) + '/bought', asin ? { paid, asin } : { paid })),
     bought: async (signal?: AbortSignal) => listOf(await send('GET', '/api/tracker/bought', undefined, signal), purchase),
     correct: async (bought: string, paid: string) => purchase(await send('PATCH', '/api/tracker/bought/' + bought, { paid })),
     forget: async (bought: string) => { await send('DELETE', '/api/tracker/bought/' + bought); },

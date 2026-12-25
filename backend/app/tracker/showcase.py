@@ -17,15 +17,21 @@ PRODUCTS = (
     'B0CX5B4N1N',  # JBL Go 4 speaker, blue
     'B0G2GMN6Y6',  # EvoFox Katana S Mini keyboard
 )
+# The same product at the other shop, so that the demo can compare one. Both names and prices were read on 24 December 2026.
+ALSO_AT = {'B0G2GMN6Y6': 'itm6e0713f41715b-ACCHHYDBRWKWFUFN'}
 REMEMBER = 300  # Seconds. Anyone can open the demo, and each look would wake the free database.
 
 _lock = Lock()
 
 
+def codes():
+    return *PRODUCTS, *(ALSO_AT[asin] for asin in PRODUCTS if asin in ALSO_AT)
+
+
 def keep(session):
     """Make sure they exist. The first scheduled run after an update then reads their first price."""
     if PRODUCTS:
-        session.execute(insert(TrackerItem).values([{'asin': asin} for asin in PRODUCTS])
+        session.execute(insert(TrackerItem).values([{'asin': asin} for asin in codes()])
                         .on_conflict_do_nothing(index_elements=[TrackerItem.asin]))
 
 

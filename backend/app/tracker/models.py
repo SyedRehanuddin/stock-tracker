@@ -76,10 +76,14 @@ class TrackerWatch(IdentityMixin, CreatedMixin, Base):
         UniqueConstraint('user_id', 'item_id', name='uq_tracker_watches_user_item'),
         CheckConstraint("pin IS NULL OR pin ~ '^[1-9][0-9]{5}$'", name='pin'),
         CheckConstraint('target_price IS NULL OR target_price > 0', name='target_price'),
+        CheckConstraint('other_id <> item_id', name='other_id'),
         Index('ix_tracker_watches_item_id', 'item_id'),
+        Index('ix_tracker_watches_other_id', 'other_id'),
     )
     user_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey(USER, ondelete='CASCADE'), nullable=False)
     item_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey(ITEM, ondelete='CASCADE'), nullable=False)
+    # The same product at the other shop, once the person said that it is the same. See compare.py.
+    other_id: Mapped[UUID | None] = mapped_column(Uuid(), ForeignKey(ITEM, ondelete='SET NULL'))
     pin: Mapped[str | None] = mapped_column(String(6))
     target_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     # Price of the last target alert, so the same price is not announced twice.

@@ -1,13 +1,15 @@
 """Signed-in API for tracked products, price history and Telegram linking."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from decimal import Decimal
+import re
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, or_, select, text
 
 from ..auth.dependencies import get_runtime, require_token
 from ..auth.service import AuthFailure
@@ -16,13 +18,13 @@ from ..database.models import AccountStatus, User
 from ..database.session import build_session_factory, session_scope
 from ..live_prices import ProductError, expand_short_link, parse_target
 from .. import mail
-from . import insight, limits, shops, telegram
+from . import compare, insight, limits, shops, telegram
 from .checker import KEEP_TRYING, SEND_ATTEMPTS, Checker, LimitReached, followed
 from .models import TrackerAlert, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerShare, TrackerTelegram, TrackerWatch
 from .providers import CheckFailed, http_client, load_keys
 
 router = APIRouter(prefix='/api/tracker', tags=['tracker'])
-HISTORY_LIMIT = 1500  # About a year at four checks a day.
+HISTORY_LIMIT = 1500  # About a year at four checks a day. For each shop.
 ADD_LOCK = 8382745128
 UPDATES_LIMIT = 100
 
@@ -44,7 +46,21 @@ class NewProduct(WatchSettings):
     product: str = Field(min_length=1, max_length=2048)
 
 
+class AtShop(BaseModel):
+    """One of the two shops of a compared product."""
+    asin: str
+    url: str
+    price: Decimal | None
+    list_price: Decimal | None
+    available: bool | None
+    checked_at: datetime | None
+    failed_checks: int
+    fresh: bool  # An old price is shown, but never called the cheaper one.
+    chosen: list[tuple[str, str]] = []  # The colour or size, when the shop names it
+
+
 class ProductView(BaseModel):
+    """With two shops, `asin`, `url`, the prices and the stock are those of the better one. Name and photo stay the same."""
     id: UUID
     asin: str
     url: str
@@ -63,6 +79,7 @@ class ProductView(BaseModel):
     target: Decimal | None
     paused: bool
     share: str | None  # The code in the address of its public page, while there is one.
+    shops: list[AtShop] = []  # Both, the first one first. Empty while there is only one.
 
 
 class PricePoint(BaseModel):
@@ -144,6 +161,9 @@ class Details(BaseModel):
     options: list[Option] = []
     brand: str | None = None
     path: list[str] = []
+    chosen: list[tuple[str, str]] = []  # The colour or size of a Flipkart product, when it names it
+    size_unknown: bool = False  # Clothes and shoes: Flipkart does not tell which size this is.
+    source: str = ''  # The product code all of this is from. Only the good price is about both shops.
     more: More | None = None
     good_price: GoodPrice
 
@@ -158,6 +178,7 @@ class Update(BaseModel):
     seller_before: str | None = None
     seller: str | None = None
     text: str | None = None
+    shop: str | None = None  # Where it changed, for a product that is followed at two shops
     status: Literal['sent', 'waiting', 'not-sent'] | None = None
     by: list[Literal['telegram', 'email']] = []  # How a message was sent.
 
@@ -219,8 +240,8 @@ def product_code(words):
     return code
 
 
-def pin_allowed(code, pin):
-    if pin is not None and shops.is_flipkart(code):
+def pin_allowed(pin, *codes):
+    if pin is not None and not any(map(shops.pin_checked, codes)):
         raise AuthFailure(422, 'PIN codes work only for Amazon products.')
 
 
@@ -232,33 +253,75 @@ def owned(session, user_id, watch_id):
     return row
 
 
+def both(session, watch, item):
+    """The product at its one or two shops, the first one first."""
+    other = session.get(TrackerItem, watch.other_id) if watch.other_id else None
+    return [item, other] if other else [item]
+
+
+def at_shops(session, items):
+    """Both shops for a page, or nothing when there is only one."""
+    if len(items) < 2:
+        return []
+    now, saved = utc_now(), {item.id: session.get(TrackerDetail, item.id) for item in items}
+    return [AtShop(asin=item.asin, url=shops.url(item.asin), price=item.price, list_price=item.list_price, available=item.available,
+        checked_at=item.checked_at, failed_checks=item.failures, fresh=compare.is_fresh(item, now),
+        chosen=saved[item.id].data.get('chosen', []) if saved[item.id] else []) for item in items]
+
+
+def price_range(session, items):
+    return session.execute(select(func.min(TrackerPrice.price), func.max(TrackerPrice.price))
+                           .where(TrackerPrice.item_id.in_([item.id for item in items]))).one()
+
+
 def views(session, rows):
-    ranges = {item_id: (low, high) for item_id, low, high in session.execute(
-        select(TrackerPrice.item_id, func.min(TrackerPrice.price), func.max(TrackerPrice.price))
-        .where(TrackerPrice.item_id.in_([item.id for _, item in rows])).group_by(TrackerPrice.item_id))}
     shared = dict(session.execute(select(TrackerShare.watch_id, TrackerShare.code)
                                   .where(TrackerShare.watch_id.in_([watch.id for watch, _ in rows]))).all())
-    return [ProductView(id=watch.id, asin=item.asin, url=shops.url(item.asin), name=item.name,
-        image_url=item.image_url, price=item.price, list_price=item.list_price, available=item.available,
-        rating=item.rating, ratings_count=item.ratings_count, checked_at=item.checked_at, failed_checks=item.failures,
-        lowest=ranges.get(item.id, (None, None))[0], highest=ranges.get(item.id, (None, None))[1],
-        pin=watch.pin, target=watch.target_price, paused=watch.paused,
-        share=shared.get(watch.id)) for watch, item in rows]
+    found = []
+    for watch, item in rows:
+        items = both(session, watch, item)
+        top, (low, high) = compare.best(items, utc_now()), price_range(session, items)
+        rated = next((i for i in items if i.rating is not None), item)
+        found.append(ProductView(id=watch.id, asin=top.asin, url=shops.url(top.asin), name=item.name or top.name,
+            image_url=item.image_url or top.image_url, price=top.price, list_price=top.list_price, available=top.available,
+            rating=rated.rating, ratings_count=rated.ratings_count, checked_at=top.checked_at, failed_checks=top.failures,
+            lowest=low, highest=high, pin=watch.pin, target=watch.target_price, paused=watch.paused,
+            share=shared.get(watch.id), shops=at_shops(session, items)))
+    return found
 
 
-def price_points(session, item):
-    rows = session.scalars(select(TrackerPrice).where(TrackerPrice.item_id == item.id)
-                           .order_by(TrackerPrice.checked_at.desc()).limit(HISTORY_LIMIT)).all()
-    return [PricePoint(checked_at=r.checked_at, price=r.price, available=r.available) for r in reversed(rows)]
+def saved_prices(session, item, since=None):
+    """(time, price or None), oldest first."""
+    rows = session.execute(select(TrackerPrice.checked_at, TrackerPrice.price).where(TrackerPrice.item_id == item.id,
+        *([TrackerPrice.checked_at > since] if since else [])).order_by(TrackerPrice.checked_at.desc()).limit(HISTORY_LIMIT)).all()
+    return [tuple(row) for row in reversed(rows)]
 
 
-def all_details(session, item):
-    rows = session.execute(select(TrackerPrice.checked_at, TrackerPrice.price).where(
-        TrackerPrice.item_id == item.id, TrackerPrice.checked_at > utc_now() - timedelta(days=insight.WINDOW_DAYS))
-        .order_by(TrackerPrice.checked_at)).all()
-    saved = session.get(TrackerDetail, item.id)
-    return Details(**(saved.data | {'checked_at': saved.checked_at} if saved else {}), good_price=insight.good_price(
-        rows, price=item.price, available=item.available, list_price=item.list_price))
+def best_prices(session, items, since=None):
+    rows = [saved_prices(session, item, since) for item in items]
+    return compare.together(*rows) if len(rows) > 1 else rows[0]
+
+
+def as_points(rows):
+    return [PricePoint(checked_at=at, price=price, available=price is not None) for at, price in rows]
+
+
+def price_points(session, items):
+    """With two shops, the best price at each moment."""
+    return as_points(best_prices(session, items))
+
+
+def all_details(session, items):
+    since = utc_now() - timedelta(days=insight.WINDOW_DAYS)
+    top = compare.best(items, utc_now())
+    reached = price_range(session, [top])[1] if len(items) > 1 else None
+    source = next((item for item in items if not shops.is_flipkart(item.asin)), items[0])  # Amazon's page tells more.
+    saved = session.get(TrackerDetail, source.id)
+    data = saved.data | {'checked_at': saved.checked_at} if saved else {}
+    clothes = shops.is_flipkart(source.asin) and re.search('clothing|footwear', next(iter(data.get('path', ())), ''), re.I)
+    return Details(**data, source=source.asin, size_unknown=bool(clothes) and 'Size' not in dict(data.get('chosen', ())),
+        good_price=insight.good_price(best_prices(session, items, since), price=top.price, available=top.available,
+                                      list_price=top.list_price, reached=reached))
 
 
 @router.get('/products', response_model=ProductList)
@@ -274,36 +337,54 @@ def products(token: str = Depends(require_token), tracker: Service = Depends(ser
                            email_ready=tracker.site() is not None and mail.ready(tracker.keys()))
 
 
+def my_codes(session, user_id):
+    """Every product code this person follows, at either shop."""
+    return session.scalars(select(TrackerItem.asin).join(TrackerWatch, or_(TrackerWatch.item_id == TrackerItem.id,
+        TrackerWatch.other_id == TrackerItem.id)).where(TrackerWatch.user_id == user_id)).all()
+
+
+def named(session, asin, mine):
+    """A Flipkart link that named no colour or size means one that is followed already, if there is one."""
+    if not shops.is_flipkart(asin) or '-' in asin:
+        return asin
+    same = select(TrackerItem.asin).where(TrackerItem.asin.like(asin + '-%')).order_by(TrackerItem.asin.in_(mine).desc(), TrackerItem.created_at)
+    return session.scalar(same.limit(1)) or asin
+
+
+def room_for(session, asin):
+    # A closed account frees its places.
+    others = session.scalar(select(func.count()).select_from(TrackerItem).where(followed(), TrackerItem.asin != asin))
+    if others >= limits.PRODUCTS_IN_TOTAL:
+        raise AuthFailure(409, 'The site is watching as many products as its free checks allow. Try again later.')
+
+
+def new_item(session, asin):
+    if not limits.take(session, f'new-products:{utc_now():%Y-%m-%d}', limits.NEW_PRODUCTS_PER_DAY_ALL):
+        raise AuthFailure(429, 'The site has added as many new products as its free checks allow today. Try again tomorrow.')
+    item = TrackerItem(asin=asin)
+    session.add(item)
+    session.flush()
+    return item
+
+
 @router.post('/products', response_model=ProductView, status_code=201)
 def add(data: NewProduct, token: str = Depends(require_token), tracker: Service = Depends(service)):
     target = target_price(data.target)
     with tracker.scope() as session:  # Sign-in first: only members can make the server open a short link.
         tracker.user(session, token)
     asin = product_code(data.product)
-    pin_allowed(asin, data.pin)
+    pin_allowed(data.pin, asin)
     with tracker.scope() as session:
         session.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': ADD_LOCK})
         user_id = tracker.user(session, token, lock=True)
-        mine = session.scalars(select(TrackerItem.asin).join(TrackerWatch, TrackerWatch.item_id == TrackerItem.id)
-                               .where(TrackerWatch.user_id == user_id)).all()
-        if shops.is_flipkart(asin) and '-' not in asin:  # No colour or size was named, so one that is followed already will do.
-            same = select(TrackerItem.asin).where(TrackerItem.asin.like(asin + '-%')).order_by(TrackerItem.asin.in_(mine).desc(), TrackerItem.created_at)
-            asin = session.scalar(same.limit(1)) or asin
+        mine = my_codes(session, user_id)
+        asin = named(session, asin, mine)
         if asin in mine:
             raise AuthFailure(409, 'You’re already watching this product.')
-        if len(mine) >= limits.PRODUCTS_PER_USER:
+        if session.scalar(select(func.count()).select_from(TrackerWatch).where(TrackerWatch.user_id == user_id)) >= limits.PRODUCTS_PER_USER:
             raise AuthFailure(409, f'You can watch up to {limits.PRODUCTS_PER_USER} products. Remove one first.')
-        item = session.scalar(select(TrackerItem).where(TrackerItem.asin == asin))
-        # A closed account frees its places.
-        others = session.scalar(select(func.count()).select_from(TrackerItem).where(followed(), TrackerItem.asin != asin))
-        if others >= limits.PRODUCTS_IN_TOTAL:
-            raise AuthFailure(409, 'The site is watching as many products as its free checks allow. Try again later.')
-        if item is None:
-            if not limits.take(session, f'new-products:{utc_now():%Y-%m-%d}', limits.NEW_PRODUCTS_PER_DAY_ALL):
-                raise AuthFailure(429, 'The site has added as many new products as its free checks allow today. Try again tomorrow.')
-            item = TrackerItem(asin=asin)
-            session.add(item)
-            session.flush()
+        room_for(session, asin)
+        item = session.scalar(select(TrackerItem).where(TrackerItem.asin == asin)) or new_item(session, asin)
         watch = TrackerWatch(user_id=user_id, item_id=item.id, pin=data.pin, target_price=target)
         session.add(watch)
         session.flush()
@@ -317,7 +398,7 @@ def change(watch_id: UUID, data: Changes, token: str = Depends(require_token), t
         if 'target' in data.model_fields_set:
             watch.target_price = target_price(data.target)
         if 'pin' in data.model_fields_set:
-            pin_allowed(item.asin, data.pin)
+            pin_allowed(data.pin, *(found.asin for found in both(session, watch, item)))
             watch.pin = data.pin
         if 'paused' in data.model_fields_set:
             watch.paused = data.paused
@@ -337,15 +418,13 @@ def remove(watch_id: UUID, token: str = Depends(require_token), tracker: Service
 @router.get('/products/{watch_id}/history', response_model=list[PricePoint])
 def history(watch_id: UUID, token: str = Depends(require_token), tracker: Service = Depends(service)):
     with tracker.scope() as session:
-        _, item = owned(session, tracker.user(session, token), watch_id)
-        return price_points(session, item)
+        return price_points(session, both(session, *owned(session, tracker.user(session, token), watch_id)))
 
 
 @router.get('/products/{watch_id}/details', response_model=Details)
 def product_details(watch_id: UUID, token: str = Depends(require_token), tracker: Service = Depends(service)):
     with tracker.scope() as session:
-        _, item = owned(session, tracker.user(session, token), watch_id)
-        return all_details(session, item)
+        return all_details(session, both(session, *owned(session, tracker.user(session, token), watch_id)))
 
 
 @router.get('/updates', response_model=list[Update])
@@ -355,8 +434,12 @@ def updates(token: str = Depends(require_token), tracker: Service = Depends(serv
     start = now - timedelta(days=insight.WINDOW_DAYS)
     with tracker.scope() as session:
         user_id = tracker.user(session, token)
-        watched = {item.id: (watch, item) for watch, item in session.execute(select(TrackerWatch, TrackerItem)
-            .join(TrackerItem, TrackerItem.id == TrackerWatch.item_id).where(TrackerWatch.user_id == user_id))}
+        watched, mine = {}, {}
+        for watch, item in session.execute(select(TrackerWatch, TrackerItem)
+                .join(TrackerItem, TrackerItem.id == TrackerWatch.item_id).where(TrackerWatch.user_id == user_id)).all():
+            for found in both(session, watch, item):
+                watched[found.id] = watch, item, shops.shop(found.asin) if watch.other_id else None
+                mine[found.asin] = watch, item, watched[found.id][2]
         prices, sellers = {}, {}
         for row in session.execute(select(TrackerPrice.item_id, TrackerPrice.checked_at, TrackerPrice.price,
                 TrackerPrice.available).where(TrackerPrice.item_id.in_(watched), TrackerPrice.checked_at > start)
@@ -366,41 +449,49 @@ def updates(token: str = Depends(require_token), tracker: Service = Depends(serv
                 .where(TrackerFact.item_id.in_(watched), TrackerFact.checked_at > start).order_by(TrackerFact.checked_at)):
             sellers.setdefault(row[0], []).append(row[1:])
         found = []
-        for item_id, (watch, item) in watched.items():
+        for item_id, (watch, item, shop) in watched.items():
             for change in (*insight.price_changes(prices.get(item_id, ()), watch.created_at),
                            *insight.seller_changes(sellers.get(item_id, ()), watch.created_at)):
-                found.append(Update(product_id=watch.id, name=item.name, **change))
-        mine = {item.asin: (watch, item) for watch, item in watched.values()}
+                found.append(Update(product_id=watch.id, name=item.name, shop=shop, **change))
         for alert in session.scalars(select(TrackerAlert).where(TrackerAlert.user_id == user_id,
                 TrackerAlert.created_at > start).order_by(TrackerAlert.created_at.desc()).limit(UPDATES_LIMIT)):
-            watch, item = mine.get(insight.alert_product(alert.message), (None, None))
+            watch, item, shop = mine.get(insight.alert_product(alert.message), (None, None, None))
             reason, _, rest = alert.message.partition('\n')
             by = [way for way, at in (('telegram', alert.sent_at), ('email', alert.mailed_at)) if at]
             status = ('sent' if by else 'not-sent' if max(alert.attempts, alert.mail_attempts) >= SEND_ATTEMPTS
                       or alert.created_at < now - KEEP_TRYING else 'waiting')
             found.append(Update(kind='alert', at=alert.created_at, product_id=watch and watch.id,
-                                name=item.name if item else rest.partition('\n')[0] or None, text=reason, status=status, by=by))
+                                name=item.name if item else rest.partition('\n')[0] or None, text=reason, shop=shop,
+                                status=status, by=by))
         return sorted(found, key=lambda update: update.at, reverse=True)[:UPDATES_LIMIT]
+
+
+def look(checker, item_id):
+    """Read a price for a person who is waiting. Returns what to tell them when it did not work."""
+    try:
+        checker.check(item_id, limit=limits.BRIGHTDATA_CHECK_NOW_UNTIL)
+    except LimitReached as error:
+        return AuthFailure(503, f'{error}.')
+    except CheckFailed:
+        return AuthFailure(502, 'The price couldn’t be read right now. Try again later.')
+    return None
 
 
 @router.post('/products/{watch_id}/check', response_model=ProductView)
 def check_now(watch_id: UUID, token: str = Depends(require_token), tracker: Service = Depends(service)):
     with tracker.scope() as session:
         user_id = tracker.user(session, token)
-        _, item = owned(session, user_id, watch_id)
+        ids = [item.id for item in both(session, *owned(session, user_id, watch_id))]
         if not limits.take(session, f'check-now:{user_id}:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY):
             raise AuthFailure(429, f'You can use "Check now" {limits.CHECK_NOW_PER_DAY} times a day.')
-        if not limits.take(session, f'check-now:all:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY_ALL):
+        if not all([limits.take(session, f'check-now:all:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY_ALL) for _ in ids]):
             raise AuthFailure(429, 'Everyone together has used up today\'s "Check now". The next automatic check still comes.')
-        item_id = item.id
     with tracker.client() as client:
         checker = Checker(tracker.auth.engine, client, tracker.keys(), site=tracker.site())
-        try:
-            checker.check(item_id, limit=limits.BRIGHTDATA_CHECK_NOW_UNTIL)
-        except LimitReached as error:
-            raise AuthFailure(503, f'{error}.') from None
-        except CheckFailed:
-            raise AuthFailure(502, 'The price couldn’t be read right now. Try again later.') from None
+        with ThreadPoolExecutor(len(ids)) as pool:  # One answer can take a minute, so two shops are asked at once.
+            failed = [error for error in pool.map(lambda id: look(checker, id), ids) if error]
+        if len(failed) == len(ids):  # With two shops, one new price is worth showing.
+            raise failed[0]
         checker.deliver()
         checker.deliver_mail()
     with tracker.scope() as session:

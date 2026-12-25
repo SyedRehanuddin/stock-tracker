@@ -55,7 +55,7 @@ def test_historical_alert_delivery_prohibition_is_preserved():
         if table is None: continue
         constraint = next(c for c in table.constraints if str(c.name).endswith('_offline_only'))
         assert 'NOT delivery_allowed' in str(constraint.sqltext)
-        assert ('NATIVE_HTTPS' in str(constraint.sqltext)) == (revision in {'20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261028_0024','20261029_0025','20261027_0023','20261101_0026', '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033',m.REVISION})
+        assert ('NATIVE_HTTPS' in str(constraint.sqltext)) == (revision in {'20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261028_0024','20261029_0025','20261027_0023','20261101_0026', '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034',m.REVISION})
 
 
 def test_private_react_entry_is_explicit_and_local_only(tmp_path, monkeypatch):

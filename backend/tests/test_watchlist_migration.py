@@ -49,7 +49,7 @@ def test_new_revision_is_additive_and_revises_day6_without_rewriting():
     from backend.app.database import migrations as m
     config=m.alembic_config(output_buffer=StringIO())
     scripts=ScriptDirectory.from_config(config)
-    assert scripts.get_heads()==['20261224_0034']
+    assert scripts.get_heads()==['20261225_0035']
     assert scripts.get_revision('20261017_0003').down_revision=='20261017_0002'
     command.upgrade(config,'20261017_0002:20261017_0003',sql=True)
     sql=config.output_buffer.getvalue()

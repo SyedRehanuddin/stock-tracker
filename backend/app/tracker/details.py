@@ -96,6 +96,20 @@ def read(item):
     return {name: value for name, value in found.items() if value}
 
 
+def chosen(item):
+    """Which colour or size this is, in the shop's words. Flipkart lists them for all versions, in the same order as their codes."""
+    versions, names = item.get('variants'), item.get('variants_attributes')
+    if type(versions) is not list or type(names) is not list or len(versions) != len(names):
+        return []
+    for version, name in zip(versions, names):
+        if type(version) is dict and type(name) is dict and version.get('variant_id') and version['variant_id'] == item.get('variant_id'):
+            if version.get('sku') != name.get('sku_variant_option') or type(name.get('attributes_dict')) is not list:
+                return []
+            pairs = [(words(entry.get('key'), 40), words(entry.get('value'), 120)) for entry in name['attributes_dict'] if type(entry) is dict]
+            return [['Colour' if key == 'Color' else key, value] for key, value in pairs if key and value][:4]
+    return []
+
+
 def read_flipkart(item):
     """Its specifications arrive with names and values mixed up, so they are left out."""
     path = [entry.get('category') for entry in item['breadcrumbs'] if type(entry) is dict] if type(item.get('breadcrumbs')) is list else []
@@ -106,6 +120,7 @@ def read_flipkart(item):
         'seller': words(item.get('seller_name'), 200),
         'brand': words(item.get('brand'), 120),
         'path': lines(path, 9, 120)[1:],  # The first one is "Home".
+        'chosen': chosen(item),
     }
     return {name: value for name, value in found.items() if value}
 
@@ -164,7 +179,7 @@ def read_fuller(item):
 
 def merge(old, new):
     """Things that stay true are kept when a reply leaves them out; things that change are not."""
-    kept = {name: old[name] for name in ('photos', 'features', 'specs', 'stars', 'options', 'brand', 'path', 'more') if name in old}
+    kept = {name: old[name] for name in ('photos', 'features', 'specs', 'stars', 'options', 'brand', 'path', 'more', 'chosen') if name in old}
     result = kept | new
     if len(old.get('specs', ())) > len(new.get('specs', ())):
         result['specs'] = old['specs']  # Some replies hold only the first few rows.

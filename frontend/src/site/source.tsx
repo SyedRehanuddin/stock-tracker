@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useAuth } from '../app/auth';
 import { AuthError } from '../lib/browser-auth';
-import { shared, type Details, type Point, type Product, type ProductList, type Purchase, type Shared, type Update, type WatchSettings } from '../lib/tracker';
-import { demoHistory, demoProducts, enoughForDemo, liveDemo } from './demo-data';
+import { codesOf, shared, type Details, type Line, type Match, type Point, type Product, type ProductList, type Purchase, type Shared, type Update, type WatchSettings } from '../lib/tracker';
+import { demoHistory, demoLines, demoProducts, enoughForDemo, liveDemo } from './demo-data';
 import { demoDetails, demoUpdates } from './demo-details';
 
 /** The same pages run on the signed-in account and on the demo. Only this object differs. */
@@ -16,6 +16,8 @@ export interface Store {
   reload: () => void;
   history: (id: string, signal: AbortSignal) => Promise<Point[]>;
   details: (id: string, signal: AbortSignal) => Promise<Details>;
+  /** The prices at each of its two shops. */
+  lines: (id: string, signal: AbortSignal) => Promise<Line[]>;
   updates: (signal: AbortSignal) => Promise<Update[]>;
   add: (link: string, settings: WatchSettings) => Promise<Product>;
   change: (id: string, settings: WatchSettings) => Promise<Product>;
@@ -23,8 +25,12 @@ export interface Store {
   check: (id: string) => Promise<Product>;
   /** Make or stop the public page of a product. */
   share: (id: string, on: boolean) => Promise<Product>;
+  /** Compare it with another shop: look at the link, join it after a yes, or stop. */
+  match: (id: string, link: string) => Promise<Match>;
+  join: (id: string, asin: string) => Promise<Product>;
+  leave: (id: string, asin: string) => Promise<Product>;
   /** Moves a product from the list to the bought ones. */
-  buy: (id: string, paid: string) => Promise<Purchase>;
+  buy: (id: string, paid: string, asin?: string) => Promise<Purchase>;
   bought: (signal: AbortSignal) => Promise<Purchase[]>;
   correct: (id: string, paid: string) => Promise<Purchase>;
   forget: (id: string) => Promise<void>;
@@ -65,21 +71,26 @@ export function AccountStore({ children }: { children: ReactNode }) {
   }, [reload]);
   const history = useCallback((id: string, signal: AbortSignal) => guard(tracker.history(id, signal)), [guard, tracker]);
   const details = useCallback((id: string, signal: AbortSignal) => guard(tracker.details(id, signal)), [guard, tracker]);
+  const lines = useCallback((id: string, signal: AbortSignal) => guard(tracker.lines(id, signal)), [guard, tracker]);
   const updates = useCallback((signal: AbortSignal) => guard(tracker.updates(signal)), [guard, tracker]);
   const bought = useCallback((signal: AbortSignal) => guard(tracker.bought(signal)), [guard, tracker]);
   const store = useMemo<Store>(() => ({
     demo: false, sample: false, base: '#/products', list, error, reload,
-    history, details, updates,
+    history, details, lines, updates,
     add: async (link, settings) => { const next = await guard(tracker.add(link, settings)); setList(old => old && { ...old, items: [...old.items, next] }); return next; },
     change: async (id, settings) => { const next = await guard(tracker.change(id, settings)); setList(old => swap(old, next)); return next; },
     remove: async id => { await guard(tracker.remove(id)); setList(old => old && { ...old, items: old.items.filter(item => item.id !== id) }); },
     check: async id => { const next = await guard(tracker.check(id)); setList(old => swap(old, next)); return next; },
     share: async (id, on) => { const next = await guard(on ? tracker.share(id) : tracker.unshare(id)); setList(old => swap(old, next)); return next; },
+    match: (id, link) => guard(tracker.match(id, link)),
+    // If the other one was on the list by itself, the two rows become one.
+    join: async (id, asin) => { const next = await guard(tracker.join(id, asin)); setList(old => old && { ...old, items: old.items.filter(item => item.id === id || !codesOf(item).includes(asin)).map(item => item.id === id ? next : item) }); return next; },
+    leave: async (id, asin) => { const next = await guard(tracker.leave(id, asin)); setList(old => swap(old, next)); return next; },
     bought, correct: (id, paid) => guard(tracker.correct(id, paid)), forget: id => guard(tracker.forget(id)),
-    buy: async (id, paid) => { const next = await guard(tracker.buy(id, paid)); setList(old => old && { ...old, items: old.items.filter(item => item.id !== id) }); return next; },
+    buy: async (id, paid, asin) => { const next = await guard(tracker.buy(id, paid, asin)); setList(old => old && { ...old, items: old.items.filter(item => item.id !== id) }); return next; },
     setTelegram: linked => setList(old => old && { ...old, telegram_linked: linked }),
     setEmail: on => setList(old => old && { ...old, email_alerts: on }),
-  }), [list, error, reload, history, details, updates, bought, guard, tracker]);
+  }), [list, error, reload, history, details, lines, updates, bought, guard, tracker]);
   return <StoreContext value={store}>{children}</StoreContext>;
 }
 
@@ -108,14 +119,14 @@ export function DemoStore({ children, open }: { children: ReactNode; open: boole
     return () => controller.abort();
   }, [waiting]);
   // These stay the same while a target moves, so the graphs are not read again.
-  const { sample, start, pointsOf, history, details } = useMemo(() => {
+  const { sample, start, pointsOf, history, details, lines } = useMemo(() => {
     const real = new Map((live ?? []).map(entry => [entry.product.id, entry])), pointsOf = (id: string) => real.get(id)?.points ?? demoHistory(id);
-    return { sample: !real.size, start: real.size ? live!.map(entry => entry.product) : demoProducts, pointsOf, history: async (id: string) => pointsOf(id), details: async (id: string) => real.get(id)?.details ?? demoDetails(id) };
+    return { sample: !real.size, start: real.size ? live!.map(entry => entry.product) : demoProducts, pointsOf, history: async (id: string) => pointsOf(id), details: async (id: string) => real.get(id)?.details ?? demoDetails(id), lines: async (id: string) => real.get(id)?.lines ?? demoLines(id) };
   }, [live]);
   const store = useMemo<Store>(() => ({
     demo: true, sample, base: '#/demo', list: items && { items, capacity: start.length, telegram_linked: true, email_alerts: false, email_ready: false }, error: '', reload: () => setItems(start),
-    history, details, updates: async () => demoUpdates(items ?? [], pointsOf, sample),
-    add: refuse, check: refuse, share: refuse, buy: refuse, correct: refuse, forget: refuse, bought: async () => [],
+    history, details, lines, updates: async () => demoUpdates(items ?? [], pointsOf, sample),
+    add: refuse, check: refuse, share: refuse, match: refuse, join: refuse, leave: refuse, buy: refuse, correct: refuse, forget: refuse, bought: async () => [],
     change: async (id, settings) => {
       const current = items?.find(item => item.id === id);
       if (!current) throw new AuthError('not-found', 'This product isn’t in the demo.');
@@ -125,6 +136,6 @@ export function DemoStore({ children, open }: { children: ReactNode; open: boole
     },
     remove: async id => { setItems(old => old && old.filter(item => item.id !== id)); },
     setTelegram: () => {}, setEmail: () => {},
-  }), [items, sample, start, pointsOf, history, details]);
+  }), [items, sample, start, pointsOf, history, details, lines]);
   return <StoreContext value={store}>{children}</StoreContext>;
 }

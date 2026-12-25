@@ -13,8 +13,9 @@ TARGET_DAYS = Decimal('.1')  # A suggested price was reached on at least one day
 CLOSE = Decimal('.03')  # Within 3% of the usual price is the usual price.
 
 
-def good_price(rows, *, price, available, list_price):
-    """rows: (checked_at, price) of the last 90 days, oldest first. Uses one price per day in India."""
+def good_price(rows, *, price, available, list_price, reached=None):
+    """rows: (checked_at, price) of the last 90 days, oldest first. Uses one price per day in India.
+    reached: the highest price at the shop that names the list price, when the rows are from two shops."""
     daily = {at.astimezone(INDIA).date(): paid for at, paid in rows if paid is not None}
     seen = [paid for _, paid in rows if paid is not None]
     answer = {'kind': 'none', 'days': len(daily), 'days_needed': DAYS_NEEDED, 'usual': None, 'lowest': None,
@@ -26,7 +27,7 @@ def good_price(rows, *, price, available, list_price):
     if not early:
         usual = answer['usual'] = Decimal(median(daily.values())).quantize(Decimal('.01'))
         if list_price is not None:
-            answer['list_price_seen'] = max(seen) >= list_price
+            answer['list_price_seen'] = (reached or max(seen)) >= list_price
     if not available or price is None:
         return answer
     if not early and (found := fair_target(rows, price)):

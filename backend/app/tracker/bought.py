@@ -10,15 +10,19 @@ from sqlalchemy import func, select
 from ..auth.dependencies import require_token
 from ..auth.service import AuthFailure
 from ..database.base import utc_now
-from . import limits, shops
+from . import compare, limits, shops
 from .models import TrackerItem, TrackerPurchase
-from .routes import Body, Service, all_details, owned, service, target_price
+from .routes import Body, Service, all_details, both, owned, service, target_price
 
 router = APIRouter(prefix='/api/tracker', tags=['tracker'])
 
 
 class Paid(Body):
     paid: str = Field(min_length=1, max_length=20)
+
+
+class Bought(Paid):
+    asin: str | None = Field(default=None, max_length=33)  # At which of the two shops. Without it, the better one now.
 
 
 class Purchase(BaseModel):
@@ -65,7 +69,7 @@ def mine(session, user_id, purchase_id):
 
 
 @router.post('/products/{watch_id}/bought', response_model=Purchase, status_code=201)
-def buy(watch_id: UUID, data: Paid, token: str = Depends(require_token), tracker: Service = Depends(service)):
+def buy(watch_id: UUID, data: Bought, token: str = Depends(require_token), tracker: Service = Depends(service)):
     """Move a product from the watched ones to the bought ones, which frees its place."""
     paid = amount(data.paid)
     with tracker.scope() as session:
@@ -76,7 +80,11 @@ def buy(watch_id: UUID, data: Paid, token: str = Depends(require_token), tracker
             raise AuthFailure(409, f'The list holds {limits.BOUGHT_PER_USER} purchases. Remove an old one first.')
         # Each followed purchase costs checks like a watched product, so there are as many at once.
         followed = session.scalar(select(func.count()).select_from(TrackerPurchase).where(his, TrackerPurchase.follow_until > now))
-        good = all_details(session, item).good_price
+        items = both(session, watch, item)
+        good = all_details(session, items).good_price
+        item = compare.best(items, now) if data.asin is None else next((one for one in items if one.asin == data.asin), None)
+        if item is None:
+            raise AuthFailure(422, 'You don’t follow this product at that shop.')
         bought = TrackerPurchase(user_id=user_id, item_id=item.id, paid=paid, usual=good.usual, lowest=good.lowest,
             highest=good.highest, days=good.days, created_at=now, follow_until=now + timedelta(days=limits.FOLLOW_BOUGHT_DAYS)
             if followed < limits.PRODUCTS_PER_USER else None)

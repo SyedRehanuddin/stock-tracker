@@ -10,12 +10,13 @@ import re
 from . import limits
 from .details import photo as known_photo
 from .insight import INDIA
-from .shops import code_in, is_flipkart, shop, url as shop_url
+from .shops import code_in, pin_checked, shop, url as shop_url
 from .telegram import Card
 
 NEAR = Decimal('.05')
 WEEK, NOW_SOLD_BY = 'Your week', 'Now sold by'  # How a weekly summary and a line about a new seller begin.
 DOTS = {'buy': '🟢', 'near': '🟠', 'wait': '🟡', 'none': '⚪'}
+ELSEWHERE = 'On '  # How the line about the other shop begins: On Amazon: ₹4,599.
 CHEAPER = 'Cheaper than you paid'  # The one alert about a product that was bought, not watched.
 HEADLINES = {'At or below your target price': 'Buy it.', 'Back in stock': 'Back in stock.', 'Price dropped': 'The price dropped.'}
 
@@ -82,6 +83,26 @@ def good_price(product, found):
     return f'{apart}% less than the usual {inr(found.usual)}' + (', and the lowest yet.' if found.kind == 'lowest' else '.')
 
 
+def at_shop(p):
+    """Where the price is, when there are two shops."""
+    return f' at {shop(p.asin)}' if p.shops else ''
+
+
+def other_shop(p):
+    """One line about the shop that is not the better one, or None."""
+    other = next((one for one in p.shops if one.asin != p.asin), None)
+    if other is None:
+        return None
+    place = ELSEWHERE + shop(other.asin)
+    if not other.available or other.price is None:
+        return f'{place}: ' + ('not checked yet' if other.checked_at is None else 'sold out')
+    if not other.fresh:
+        return f'{place}: {inr(other.price)} on {moment(other.checked_at)}, not read since'
+    if not p.available or p.price is None or other.price == p.price:
+        return f'{place}: {inr(other.price)}' + (', the same' if other.price == p.price else '')
+    return f'{place}: {inr(other.price)}, {inr(other.price - p.price)} more'
+
+
 def button(words, data=None, *, url=None, style=None):
     return {'text': words, **({'url': url} if url else {'callback_data': data}), **({'style': style} if style else {})}
 
@@ -126,14 +147,16 @@ def product(p, found=None, note=None):
     if p.price is not None:
         # A crossed-out price that it never had in our checks is only the shop's advertising.
         real = p.list_price is not None and p.list_price > p.price and not (found and found.good_price.list_price_seen is False)
-        lines.append(f'{"Price" if p.available else "Last price"}: <b>{inr(p.price)}</b>' + (f'  <s>{inr(p.list_price)}</s>' if real else ''))
+        lines.append(f'{"Price" if p.available else "Last price"}: <b>{inr(p.price)}</b>' + (f'  <s>{inr(p.list_price)}</s>' if real else '') + (at_shop(p) if p.available else ''))
+    if other := other_shop(p):
+        lines.append(other)
     if p.target is not None:
         lines.append(f'Your target: {inr(p.target)}')
     if found is not None and (verdict := good_price(p, found.good_price)):
         lines.append(verdict)
     if p.lowest is not None and p.lowest != p.highest:
         lines.append(f'Lowest so far {inr(p.lowest)}, highest {inr(p.highest)}')
-    if found is not None and found.seller and p.available:
+    if found is not None and found.seller and p.available and found.source in ('', p.asin):
         lines.append(f'Sold by {escape(found.seller)}')
     if p.rating is not None:
         lines.append(f'Rated {p.rating} out of 5')
@@ -156,10 +179,15 @@ def product(p, found=None, note=None):
     if p.paused:
         rows.append([button('Start messages again', f's:{id}:0')])
     rows += [[button(f'Open on {shop(p.asin)}', url=p.url, style='success' if tone == 'buy' else None if choosing else 'primary')],
+             *([button(f'Open on {shop(one.asin)}', url=one.url)] for one in p.shops if one.asin != p.asin),
              [change, *([button('Price chart', f'g:{id}')] if p.price is not None else [])],
              [button('Check now', f'c:{id}'), *([button('I bought it', f'b:{id}')] if p.price is not None else [])],
              [button('‹ All products', 'l'), button('More', f'o:{id}')]]
     return Card('\n'.join(lines).rstrip(), [row for row in rows if row], picture(p.image_url))
+
+
+def codes(p):
+    return [one.asin for one in p.shops] or [p.asin]
 
 
 def more(p, site):
@@ -167,10 +195,12 @@ def more(p, site):
     lines = [f'<b>{title(p)}</b>', '', 'Messages: paused' if p.paused else 'Messages: on']
     id = key(p)
     row = [button('Start messages', f's:{id}:0') if p.paused else button('Pause messages', f's:{id}:1')]
-    if not is_flipkart(p.asin):
+    if any(map(pin_checked, codes(p))):
         lines.append(f'PIN code: {p.pin or "none"}')
         row.append(button('Change PIN code' if p.pin else 'Add a PIN code', f'z:{id}'))
     lines += ['', 'Its page on the website has all the photos and details.']
+    if not p.shops:
+        lines.append(f'You can also add the same product from {"Flipkart" if shop(p.asin) == "Amazon" else "Amazon"} there. Then I tell you where it is cheaper.')
     return Card('\n'.join(lines), [[button('See it on the website', url=f'{site}/#/products/{p.id}')], row,
         [button('‹ Back', f'p:{id}'), button('Stop watching', f'r:{id}')]], picture(p.image_url))
 
@@ -194,9 +224,9 @@ def in_list(p):
     if p.available is False or p.price is None:
         return words + (f' It was {inr(p.price)}.' if p.price is not None else '')
     if p.target is None:
-        return f'{words} <b>{inr(p.price)}</b>, no target yet'
+        return f'{words} <b>{inr(p.price)}</b>{at_shop(p)}, no target yet'
     gap = p.price - p.target
-    return f'{words} <b>{inr(p.price)}</b>, ' + ('exactly your target' if gap == 0 else f'{inr(abs(gap))} {"above" if gap > 0 else "below"} your target')
+    return f'{words} <b>{inr(p.price)}</b>{at_shop(p)}, ' + ('exactly your target' if gap == 0 else f'{inr(abs(gap))} {"above" if gap > 0 else "below"} your target')
 
 
 def products(items, capacity, site, news=None):
@@ -296,11 +326,16 @@ def pin(p):
 
 def bought(p):
     rows, id = [], key(p)
-    if p.price is not None:
+    if p.shops:  # Which shop decides whose price is followed from now on.
+        for one, paid, another in zip(p.shops, 'bf', 'wq'):
+            place = shop(one.asin)
+            rows.append([*([button(f'{inr(one.price)} at {place}', f'{paid}:{id}:{one.price:f}', style='success')] if one.price is not None else []),
+                         button(f'Another amount at {place}', f'{another}:{id}')])
+    elif p.price is not None:
         rows.append([button(f'{inr(p.price)}, {"today’s price" if p.available else "the last price"}', f'b:{id}:{p.price:f}', style='success')])
     return Card(f'<b>What did you pay for the {title(p)}?</b>\n\nI keep the price, take the product off your list, '
                 f'and tell you if it gets clearly cheaper in the next {limits.FOLLOW_BOUGHT_DAYS} days.',
-                [*rows, [button('Another amount', f'w:{id}')], [button('‹ Back', f'p:{id}')]], picture(p.image_url))
+                [*rows, *([] if p.shops else [[button('Another amount', f'w:{id}')]]), [button('‹ Back', f'p:{id}')]], picture(p.image_url))
 
 
 def day(at):
@@ -348,10 +383,11 @@ QUESTIONS = {'target': ('What price do you want to pay for the {}?', 'Such as 39
              'pin': ('What is your PIN code? Then I check the price of the {} for your area before I message you.', 'Six digits')}
 
 
-def ask(p, what, wrong=None):
-    """The answer comes back as a reply to this message, and the link in it says which product and what was asked."""
+def ask(p, what, wrong=None, code=None):
+    """The answer comes back as a reply to this message, and the link in it says which product and what was asked.
+    code: which of its two shops it is about."""
     words, hint = QUESTIONS[what]
-    return Card((f'{escape(wrong)}\n\n' if wrong else '') + words.format(f'<a href="{escape(p.url)}#{what}">{title(p)}</a>'), ask=hint)
+    return Card((f'{escape(wrong)}\n\n' if wrong else '') + words.format(f'<a href="{escape(shop_url(code) if code else p.url)}#{what}">{title(p)}</a>' + (f' at {shop(code)}' if code and p.shops else '')), ask=hint)
 
 
 def asked(message):
@@ -373,7 +409,13 @@ def chart(p, png, found=None):
     tone, words, why = answer(p)
     verdict = found and good_price(p, found.good_price)
     return Card(f'<b>{title(p)}</b>\n{DOTS[tone]} {words} {why}' + (f'\n{verdict}' if verdict else ''),
-                [[button(f'Open on {shop(p.asin)}', url=p.url)], [button('‹ Back', f'p:{key(p)}'), button('Change target' if p.target is not None else 'Set a target', f't:{key(p)}')]], png)
+                [[button(f'Open on {shop(one.asin)}', url=one.url) for one in p.shops or [p]], [button('‹ Back', f'p:{key(p)}'), button('Change target' if p.target is not None else 'Set a target', f't:{key(p)}')]], png)
+
+
+def place_of(found, link):
+    """` at Flipkart` when an alert is about a product at two shops."""
+    code = code_in(link)
+    return f' at {shop(code)}' if code and any(re.match(f'{ELSEWHERE}(Amazon|Flipkart)\\b', words) for words, _ in found) else ''
 
 
 def read_alert(message):
@@ -439,7 +481,7 @@ def alert(message, watch, item, lowest, seller, *, late=None, site=None):
         return Card(escape(message + (f'\n{late}' if late else '')), [[button(place, url=link)]] if link.startswith('https://') else [])
     # The first line is all that a phone shows on its locked screen, so the price is in it.
     price, ready = next((amount for words, amount in found if words == 'Price' and amount), None), headline == 'Buy it.'
-    lines = [('🟢 ' if ready else '') + f'<b>{escape(headline.rstrip(".") + ": " + price if price else headline)}</b>', title_of(item), '']
+    lines = [('🟢 ' if ready else '') + f'<b>{escape(headline.rstrip(".") + ": " + price + place_of(found, link) if price else headline)}</b>', title_of(item), '']
     for words, amount in found:
         if words != 'Price':
             lines.append(escape(words) if amount is None else f'{escape(words)}: {amount}')

@@ -65,7 +65,7 @@ def test_schema_nine_and_frozen_eight():
     from backend.app.database import migrations as m
     from alembic import command
     from io import StringIO
-    assert m.REVISION=='20261224_0034'
+    assert m.REVISION=='20261225_0035'
     old=m.metadata_for_revision('20261017_0008')
     assert len(old.tables)==11 and 'telegram_binding_id' not in old.tables['stocktracker.notification_outbox'].c
     current=m.metadata_for_revision(m.REVISION)

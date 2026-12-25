@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { shopOf, type Point, type Product } from '../lib/tracker';
+import { checksOf, codesOf, pinChecked, shopOf, type Details, type Line, type Point, type Product } from '../lib/tracker';
 import { ago, answer, inr, lift, plain, readAmount, shortName } from './answer';
 import { Buy } from './Bought';
+import { Compare } from './Compare';
+import { atShop, verdict } from './two-shops';
 import { demoDate } from './demo-data';
 import { FullDetails, GoodPriceSection, useDetails } from './Details';
 import { Footer, Header, Scene, Waiting } from './Frame';
@@ -16,16 +18,22 @@ function TargetAmount({ target, onTarget }: { target: number | null; onTarget: (
   const done = () => { const amount = text === null ? null : readAmount(text); if (amount !== null && amount !== target) onTarget(amount); setText(null); };
   return <label className="amount"><span>Buy at or below</span><span className="amount-box">₹<input inputMode="decimal" autoComplete="off" value={shown} maxLength={13} size={Math.max(5, shown.length)} aria-invalid={wrong} onFocus={event => event.target.select()} onChange={event => setText(event.target.value)} onBlur={done} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); if (event.key === 'Escape') setText(null); }} /></span></label>;
 }
-function Facts({ product, rating }: { product: Product; rating: boolean }) {
+function Facts({ product, found }: { product: Product; found: Details | null }) {
   const off = product.price !== null && product.list_price !== null && product.list_price > product.price ? Math.round((1 - product.price / product.list_price) * 100) : 0;
   const rows: [string, string][] = [];
+  // With two shops, the section about them says it.
+  if (!product.shops.length && found) {
+    rows.push(...found.chosen);
+    if (found.size_unknown) rows.push(['Size', 'The one in your link. Flipkart doesn’t tell us which size that is.']);
+  }
   if (product.lowest !== null && product.highest !== null && product.price !== null) rows.push(['Lowest and highest so far', product.lowest === product.highest ? `${inr(product.lowest)}, no change yet` : `${inr(product.lowest)} to ${inr(product.highest)}`]);
   if (off) rows.push(['Listed price', `${inr(product.list_price!)}, so ${shopOf(product.asin)} shows ${off}% off`]);
-  if (rating && product.rating !== null) rows.push(['Rating', `${product.rating} out of 5${product.ratings_count ? ` from ${plain(product.ratings_count)} people` : ''}`]);
-  rows.push(['Stock', product.available === null ? 'Not checked yet' : product.available ? 'In stock' : 'Sold out']);
+  if (!found?.checked_at && product.rating !== null) rows.push(['Rating', `${product.rating} out of 5${product.ratings_count ? ` from ${plain(product.ratings_count)} people` : ''}`]);
+  if (!product.shops.length) rows.push(['Stock', product.available === null ? 'Not checked yet' : product.available ? 'In stock' : 'Sold out']);
   return <dl className="facts">{rows.map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd></div>)}</dl>;
 }
 function Pin({ product }: { product: Product }) {
+  const free = codesOf(product).find(code => !pinChecked(code)), where = free && product.shops.length ? `The ${shopOf(codesOf(product).find(pinChecked)!)} price is checked again for this PIN code before you get a message. ${shopOf(free)}’s can’t be checked that way.` : 'The price is checked again for this PIN code before you get a message.';
   const { change } = useStore(), [pin, setPin] = useState(product.pin ?? ''), [note, setNote] = useState<{ text: string; bad: boolean } | null>(null), [busy, setBusy] = useState(false);
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -35,7 +43,7 @@ function Pin({ product }: { product: Product }) {
     catch (failure) { setNote({ text: message(failure), bad: true }); }
     finally { setBusy(false); }
   }
-  return <form className="line-form" onSubmit={event => void save(event)}><label>PIN code<input inputMode="numeric" autoComplete="postal-code" maxLength={6} value={pin} onChange={event => { setPin(event.target.value.replace(/\D/g, '')); setNote(null); }} /></label><button className="button button-line" disabled={busy || pin === (product.pin ?? '')}>Save</button><p className="small">The price is checked again for this PIN code before you get a message.</p>{note && <Notice tone={note.bad ? 'error' : 'plain'}>{note.text}</Notice>}</form>;
+  return <form className="line-form" onSubmit={event => void save(event)}><label>PIN code<input inputMode="numeric" autoComplete="postal-code" maxLength={6} value={pin} onChange={event => { setPin(event.target.value.replace(/\D/g, '')); setNote(null); }} /></label><button className="button button-line" disabled={busy || pin === (product.pin ?? '')}>Save</button><p className="small">{where}</p>{note && <Notice tone={note.bad ? 'error' : 'plain'}>{note.text}</Notice>}</form>;
 }
 function Messages({ product }: { product: Product }) {
   const { change } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
@@ -62,18 +70,19 @@ function Remove({ product }: { product: Product }) {
 /** Products whose first check was started from this page, so that coming back does not start another. */
 const started = new Set<string>();
 function Open({ product: saved }: { product: Product }) {
-  const { demo, sample, base, change, check, history } = useStore();
-  const [draft, setDraft] = useState<number | null>(null), [undo, setUndo] = useState<{ value: number | null } | null>(null), [points, setPoints] = useState<Point[] | null>(null);
+  const { demo, sample, base, change, check, history, lines: read } = useStore();
+  const [draft, setDraft] = useState<number | null>(null), [undo, setUndo] = useState<{ value: number | null } | null>(null), [points, setPoints] = useState<Point[] | null>(null), [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState(''), [graphError, setGraphError] = useState(''), [checking, setChecking] = useState(false), [moved, setMoved] = useState(false), [status, setStatus] = useState('');
   const more = useDetails(saved);
   const timer = useRef(0), latest = useRef(0);
-  const product = draft === null ? saved : { ...saved, target: draft }, now = answer(product);
+  const product = draft === null ? saved : { ...saved, target: draft }, now = answer(product), paired = saved.shops.length > 0, places = codesOf(saved).map(shopOf).join(' and ');
   useEffect(() => {
     const controller = new AbortController();
-    history(saved.id, controller.signal).then(next => { setPoints(next); setGraphError(''); }).catch((failure: unknown) => { if (!controller.signal.aborted) setGraphError(message(failure)); });
+    // Both come together, so the graph never shows one shop first and then jumps.
+    Promise.all([history(saved.id, controller.signal), paired ? read(saved.id, controller.signal) : []]).then(([next, each]) => { setPoints(next); setLines(each); setGraphError(''); }).catch((failure: unknown) => { if (!controller.signal.aborted) setGraphError(message(failure)); });
     return () => controller.abort();
     // A new check adds a point, so the graph is read again. The demo's history never changes.
-  }, [history, saved.id, saved.checked_at]);
+  }, [history, read, saved.id, paired, checksOf(saved)]);
   const pending = useRef<(() => void) | null>(null);
   useEffect(() => () => { window.clearTimeout(timer.current); pending.current?.(); }, []);
   /** The handle moves at once. It is saved when it has rested for a moment, or when the page is left. */
@@ -92,8 +101,8 @@ function Open({ product: saved }: { product: Product }) {
   }
   function back() { const value = undo!.value; setUndo(null); aim(value, value); }
   async function look() {
-    setChecking(true); setError(''); setStatus(`Checking the price on ${shopOf(saved.asin)}. This can take a minute.`);
-    try { const next = await check(saved.id); setStatus(next.price !== null && next.available ? `Checked. It is ${inr(next.price)}.` : 'Checked. It is sold out.'); }
+    setChecking(true); setError(''); setStatus(`Checking the price on ${places}. This can take a minute.`);
+    try { const next = await check(saved.id); setStatus(next.price !== null && next.available ? `Checked. It is ${inr(next.price)}${atShop(next)}.` : `Checked. It is sold out${paired ? ' at both shops' : ''}.`); }
     catch (failure) { setStatus(''); setError(message(failure)); }
     finally { setChecking(false); }
   }
@@ -112,7 +121,7 @@ function Open({ product: saved }: { product: Product }) {
         <div className="one-title"><a className="back" href={base}>All products</a><h1 tabIndex={-1}>{shortName(product)}</h1></div>
         <p className="one-answer" aria-live="polite"><AnswerWords product={product} /></p>
         <div className="one-photo" data-answer={now.tone} style={{ transform: lift(product) }} {...lean}><Photo product={product} /></div>
-        <p className="one-detail">{now.detail}</p>
+        <p className="one-detail">{now.detail}{paired && ' ' + verdict(product.shops).short}</p>
         <div className="one-stage">{traced ? <Trace points={points!} /> : <Stage product={product} saved={saved.target} points={points ?? (graphError ? [] : null)} onTarget={value => aim(value)} sample={sample} />}</div>
         <div className="one-tools"><TargetAmount target={product.target} onTarget={value => aim(value)} />
           <div className="actions"><a className="button" href={product.url} target="_blank" rel="noreferrer">Open on {shopOf(product.asin)}</a>{!demo && <button className="button button-line" disabled={checking} onClick={() => void look()}>{checking ? 'Checking…' : 'Check now'}</button>}</div>
@@ -120,10 +129,11 @@ function Open({ product: saved }: { product: Product }) {
       </main>
       {bare && !traced && <Ground line={product.checked_at === null ? 'draw' : 'cut'} />}
     </Field>
+    {(paired || !demo && saved.checked_at !== null) && <Compare product={saved} lines={lines} fixed={demo} sample={sample} />}
     {more?.found && <GoodPriceSection product={product} found={more.found} onTarget={value => aim(value)} />}
-    {(points === null || points.length > 1) && <section className="past wrap"><h2>Every price so far.</h2>{points ? <PriceGraph points={points} target={product.target} name={shortName(product)} sample={sample} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{sample && <p className="small">This history is a sample.</p>}</section>}
+    {(points === null || points.length > 1) && <section className="past wrap"><h2>Every price so far.</h2>{points ? <PriceGraph points={points} lines={paired ? lines : []} target={product.target} name={shortName(product)} sample={sample} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{sample && <p className="small">This history is a sample.</p>}</section>}
     {more?.found ? <FullDetails product={product} found={more.found} /> : more?.error && <section className="full wrap"><Notice tone="error">{more.error}</Notice></section>}
-    <section className="more wrap"><div><h2>Price and stock</h2><p>{product.name}</p><Facts product={product} rating={!more?.found?.checked_at} /></div><div><h2>Your settings</h2>{!demo && product.price !== null && <Buy product={product} />}{shopOf(product.asin) === 'Amazon' && <Pin product={product} />}<Messages product={product} />{!demo && <Share product={product} />}{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
+    <section className="more wrap"><div><h2>Price and stock</h2><p>{product.name}</p><Facts product={product} found={more?.found ?? null} /></div><div><h2>Your settings</h2>{!demo && product.price !== null && <Buy product={product} />}{codesOf(product).some(pinChecked) && <Pin key={codesOf(product).join()} product={product} />}<Messages product={product} />{!demo && <Share product={product} />}{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
     <Footer />
   </>;
 }

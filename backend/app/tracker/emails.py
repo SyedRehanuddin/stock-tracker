@@ -78,7 +78,7 @@ def alert(message, watch, item, lowest, seller, site, stop_code, *, late=None):
     if item is not None:
         name = cards.short_name(item.name, item.asin)
     price = next((amount for words, amount in found if words == 'Price'), None)
-    subject = f'{headline.rstrip(".")}: {name}' + (f', {price}' if price else '')
+    subject = f'{headline.rstrip(".")}: {name}' + (f', {price}{cards.place_of(found, link)}' if price else '')
     rows = [*found, *([('Lowest seen', cards.inr(lowest))] if lowest is not None else []),
             *([(f'Sold by {seller}', None)] if seller and not any(words.startswith(cards.NOW_SOLD_BY) for words, _ in found) else []),
             *([(late, None)] if late else [])]

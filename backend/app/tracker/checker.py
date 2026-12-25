@@ -13,7 +13,7 @@ from .. import mail
 from ..database.base import utc_now
 from ..database.models import AccountStatus, User
 from ..database.session import build_session_factory, session_scope
-from . import cards, choices, details, emails, insight, limits, providers, shops, showcase, telegram
+from . import cards, choices, compare, details, emails, insight, limits, providers, shops, showcase, telegram
 from .models import (
     TrackerAlert, TrackerChoices, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerPurchase, TrackerTelegram,
     TrackerWatch,
@@ -31,10 +31,10 @@ EARLY = timedelta(minutes=30)  # Scheduled runs never start at exactly the same 
 def followed():
     """Products somebody with an open account watches or just bought, and the ones the demo shows."""
     watched = select(TrackerWatch.id).join(User, User.id == TrackerWatch.user_id).where(
-        TrackerWatch.item_id == TrackerItem.id, User.status == AccountStatus.ACTIVE).exists()
+        or_(TrackerWatch.item_id == TrackerItem.id, TrackerWatch.other_id == TrackerItem.id), User.status == AccountStatus.ACTIVE).exists()
     bought = select(TrackerPurchase.id).join(User, User.id == TrackerPurchase.user_id).where(
         TrackerPurchase.item_id == TrackerItem.id, TrackerPurchase.follow_until > utc_now(), User.status == AccountStatus.ACTIVE).exists()
-    return or_(watched, bought, TrackerItem.asin.in_(showcase.PRODUCTS))
+    return or_(watched, bought, TrackerItem.asin.in_(showcase.codes()))
 
 
 class LimitReached(CheckFailed):
@@ -61,6 +61,33 @@ def decide(*, was_available, old_price, alerted_price, target, seen):
     if target is None and price is not None and old_price is not None and price < old_price:
         return Decision('Price dropped', remembered)
     return Decision(None, remembered)
+
+
+def decide_between(*, was_available, old_price, here, there, alerted_price, target):
+    """The same for a product at two shops. here: this shop's price now, there: the other's. None: it cannot be bought there.
+    What counts is the best price of the two, and only a better one here is news."""
+    before = compare.offer(old_price if was_available else None, there)
+    known = was_available is not None or there is not None
+    decision = decide(was_available=before.available if known else None, old_price=before.price, alerted_price=alerted_price,
+                      target=target, seen=compare.offer(here, there))
+    if decision.reason and (here is None or (there is not None and there < here)):
+        return Decision(None, alerted_price)  # The other shop's own check tells about that one.
+    return decision
+
+
+@dataclass(frozen=True)
+class Person:
+    """Somebody to decide about, as they were when this check began."""
+    watch_id: object
+    user_id: object
+    pin: str | None
+    target: object
+    rejected: object
+    alerted: object
+    decision: Decision
+    there: object = None        # The other shop's price, if it can be bought there
+    elsewhere: tuple = ()       # The line about the other shop
+    rows: list | None = None    # The best prices of both until now
 
 
 def rupees(value):
@@ -147,9 +174,40 @@ class Checker:
         return session.scalars(select(TrackerWatch).join(User, User.id == TrackerWatch.user_id)
             .outerjoin(TrackerTelegram, TrackerTelegram.user_id == TrackerWatch.user_id)
             .outerjoin(TrackerEmail, TrackerEmail.user_id == TrackerWatch.user_id)
-            .where(TrackerWatch.item_id == item_id, User.status == AccountStatus.ACTIVE, TrackerWatch.paused.is_(False),
+            .where(or_(TrackerWatch.item_id == item_id, TrackerWatch.other_id == item_id), User.status == AccountStatus.ACTIVE, TrackerWatch.paused.is_(False),
                    self._reachable())
             .order_by(TrackerWatch.created_at, TrackerWatch.id)).all()
+
+    def _person(self, session, item, watch, seen):
+        """Compare what was seen with what this person knew."""
+        old = {'was_available': item.available, 'old_price': item.price, 'alerted_price': watch.alerted_price, 'target': watch.target_price}
+        known = watch.id, watch.user_id, watch.pin, watch.target_price, watch.pin_rejected_price, watch.alerted_price
+        other = watch.other_id and session.get(TrackerItem, watch.item_id if watch.other_id == item.id else watch.other_id)
+        if not other:
+            return Person(*known, decide(**old, seen=seen))
+        here, there = seen.price if seen.available else None, other.price if compare.on_sale(other) else None
+        place, words = f'{cards.ELSEWHERE}{shops.shop(other.asin)}', None
+        if there is not None and not compare.is_fresh(other, utc_now()):
+            there, words = None, f'{place}: no new price since {cards.moment(other.checked_at)}'
+        # A price that does not count for this person's PIN code is no price for them.
+        if watch.pin and watch.pin_rejected_price is not None:
+            if there is not None and shops.pin_checked(other.asin) and there >= watch.pin_rejected_price:
+                there, words = None, f'{place}: {rupees(there)}, but not for your PIN code'
+            if here is not None and shops.pin_checked(item.asin) and here >= watch.pin_rejected_price:
+                here = None
+        words = words or (f'{place}: {rupees(there)}' if there is not None else f'{place}: sold out')
+        return Person(*known, decide_between(**old, here=here, there=there), there, (words,),
+            compare.together(*(session.execute(select(TrackerPrice.checked_at, TrackerPrice.price).where(TrackerPrice.item_id == one.id)
+                .order_by(TrackerPrice.checked_at)).all() for one in (item, other))))
+
+    @staticmethod
+    def _told_there(session, watch, item, person):
+        """The other shop was checked at the same moment and is at least as cheap now, so its own message said it."""
+        other = session.get(TrackerItem, watch.item_id if watch.other_id == item.id else watch.other_id)
+        if not compare.on_sale(other) or other.price == person.there or other.price > item.price:
+            return False
+        for_pin = watch.pin and watch.pin_rejected_price is not None and shops.pin_checked(other.asin)
+        return compare.is_fresh(other, utc_now()) and not (for_pin and other.price >= watch.pin_rejected_price)
 
     def check(self, item_id, *, limit=limits.BRIGHTDATA_PER_MONTH, scheduled=False):
         """Check one product for everyone watching it. Raises CheckFailed when there is no clear answer."""
@@ -175,37 +233,40 @@ class Checker:
             if item is None:
                 raise CheckFailed('The product is no longer tracked')
             asin = self._pin_down(session, item, seen)
-            was_available, old_price, before = item.available, item.price, item.checked_at
-            people = [(w.id, w.user_id, w.pin, w.target_price, w.pin_rejected_price,
-                       decide(was_available=was_available, old_price=old_price, alerted_price=w.alerted_price,
-                              target=w.target_price, seen=seen)) for w in self._watchers(session, item_id)]
-            extras = self._extras(session, item_id, [p[1] for p in people], seen)
+            before = item.checked_at
+            people = [self._person(session, item, watch, seen) for watch in self._watchers(session, item_id)]
+            extras = self._extras(session, item_id, people, seen)
         results, answers = [], {}
-        for watch_id, user_id, pin, target, rejected, decision in people:
-            more = ()
+        for person in people:
+            pin, target, rejected, two = person.pin, person.target, person.rejected, bool(person.elsewhere)
+            more, checks_pin = (), pin is not None and shops.pin_checked(asin)
             price, confirmed, new_rejected = seen.price, False, None
-            alert, remember = decision.reason, decision.alerted_price
-            if alert in (None, 'Price dropped') and user_id in extras:
-                alert, more = extras[user_id].reason, extras[user_id].lines  # Says more than "Price dropped".
-            elif alert == 'Price dropped' and pin is not None:
+            alert, remember = person.decision.reason, person.decision.alerted_price
+            if two and rejected is not None and not (checks_pin and seen.available and seen.price < rejected):
+                new_rejected = rejected  # Still true, whatever the other shop asks.
+            if alert in (None, 'Price dropped') and person.user_id in extras:
+                alert, more = extras[person.user_id].reason, extras[person.user_id].lines  # Says more than "Price dropped".
+            elif alert == 'Price dropped' and checks_pin:
                 pass  # Small drops are common, so they do not spend PIN credit.
-            elif alert and pin is not None:
+            elif alert and checks_pin:
+                kept = person.alerted if two and person.there is not None and target is not None and person.there <= target else None
                 if rejected is not None and seen.price >= rejected:
-                    alert, remember, new_rejected = None, None, rejected
+                    alert, remember, new_rejected = None, kept, rejected
                 else:
                     if pin not in answers:
-                        answers[pin] = self.confirm(asin, pin, user_id)
+                        answers[pin] = self.confirm(asin, pin, person.user_id)
                     local = answers[pin]
                     if local is not None:
-                        if local.available and (target is None or local.price <= target or alert == 'Back in stock'):
+                        cheaper_there = person.there is not None and local.available and person.there < local.price
+                        if local.available and not cheaper_there and (target is None or local.price <= target or alert == 'Back in stock'):
                             price, confirmed = local.price, True
                         else:
-                            alert, remember, new_rejected = None, None, seen.price
-            message = alert and alert_text(alert, asin, seen.name, price, target, pin, confirmed, more)
-            results.append((watch_id, target, pin, message, remember, new_rejected))
+                            alert, remember, new_rejected = None, kept, seen.price
+            message = alert and alert_text(alert, asin, seen.name, price, target, pin if checks_pin else None, confirmed, (*person.elsewhere, *more))
+            results.append((person, message, remember, new_rejected))
         with self._scope() as session:
             # People first, as everywhere: someone who is closing their account must not stop this check for the others.
-            session.execute(select(User.id).where(User.id.in_(select(TrackerWatch.user_id).where(TrackerWatch.item_id == item_id)
+            session.execute(select(User.id).where(User.id.in_(select(TrackerWatch.user_id).where(or_(TrackerWatch.item_id == item_id, TrackerWatch.other_id == item_id))
                 .union(select(TrackerPurchase.user_id).where(TrackerPurchase.item_id == item_id)))).order_by(User.id)
                 .with_for_update(read=True, key_share=True))
             item = session.scalar(select(TrackerItem).where(TrackerItem.id == item_id).with_for_update())
@@ -225,10 +286,19 @@ class Checker:
             session.add(TrackerPrice(item_id=item_id, checked_at=now, price=seen.price, available=seen.available))
             if seen.details:
                 self._keep_details(session, item_id, now, seen.details)
-            for watch_id, target, pin, message, remember, new_rejected in results:
-                watch = session.scalar(select(TrackerWatch).where(TrackerWatch.id == watch_id).with_for_update())
-                if watch is None or watch.target_price != target or watch.pin != pin:
+            for person, message, remember, new_rejected in results:
+                watch = session.scalar(select(TrackerWatch).where(TrackerWatch.id == person.watch_id).with_for_update())
+                if (watch is None or watch.target_price != person.target or watch.pin != person.pin
+                        or item_id not in (watch.item_id, watch.other_id) or bool(watch.other_id) != bool(person.elsewhere)):
                     continue  # Removed or changed meanwhile: the next check decides again.
+                if person.elsewhere and watch.alerted_price != person.alerted and watch.alerted_price is not None:
+                    # The other shop was checked at the same moment and has told them already. Only a lower price is still news.
+                    if remember is None or remember >= watch.alerted_price:
+                        message, remember = None, watch.alerted_price
+                if message and person.elsewhere and self._told_there(session, watch, item, person):
+                    message = None
+                if person.elsewhere and person.rejected != watch.pin_rejected_price and new_rejected == person.rejected:
+                    new_rejected = watch.pin_rejected_price
                 watch.alerted_price, watch.pin_rejected_price = remember, new_rejected
                 if message:
                     session.add(TrackerAlert(user_id=watch.user_id, message=message))
@@ -249,9 +319,9 @@ class Checker:
         return item.asin
 
     @staticmethod
-    def _extras(session, item_id, user_ids, seen):
+    def _extras(session, item_id, people, seen):
         """What people turned on themselves, as {user: Extra}. Reads only what earlier checks saved."""
-        wanted = session.scalars(select(TrackerChoices).where(TrackerChoices.user_id.in_(user_ids),
+        wanted = session.scalars(select(TrackerChoices).where(TrackerChoices.user_id.in_([person.user_id for person in people]),
             or_(TrackerChoices.lowest, TrackerChoices.big_drop, TrackerChoices.new_seller))).all() if seen.available else []
         if not wanted:
             return {}
@@ -259,8 +329,12 @@ class Checker:
                                .order_by(TrackerPrice.checked_at)).all()
         sellers = session.scalars(select(TrackerFact.seller).where(TrackerFact.item_id == item_id,
             TrackerFact.seller.is_not(None)).order_by(TrackerFact.checked_at)).all()
-        found = {w.user_id: choices.extra(w, price=seen.price, seller=(seen.details or {}).get('seller'), rows=rows,
-                                          sellers=sellers, now=utc_now()) for w in wanted}
+        found = {}
+        for w in wanted:
+            person = next(person for person in people if person.user_id == w.user_id)
+            best = person.there is None or seen.price <= person.there  # A low price is no news while the other shop asks less.
+            found[w.user_id] = choices.extra(w, price=seen.price if best else None, seller=(seen.details or {}).get('seller'),
+                                             rows=person.rows or rows, sellers=sellers, now=utc_now())
         return {user_id: extra for user_id, extra in found.items() if extra}
 
     @staticmethod
@@ -290,13 +364,16 @@ class Checker:
     @staticmethod
     def _about(session, alert):
         """The product an alert is about, with its lowest price and newest seller. `watch` is None when this person
-        bought it or removed it."""
+        bought it or removed it. With two shops the product keeps the name and photo of the first one."""
         item = session.scalar(select(TrackerItem).where(TrackerItem.asin == insight.alert_product(alert.message)))
         if item is None:
             return None, None, None, None
-        watch = session.scalar(select(TrackerWatch).where(TrackerWatch.user_id == alert.user_id, TrackerWatch.item_id == item.id))
-        lowest = session.scalar(select(func.min(TrackerPrice.price)).where(TrackerPrice.item_id == item.id))
+        watch = session.scalar(select(TrackerWatch).where(TrackerWatch.user_id == alert.user_id,
+            or_(TrackerWatch.item_id == item.id, TrackerWatch.other_id == item.id)))
         detail = session.get(TrackerDetail, item.id)
+        ids = [watch.item_id, watch.other_id] if watch is not None and watch.other_id else [item.id]
+        lowest = session.scalar(select(func.min(TrackerPrice.price)).where(TrackerPrice.item_id.in_(ids)))
+        item = session.get(TrackerItem, ids[0]) or item
         return watch, item, lowest, detail and detail.data.get('seller')
 
     @staticmethod

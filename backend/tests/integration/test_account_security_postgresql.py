@@ -316,7 +316,7 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
     checked = set()
     for path, operations in paths.items():
         if path in public: continue
-        target = path.replace('{subscription_id}', sid).replace('{session_id}', str(uuid4())).replace('{watch_id}', str(uuid4())).replace('{purchase_id}', str(uuid4()))
+        target = path.replace('{subscription_id}', sid).replace('{session_id}', str(uuid4())).replace('{watch_id}', str(uuid4())).replace('{purchase_id}', str(uuid4())).replace('{asin}', 'B0GQTSHLLR')
         for method in operations:
             body = {}
             if method == 'patch': body = {'paused': True} if path.endswith('/tracking') or path == '/api/settings' else {'label': 'Fictional label'}
@@ -328,7 +328,7 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
             if method == 'post' and path == '/api/watchlist': body = {'product_id': 'SIM-ORBIT-MOUSE'}
             if method == 'post' and path == '/api/watchlist/amazon':
                 body = {'input': 'B0GQTSHLLR', 'country': 'in', 'pin': '700001'}
-            if path.startswith('/api/tracker/'): body = {'product': 'B0GQTSHLLR'} if path.endswith('/products') else {'paid': '100'} if '/bought' in path else {}
+            if path.startswith('/api/tracker/'): body = {'product': 'B0GQTSHLLR'} if path.endswith(('/products', '/find')) else {'asin': 'B0GQTSHLLR'} if path.endswith('/shops') else {'paid': '100'} if '/bought' in path else {}
             result = w.call(method, target, **({'json': body} if method in {'post', 'patch'} else {}))
             # Browser-only endpoints reject bearer transport before touching
             # session state; all original personal bearer operations stay 401.
@@ -337,7 +337,7 @@ def test_every_registered_personal_operation_rejects_invalidated_accounts(accoun
             assert result.headers['cache-control'] == 'no-store'
             checked.add((method, path))
     assert ('post', '/api/watchlist/amazon') in checked
-    assert len({item for item in checked if not item[1].startswith('/api/browser/')}) == 47
+    assert len({item for item in checked if not item[1].startswith('/api/browser/')}) == 51
     assert {item for item in checked if item[1].startswith('/api/browser/')} == {
         ('get', '/api/browser/auth/csrf'), ('post', '/api/browser/auth/register'),
         ('post', '/api/browser/auth/login'), ('post', '/api/browser/auth/logout'),

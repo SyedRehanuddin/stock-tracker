@@ -191,7 +191,7 @@ p { text-wrap: pretty; }
 .spark-words { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; margin-top: 6px; font-size: 0.778rem; line-height: 1.35; color: var(--soft); }
 .strip-price { text-align: right; } .strip-price strong { white-space: nowrap; }
 .strip-price strong { display: block; font-size: clamp(1.278rem, 2.1vw, 1.778rem); font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
-.strip-price span { color: var(--soft); }
+.strip-price span { color: var(--soft); } .strip-shop { display: block; }
 /* The same dashes as the target in the small graph. */
 .strip-target::before { content: ''; display: inline-block; width: 20px; margin-right: 8px; border-top: 2px dashed currentColor; vertical-align: .28em; }
 @media (hover: hover) { .strip:hover { background: var(--panel); } .strip:hover .photo { transform: scale(1.12) rotate(-4deg); } }
@@ -259,8 +259,14 @@ label { font-weight: 600; }
 .graph-grid { stroke: var(--line); }
 .graph text { font-size: 15px; fill: var(--soft); font-variant-numeric: tabular-nums; }
 .graph .graph-note { paint-order: stroke; stroke: var(--page); stroke-width: 5px; fill: var(--text); font-weight: 500; } .graph .graph-strong { font-weight: 800; }
+.graph .graph-inside { paint-order: stroke; stroke: var(--page); stroke-width: 5px; }
 .graph-line { fill: none; stroke: var(--text); stroke-width: 2.5; stroke-linejoin: round; }
 .graph-seen .graph-line { animation: draw 1.1s var(--ease); }
+/* Two shops: the first line is solid and the second hollow, so they differ without a colour. */
+.graph .graph-wide { stroke-width: 7; } .graph .graph-hollow { stroke: var(--page); stroke-width: 3; }
+.graph-ring { fill: var(--page); stroke: var(--text); stroke-width: 3; }
+.graph-shops { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 10px; font-weight: 600; } .graph-shops li { display: flex; align-items: center; gap: 10px; }
+.graph-shops span { width: 30px; height: 7px; border-block: 2px solid var(--text); } .graph-shops li:first-child span { height: 3px; border: 0; background: var(--text); }
 @keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 .graph-target { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 7 6; }
 .graph-now { fill: var(--text); stroke: var(--page); stroke-width: 2; }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { answer, byCloseness, inr, lift, readAmount, ruler, shortName, summary } from '../src/site/answer';
-import { demoHistory, demoProducts, enoughForDemo, liveDemo, sampleTarget } from '../src/site/demo-data';
+import { demoHistory, demoLines, demoProducts, enoughForDemo, liveDemo, sampleTarget } from '../src/site/demo-data';
 import { readDemo } from '../src/site/source';
 import { distance, movement, sorted } from '../src/site/list';
 import { sparkLine } from '../src/site/Spark';
@@ -94,9 +94,9 @@ describe('words and amounts', () => {
 describe('demo and addresses', () => {
   it('ends every sample history at the real price', () => {
     for (const product of demoProducts) {
-      const points = demoHistory(product.id), prices = points.map(point => point.price!);
+      const points = demoHistory(product.id), prices = points.map(point => point.price!), all = [...prices, ...demoLines(product.id).flatMap(line => line.points.map(point => point.price!))];
       expect(points).toHaveLength(240); expect(prices.at(-1)).toBe(product.price); expect(prices).not.toContain(null);
-      expect([Math.min(...prices), Math.max(...prices)]).toEqual([product.lowest, product.highest]);
+      expect([Math.min(...all), Math.max(...all)]).toEqual([product.lowest, product.highest]);
     }
   });
   it('shows real demo prices only after three days of them', async () => {

@@ -90,7 +90,7 @@ for (const width of [320, 768, 1440]) test(`awkward names and values fit at ${wi
 test('demo: details and updates', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto('/#/demo/keyboard');
-  await expect(page.locator('.worth-words')).toHaveText('Less than usual.');
+  await expect(page.locator('.worth:not(.compare) .worth-words')).toHaveText('Less than usual.');
   await fits(page, 320);
   await page.getByLabel('Main').getByRole('link', { name: 'Updates' }).click();
   await expect(page.locator('.news li').first()).toBeVisible();

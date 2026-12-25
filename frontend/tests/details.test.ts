@@ -7,7 +7,7 @@ import { dayName, sentence } from '../src/site/changes';
 
 const good: GoodPrice = { kind: 'usual', days: 60, days_needed: 14, usual: 1000, lowest: 800, highest: 1200, list_price_seen: false, target: null, target_days: null };
 const words = (more: Partial<GoodPrice>, price: number | null = 1000, list_price: number | null = null) => goodPrice({ asin: 'B0GQTSHLLR', price, list_price }, { ...good, ...more });
-const change: Update = { kind: 'price', at: '2026-12-23T10:00:00Z', product_id: null, name: null, before: 1000, after: 900, seller_before: null, seller: null, text: null, status: null, by: [] };
+const change: Update = { kind: 'price', at: '2026-12-23T10:00:00Z', product_id: null, name: null, before: 1000, after: 900, seller_before: null, seller: null, text: null, shop: null, status: null, by: [] };
 
 describe('is this a good price?', () => {
   it('compares today with the usual price', () => {

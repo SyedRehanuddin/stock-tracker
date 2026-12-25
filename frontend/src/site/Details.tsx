@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { shopOf, type Details as Found, type More, type Product } from '../lib/tracker';
+import { checksOf, codesOf, shopOf, type Details as Found, type More, type Product } from '../lib/tracker';
 import { ago, inr, plain, shortName } from './answer';
 import { goodPrice, sides, waitFor } from './good-price';
 import { Notice } from './parts';
@@ -14,7 +14,7 @@ export function useDetails(product: Product) {
     details(product.id, controller.signal).then(found => setState({ id: product.id, found, error: '' }))
       .catch((failure: unknown) => { if (!controller.signal.aborted) setState({ id: product.id, found: null, error: message(failure) }); });
     return () => controller.abort();
-  }, [details, product.id, product.checked_at]);
+  }, [details, product.id, checksOf(product)]);
   return state?.id === product.id ? state : null;
 }
 export function GoodPriceSection({ product, found, onTarget }: { product: Product; found: Found; onTarget?: (value: number) => void }) {
@@ -44,13 +44,13 @@ function Specs({ specs }: { specs: [string, string][] }) {
   const rows = (some: [string, string][]) => <dl className="facts">{some.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
   return <div className="specs"><h2>Specifications</h2>{rows(specs.slice(0, 8))}{specs.length > 8 && <details className="more-of"><summary>{specs.length - 8} more</summary>{rows(specs.slice(8))}</details>}</div>;
 }
-function Buyers({ product, found: { stars, bought, rank } }: { product: Product; found: Found }) {
+function Buyers({ product, found: { stars, bought, rank, source } }: { product: Product; found: Found }) {
   const all = stars?.reduce((sum, count) => sum + count, 0) ?? 0;
   return <div className="buyers"><h2>Buyer ratings</h2>
     {product.rating !== null && <p className="buyers-rating"><b>{product.rating}</b> out of 5{product.ratings_count ? `, from ${plain(product.ratings_count)} people` : ''}</p>}
     {stars && all > 0 && <ul className="stars">{[5, 4, 3, 2, 1].map(star => { const part = Math.round(stars[star - 1] / all * 100); return <li key={star}><span>{star} star{star > 1 && 's'}</span><meter max={100} value={part} aria-label={`${star} star${star > 1 ? 's' : ''}`} /><span>{part}%</span></li>; })}</ul>}
     {bought !== null && <p>At least {plain(bought)} were bought in the last month.</p>}
-    {rank && <p>It is number {plain(rank.place)} in {rank.name} on {shopOf(product.asin)}.</p>}
+    {rank && <p>It is number {plain(rank.place)} in {rank.name} on {shopOf(source || product.asin)}.</p>}
   </div>;
 }
 function Topics({ more: { topics, returned, at } }: { more: More }) {
@@ -64,24 +64,24 @@ function Topics({ more: { topics, returned, at } }: { more: More }) {
 function Shops({ more: { shops, at } }: { more: More }) {
   return <div className="shops"><h3>Price at each seller</h3><ul>{shops.map(({ name, price, rating, ratings }) => <li key={name}><span>{name}{rating !== null && ratings !== null && <small>{rating} out of 5 from {plain(ratings)} people</small>}</span><b>{inr(price)}</b></li>)}</ul><p className="small">Read {ago(at)}. Delivery can cost extra.</p></div>;
 }
-function Shop({ product, found: { seller, sellers, delivery, checked_at, more } }: { product: Product; found: Found }) {
-  return <div className="shop"><h2>Seller and delivery</h2><dl className="facts">
+function Shop({ product, found: { seller, sellers, delivery, checked_at, more, source } }: { product: Product; found: Found }) {
+  return <div className="shop"><h2>Seller and delivery{product.shops.length > 0 && ` at ${shopOf(source)}`}</h2><dl className="facts">
     {seller && <div><dt>Seller</dt><dd>{seller}</dd></div>}
     {sellers !== null && sellers > 1 && <div><dt>Sellers with an offer</dt><dd>{plain(sellers)}</dd></div>}
     {delivery.length > 0 && <div><dt>Delivery</dt><dd>{delivery.map(text => <span className="shop-line" key={text}>{text}</span>)}</dd></div>}
-  </dl>{delivery.length > 0 && <p className="small">Delivery is a general estimate{checked_at && ` read ${ago(checked_at)}`}. {shopOf(product.asin)} shows the date for your address.</p>}{more && more.shops.length > 1 && <Shops more={more} />}</div>;
+  </dl>{delivery.length > 0 && <p className="small">Delivery is a general estimate{checked_at && ` read ${ago(checked_at)}`}. {shopOf(source || product.asin)} shows the date for your address.</p>}{more && more.shops.length > 1 && <Shops more={more} />}</div>;
 }
 function Option({ asin, name, current, price }: { asin: string; name: string; current: string; price: number | null }) {
   const { list, add, base } = useStore(), [state, setState] = useState<'idle' | 'busy' | string>('idle');
-  const mine = list?.items.find(item => item.asin === asin);
+  const mine = list?.items.find(item => codesOf(item).includes(asin));
   async function watch() { setState('busy'); try { await add(asin, {}); setState('idle'); } catch (failure) { setState(message(failure)); } }
   return <li><span className="option-name">{name}</span>{price !== null && <span className="option-price">{inr(price)}</span>}{asin === current ? <span className="option-this">This one</span> : mine ? <a href={`${base}/${mine.id}`}>Open it</a>
     : <button className="button button-line" disabled={state === 'busy'} aria-label={`Watch ${name} too`} onClick={() => void watch()}>{state === 'busy' ? 'Adding…' : 'Watch this too'}</button>}
     {state !== 'idle' && state !== 'busy' && <Notice tone="error">{state}</Notice>}</li>;
 }
-function Options({ product, options, more }: { product: Product; options: Found['options']; more: More | null }) {
-  const prices = new Map(more?.versions.map(version => [version.asin, version.price])), price = (asin: string) => asin === product.asin ? product.available ? product.price : null : prices.get(asin) ?? null;
-  const some = [...options].sort((a, b) => Number(b.asin === product.asin) - Number(a.asin === product.asin)), rows = (part: typeof some) => <ul className="options">{part.map(option => <Option key={option.asin} {...option} price={prices.size ? price(option.asin) : null} current={product.asin} />)}</ul>;
+function Options({ product, source, options, more }: { product: Product; /** The version on this page. With two shops it is Amazon's, whatever shop is cheaper. */ source: string; options: Found['options']; more: More | null }) {
+  const own = product.shops.find(shop => shop.asin === source) ?? product, prices = new Map(more?.versions.map(version => [version.asin, version.price])), price = (asin: string) => asin === source ? own.available ? own.price : null : prices.get(asin) ?? null;
+  const some = [...options].sort((a, b) => Number(b.asin === source) - Number(a.asin === source)), rows = (part: typeof some) => <ul className="options">{part.map(option => <Option key={option.asin} {...option} price={prices.size ? price(option.asin) : null} current={source} />)}</ul>;
   return <section className="versions wrap"><h2>Other versions</h2>{rows(some.slice(0, 6))}{some.length > 6 && <details className="more-of"><summary>{some.length - 6} more</summary>{rows(some.slice(6))}</details>}{more && prices.size > 0 && <p className="small">Prices read {ago(more.at)}. Watch a version to have it checked every day.</p>}</section>;
 }
 /** Everything the shop's own page says about the product. Parts without an answer are left out. */
@@ -94,6 +94,6 @@ export function FullDetails({ product, found }: { product: Product; found: Found
     {(buyers || shop) && <section className="pair wrap">{buyers && <Buyers product={product} found={found} />}{shop && <Shop product={product} found={found} />}</section>}
     {more && (more.topics.length > 0 || more.returned) && <Topics more={more} />}
     {specs.length > 0 && <section className="wrap"><Specs specs={specs} /></section>}
-    {options.length > 1 && <Options product={product} options={options} more={more} />}
+    {options.length > 1 && <Options product={product} source={found.source || product.asin} options={options} more={more} />}
   </>;
 }

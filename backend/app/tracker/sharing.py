@@ -18,11 +18,15 @@ from sqlalchemy.dialects.postgresql import insert
 
 from ..auth.dependencies import require_token
 from ..auth.service import AuthFailure
+from ..database.base import utc_now
 from ..database.models import AccountStatus, User
 from ..database.session import build_session_factory, session_scope
-from . import cards, poster, shops, showcase
+from . import cards, compare, poster, shops, showcase
 from .models import TrackerItem, TrackerShare, TrackerWatch
-from .routes import Details, PricePoint, ProductView, Service, all_details, owned, price_points, service, views
+from .compare_routes import Line, lines
+from .routes import (
+    AtShop, Details, PricePoint, ProductView, Service, all_details, at_shops, both, owned, price_points, price_range, service, views,
+)
 
 router = APIRouter(prefix='/api/tracker', tags=['public pages'])
 # Letters and digits only: chat apps leave a `-` or `_` at the end out of the link. 22 of them cannot be guessed.
@@ -43,40 +47,43 @@ class SharedProduct(BaseModel):
     checked_at: datetime | None
     lowest: Decimal | None
     highest: Decimal | None
+    shops: list[AtShop] = []
 
 
 class Shared(BaseModel):
     product: SharedProduct
     points: list[PricePoint]
     details: Details
+    lines: list[Line] = []  # Each shop by itself, when there are two
 
 
 def find(session, code):
-    """The product behind a link, or None. A closed account's links stop too."""
-    return session.scalar(select(TrackerItem).join(TrackerWatch, TrackerWatch.item_id == TrackerItem.id)
+    """The product behind a link, at its one or two shops, or None. A closed account's links stop too."""
+    row = session.execute(select(TrackerWatch, TrackerItem).join(TrackerWatch, TrackerWatch.item_id == TrackerItem.id)
         .join(TrackerShare, TrackerShare.watch_id == TrackerWatch.id).join(User, User.id == TrackerWatch.user_id)
-        .where(TrackerShare.code == code, User.status == AccountStatus.ACTIVE)) if CODE.fullmatch(code) else None
+        .where(TrackerShare.code == code, User.status == AccountStatus.ACTIVE)).one_or_none() if CODE.fullmatch(code) else None
+    return row and both(session, *row)
 
 
-def read(session, item):
-    points, details = price_points(session, item), all_details(session, item)
+def read(session, items):
+    points, details = price_points(session, items), all_details(session, items)
+    item, top = items[0], compare.best(items, utc_now())
     details.delivery, details.options = [], []  # Delivery depends on the place, and other versions are for members.
     if details.more:
         details.more.versions = []
-    known = [point.price for point in points if point.price is not None]
-    return Shared(points=points, details=details, product=SharedProduct(asin=item.asin, name=item.name,
-        image_url=item.image_url, price=item.price, list_price=item.list_price, available=item.available,
-        rating=item.rating, ratings_count=item.ratings_count, checked_at=item.checked_at,
-        lowest=min(known, default=None), highest=max(known, default=None)))
+    low, high = price_range(session, items)
+    return Shared(points=points, details=details, lines=lines(session, items) if len(items) > 1 else [], product=SharedProduct(asin=top.asin,
+        name=item.name, image_url=item.image_url, price=top.price, list_price=top.list_price, available=top.available,
+        rating=item.rating, ratings_count=item.ratings_count, checked_at=top.checked_at, lowest=low, highest=high, shops=at_shops(session, items)))
 
 
 @router.get('/shared/{code}', response_model=Shared)
 def shared(code: str, tracker: Service = Depends(service)):
     with tracker.scope() as session:
-        item = find(session, code)
-        if item is None:
+        items = find(session, code)
+        if items is None:
             raise AuthFailure(404, 'This link no longer works.')
-        return read(session, item)
+        return read(session, items)
 
 
 @router.get('/demo', response_model=list[Shared])
@@ -88,8 +95,9 @@ def demo(tracker: Service = Depends(service)):
 def _demo(tracker):
     with tracker.scope() as session:
         items = {item.asin: item for item in session.scalars(select(TrackerItem).where(
-            TrackerItem.asin.in_(showcase.PRODUCTS), TrackerItem.checked_at.is_not(None)))}
-        return [read(session, items[asin]) for asin in showcase.PRODUCTS if asin in items]
+            TrackerItem.asin.in_(showcase.codes()), TrackerItem.checked_at.is_not(None)))}
+        return [read(session, [items[code] for code in (asin, showcase.ALSO_AT.get(asin)) if code in items])
+                for asin in showcase.PRODUCTS if asin in items]
 
 
 @router.post('/products/{watch_id}/share', response_model=ProductView)
@@ -135,11 +143,11 @@ def tags(found, address):
     """What LinkedIn, WhatsApp and others read. They keep a copy for days, so the price carries its date."""
     product, day = found.product, found.product.checked_at and poster.day(found.product.checked_at)
     name = cards.short_name(product.name, product.asin)
-    title = f'{name}: {headline(product)}' + (f' on {day}' if day else '')
+    title = f'{name}: {headline(product)}' + (cards.at_shop(product) if product.available else '') + (f' on {day}' if day else '')
     words = verdict(product, found.details.good_price)[1]
     if product.lowest is not None and product.lowest != product.highest:
         words += f' Between {cards.inr(product.lowest)} and {cards.inr(product.highest)} so far.'
-    words += f' See the price history on {place(product.asin)}, checked two to four times a day.'
+    words += f' See the price history on {" and ".join(place(one.asin) for one in product.shops) or place(product.asin)}, checked two to four times a day.'
     picture = f'{address}.png?v={int(product.checked_at.timestamp()) if product.checked_at else 0}'
     pairs = [('name', 'description', words), ('name', 'robots', 'noindex'), ('property', 'og:type', 'website'),
              ('property', 'og:site_name', 'Stock Tracker'), ('property', 'og:title', title), ('property', 'og:description', words),
@@ -157,8 +165,8 @@ def pages(index, engine, origin):
 
     def look(code):
         with session_scope(build_session_factory(engine())) as session:
-            item = find(session, code)
-            return item and read(session, item)
+            items = find(session, code)
+            return items and read(session, items)
 
     def picture(code: str):
         found = look(code)

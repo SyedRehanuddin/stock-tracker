@@ -108,7 +108,7 @@ def test_no_http_operations_and_only_explicit_browser_authentication():
     modules()
     from backend.app.main import create_app
     app=create_app();schema=app.openapi()
-    assert sum(len(methods) for methods in schema['paths'].values())==67
+    assert sum(len(methods) for methods in schema['paths'].values())==71
     assert set(schema['paths']['/api/watchlist/amazon'])=={'post'}
     assert {path for path in schema['paths'] if '/browser/' in path} == {'/api/browser/auth/' + action for action in ('csrf', 'register', 'login', 'logout', 'verification', 'verification/request', 'verification/confirm', 'recovery/request', 'recovery/reset', 'password/forgot', 'password/reset', 'email/confirm', 'email/stop')}
     assert not any('/operations' in path or '/backup' in path for path in schema['paths'])

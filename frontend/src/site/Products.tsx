@@ -7,6 +7,7 @@ import { orders, savedOrder, saveOrder, type Order } from './list';
 import { BoughtLink } from './Bought';
 import { calm, Notice, Photo } from './parts';
 import { message, useStore } from './source';
+import { pinCheckedLink } from '../lib/tracker';
 import { doneSharing, takeShared } from './share-in';
 import { Strips } from './Strips';
 
@@ -16,16 +17,16 @@ function AddProduct({ first }: { first: boolean }) {
   const form = useRef<HTMLFormElement>(null), price = useRef<HTMLInputElement>(null);
   // Shared from another app: the link is in place, so the next thing to write is the price.
   useEffect(() => { if (takeShared()) { form.current?.scrollIntoView({ block: 'center' }); price.current?.focus({ preventScroll: true }); } }, []);
-  const flipkart = /flipkart\./i.test(link);
+  const pinned = pinCheckedLink(link);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     const amount = target.trim() ? readAmount(target) : null;
     if (target.trim() && amount === null) { setError('Write the target as an amount, such as 4099.'); return; }
-    if (!flipkart && pin && !/^[1-9]\d{5}$/.test(pin)) { setError('A PIN code has six digits and doesn’t start with 0.'); return; }
+    if (pinned && pin && !/^[1-9]\d{5}$/.test(pin)) { setError('A PIN code has six digits and doesn’t start with 0.'); return; }
     setBusy(true); setError('');
     try {
-      const saved = await add(link.trim(), { target: amount === null ? null : String(amount), pin: flipkart ? null : pin || null });
+      const saved = await add(link.trim(), { target: amount === null ? null : String(amount), pin: pinned ? pin || null : null });
       doneSharing();
       window.location.hash = '#/products/' + saved.id;
     } catch (failure) { setError(message(failure)); setBusy(false); }
@@ -34,7 +35,7 @@ function AddProduct({ first }: { first: boolean }) {
     <label className="add-link">Amazon.in or Flipkart link<input required maxLength={2048} value={link} onChange={event => setLink(event.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="Paste it here" /></label>
     {first && <div className="tries"><p className="small">No link ready? Start with one of these.</p>{demoProducts.slice(1, 4).map(item => <button key={item.id} type="button" onClick={() => { setLink(item.url); setError(''); }}><Photo product={item} morph={false} /><span>{item.name}</span></button>)}</div>}
     <label>Target price<input ref={price} inputMode="decimal" value={target} onChange={event => setTarget(event.target.value)} autoComplete="off" maxLength={16} placeholder="₹" /></label>
-    {!flipkart && <label>PIN code (optional)<input inputMode="numeric" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))} autoComplete="postal-code" maxLength={6} /></label>}
+    {pinned && <label>PIN code (optional)<input inputMode="numeric" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))} autoComplete="postal-code" maxLength={6} /></label>}
     <button className="button" disabled={busy}>{busy ? 'Adding…' : 'Watch it'}</button>{error && <Notice tone="error">{error}</Notice>}</form>;
 }
 export function Products() {
@@ -58,7 +59,7 @@ export function Products() {
     {error && <div className="wrap"><Notice tone="error">{error} The list below may be out of date.</Notice></div>}
     {items.length > 1 && <div className="sort wrap"><span id="sort-by">Sort by</span><div className="choices" role="group" aria-labelledby="sort-by">{orders.map(({ id, name }) => <button key={id} type="button" aria-pressed={order === id} onClick={() => arrange(id)}>{name}</button>)}</div></div>}
     {items.length > 0 && <Strips products={items} order={order} sample={sample} history={history} href={item => `${base}/${item.id}`} />}
-    {demo ? <section className="after wrap"><div><h2>This is a demo.</h2><p>{sample ? `The names, photos and prices are from Amazon.in on ${demoDate}. The targets, PIN codes and price history are samples.` : 'The prices and their history are real, from the same tracker you would use. The targets are samples.'} Nothing you change here is saved.</p></div><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/register">Create a free account</a>}<button className="button button-line" onClick={reload}>Reset the demo</button></div></section>
+    {demo ? <section className="after wrap"><div><h2>This is a demo.</h2><p>{sample ? `The names, photos and prices are from Amazon.in and Flipkart on ${demoDate}. The targets, PIN codes and price history are samples.` : 'The prices and their history are real, from the same tracker you would use. The targets are samples.'} Nothing you change here is saved.</p></div><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/register">Create a free account</a>}<button className="button button-line" onClick={reload}>Reset the demo</button></div></section>
       : <>{!telegram_linked && !email_alerts && items.length > 0 && <section className="nudge"><p><strong>You won’t get any messages yet.</strong> Connect Telegram or turn on email, and you’ll hear about every product.</p><a className="button" href="#/settings">Open Settings</a></section>}
         <section className="after wrap">{items.length < capacity ? <AddProduct first={false} /> : <div><h2>Your list is full.</h2><p>You can watch {capacity} products. Remove one to make room, or say that you bought it.</p></div>}</section><BoughtLink /></>}
     <Footer />

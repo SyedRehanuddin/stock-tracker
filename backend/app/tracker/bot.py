@@ -21,7 +21,7 @@ from ..auth.dependencies import get_runtime
 from ..auth.service import AuthFailure
 from ..database.base import utc_now
 from ..database.models import AccountStatus, User
-from . import bought, cards, chart, choice_routes, limits, routes, telegram
+from . import bought, cards, chart, choice_routes, compare_routes, limits, routes, telegram
 from .models import TrackerBotUpdate, TrackerTelegram
 from .providers import CheckFailed
 from .routes import Changes, NewProduct, Service
@@ -29,7 +29,7 @@ from .routes import Changes, NewProduct, Service
 router = APIRouter(prefix='/api/tracker/telegram', tags=['telegram bot'])
 CHECKS = ThreadPoolExecutor(3, thread_name_prefix='bot-check')  # A check can take over a minute.
 REMEMBER = timedelta(days=2)  # Telegram gives up after one.
-ASKS = {'y': 'target', 'x': 'pin', 'z': 'pin', 'w': 'paid'}  # The button that asks each question
+ASKS = {'y': 'target', 'x': 'pin', 'z': 'pin', 'w': 'paid', 'q': 'paid'}  # The button that asks each question
 SORRY = 'Something went wrong here. Try again in a minute.'
 AMOUNT = re.compile(r'(?:₹|rs\.?|inr)?\s*(\d[\d,]{0,12}(?:\.\d{1,2})?)\s*(?:/-)?', re.I)
 
@@ -128,7 +128,7 @@ class Bot:
 
     def named(self, code):
         """The watched product with this shop code. The part after a dash, which names a colour or size, may be missing."""
-        return next((p for p in self.list().items if code in (p.asin, p.asin.partition('-')[0])), None)
+        return next((p for p in self.list().items if any(code in (one, one.partition('-')[0]) for one in cards.codes(p))), None)
 
     def change(self, id, **values):
         return routes.change(id, Changes(**values), self.chat, self.service)
@@ -253,7 +253,8 @@ class Bot:
             return self.check(id, old)
         elif verb == 'g':
             p = self.product(id)
-            png = chart.draw(p, routes.history(id, self.chat, self.service))
+            both = compare_routes.history(id, self.chat, self.service) if p.shops else ()
+            png = chart.draw(p, routes.history(id, self.chat, self.service), both)
             if png is None:
                 raise AuthFailure(409, 'The chart starts with the second price, 6 to 12 hours after the first.')
             self.say(cards.chart(p, png, self.details(id)), old)
@@ -270,11 +271,12 @@ class Bot:
         elif verb == 'z' and self.product(id).pin:
             self.say(cards.pin(self.product(id)), old)
         elif verb in ASKS:
-            self.say(cards.ask(self.product(id), ASKS[verb]))
+            p = self.product(id)
+            self.say(cards.ask(p, ASKS[verb], code=self.at(p, second=verb == 'q') if ASKS[verb] == 'paid' else None))
         elif verb == 'o':
             self.say(cards.more(self.product(id), self.origin), old)
-        elif verb == 'b' and value:
-            self.buy(id, value, old)
+        elif verb in ('b', 'f') and value:
+            self.buy(id, value, old, self.at(self.product(id), second=verb == 'f'))
         elif verb == 'b':
             self.say(cards.bought(self.product(id)), old)
         elif verb == 's':
@@ -323,8 +325,13 @@ class Bot:
         mine = self.list()
         self.say(cards.how_to_add() if len(mine.items) < mine.capacity else cards.full(mine.capacity), old)
 
-    def buy(self, id, paid, old=None):
-        self.say(cards.was_bought(bought.buy(id, bought.Paid(paid=paid), self.chat, self.service), self.origin), old)
+    @staticmethod
+    def at(p, *, second):
+        """The code of one of its two shops, as the buttons of cards.bought() mean it. None when it has only one."""
+        return p.shops[int(second)].asin if p.shops else None
+
+    def buy(self, id, paid, old=None, code=None):
+        self.say(cards.was_bought(bought.buy(id, bought.Bought(paid=paid, asin=code), self.chat, self.service), self.origin), old)
 
     def replied(self, code, what, text, question):
         self.answered(code, what, text)
@@ -338,6 +345,7 @@ class Bot:
         p = self.named(code)
         if p is None:
             raise AuthFailure(404, 'You’re no longer watching that product.')
+        at = code if what == 'paid' and p.shops else None
         if what == 'pin':
             digits = re.sub(r'\s', '', text)
             if not re.fullmatch('[1-9][0-9]{5}', digits):
@@ -345,9 +353,9 @@ class Bot:
             self.change(p.id, pin=digits)
             self.say(self.card(p.id, f'Before I message you, I check the price for {digits}.'))
         elif amount(text) is None:
-            return self.say(cards.ask(p, what, 'Write only the amount, such as 3999.'))
+            return self.say(cards.ask(p, what, 'Write only the amount, such as 3999.', at))
         elif what == 'paid':
-            self.buy(p.id, amount(text))
+            self.buy(p.id, amount(text), code=at)
         else:
             p = self.change(p.id, target=amount(text))
             self.say(self.card(p.id, f'Target saved: {cards.inr(p.target)}.'))

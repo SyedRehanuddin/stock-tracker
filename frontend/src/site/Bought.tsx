@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { shopOf, type Product, type Purchase } from '../lib/tracker';
+import { shopOf, type AtShop, type Product, type Purchase } from '../lib/tracker';
 import { plain, readAmount, shortName, inr } from './answer';
 import { boughtOn, headline, now, onTheDay } from './bought-words';
 import { Footer, Header, Scene, Waiting } from './Frame';
@@ -7,24 +7,25 @@ import { Notice, Photo } from './parts';
 import { message, useStore } from './source';
 import './bought.css';
 
-function PaidForm({ start, save, words, stop }: { start: number; save: (paid: string) => Promise<void>; words: string; stop: () => void }) {
-  const [text, setText] = useState(plain(start)), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+function PaidForm({ start, save, words, stop, shops = [] }: { start: number; shops?: AtShop[]; save: (paid: string, asin?: string) => Promise<void>; words: string; stop: () => void }) {
+  const [text, setText] = useState(plain(start)), [at, setAt] = useState(shops.find(shop => shop.price === start)?.asin), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
     const paid = readAmount(text);
     if (busy) return;
     if (paid === null) { setError('Write what you paid as an amount, such as 4099.'); return; }
     setBusy(true); setError('');
-    try { await save(String(paid)); } catch (failure) { setError(message(failure)); setBusy(false); }
+    try { await save(String(paid), at); } catch (failure) { setError(message(failure)); setBusy(false); }
   }
-  return <form className="paid-form" onSubmit={event => void submit(event)}><label>What did you pay?<input autoFocus inputMode="decimal" autoComplete="off" maxLength={16} value={text} onFocus={event => event.target.select()} onChange={event => { setText(event.target.value); setError(''); }} /></label>
+  function choose({ asin, price }: AtShop) { setAt(asin); setError(''); if (price !== null) setText(plain(price)); }
+  return <form className="paid-form" onSubmit={event => void submit(event)}>{shops.length > 1 && <fieldset className="paid-shops"><legend>Where did you buy it?</legend>{shops.map(shop => <label key={shop.asin}><input type="radio" name="shop" checked={at === shop.asin} onChange={() => choose(shop)} />{shopOf(shop.asin)}</label>)}</fieldset>}<label>What did you pay?<input autoFocus inputMode="decimal" autoComplete="off" maxLength={16} value={text} onFocus={event => event.target.select()} onChange={event => { setText(event.target.value); setError(''); }} /></label>
     <div className="actions"><button className="button" disabled={busy}>{busy ? 'Saving…' : words}</button><button type="button" className="button button-line" onClick={stop}>Not now</button></div>{error && <Notice tone="error">{error}</Notice>}</form>;
 }
 /** On the product page: it leaves the list, and its price is remembered. */
 export function Buy({ product }: { product: Product }) {
   const { buy } = useStore(), [open, setOpen] = useState(false);
   return <div className="buy"><h3>Did you buy it?</h3>
-    {open ? <PaidForm start={product.price!} words="I bought it" stop={() => setOpen(false)} save={async paid => { await buy(product.id, paid); window.location.hash = '#/bought'; }} />
+    {open ? <PaidForm start={product.price!} shops={product.shops} words="I bought it" stop={() => setOpen(false)} save={async (paid, asin) => { await buy(product.id, paid, asin); window.location.hash = '#/bought'; }} />
       : <><p>Save what you paid. The product leaves your list, and if it gets clearly cheaper in the next 10 days, you get a message.</p><button className="button button-line" onClick={() => setOpen(true)}>I bought it</button></>}</div>;
 }
 /** Shown on the products page once something was bought. */

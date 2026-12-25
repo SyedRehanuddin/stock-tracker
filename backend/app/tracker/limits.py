@@ -17,6 +17,7 @@ FOLLOW_BOUGHT_DAYS = 10    # Many products can be returned for about that long.
 CHECK_EVERY_HOURS = 6      # At the soonest. With more products each one waits longer, see check_every().
 CHECKS_PER_DAY = 120
 CHECK_NOW_PER_DAY = 5
+COMPARE_PER_DAY = 10       # Products to look up as the second shop of one that is followed
 FULLER_EVERY_DAYS = 3      # One scheduled check in three days asks for the fuller reply instead. Same price, one credit.
 FULLER_PER_DAY = 25        # Enough for every product. If that service breaks, this is all it can waste.
 

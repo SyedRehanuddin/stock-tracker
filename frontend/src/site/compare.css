@@ -1,0 +1,34 @@
+/* One product at two shops. The big words and the ruled rows are those of details.css. */
+.compare { padding-block: clamp(72px, 9vw, 140px) 0; }
+.compare-ask { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 30px 80px; align-items: start; }
+.compare-ask > div > p { max-width: 32em; margin-top: 16px; font-size: 1.111rem; }
+.compare form { display: grid; gap: 16px; }
+.compare form input { display: block; width: 100%; min-height: 54px; margin-top: 8px; padding: 10px 16px; border: 2px solid var(--text); border-radius: 10px; background: transparent; font-weight: 500; }
+.compare-go { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 26px; } .compare-go a, .match-side a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+
+.match { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px clamp(20px, 5vw, 80px); margin-top: clamp(28px, 3.4vw, 50px); }
+.match-side { --size: clamp(110px, 17vw, 240px); display: grid; align-content: start; justify-items: start; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.match-side .photo { width: 100%; height: clamp(140px, 21vw, 290px); margin-block: 8px 12px; }
+.match h3, .both h3 { margin: 0; font-size: 1.111rem; font-weight: 750; line-height: 1.25; }
+.match-name { overflow-wrap: anywhere; } .match-price { font-size: clamp(1.444rem, 2.8vw, 2.222rem); font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.match-look { margin-top: 26px; font-size: 1.111rem; } .match ~ p { max-width: 40em; margin-top: 18px; }
+.match-doubts { max-width: 40em; margin-top: 26px; padding: 18px 22px; background: var(--wait); color: var(--ink); font-size: 1.111rem; overflow-wrap: anywhere; } .match-doubts ul { margin-top: 6px; padding-left: 1.1em; list-style: disc; }
+.compare > .actions { margin-top: 26px; } .compare > .notice { margin-top: 18px; }
+
+.both { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 30px clamp(20px, 5vw, 80px); margin-top: clamp(30px, 4vw, 60px); }
+.at { display: grid; align-content: start; justify-items: start; gap: 8px; padding-top: 18px; border-top: 1px solid var(--line); }
+.at[data-best] { padding-top: 11px; border-top: 8px solid var(--text); }
+.both h3 { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 16px; width: 100%; } .both h3 span { font-weight: 600; }
+.at-price { font-size: clamp(1.889rem, 4.8vw, 3.778rem); font-weight: 900; letter-spacing: -.035em; line-height: 1; } .at-none { color: var(--soft); }
+.at-read { color: var(--soft); } .at .button { margin-top: 10px; }
+.at-leave { display: grid; gap: 12px; margin-top: 8px; } .at-leave .button { margin-top: 0; }
+.both + .small { margin-top: 26px; }
+
+@media (max-width: 760px) { .compare-ask { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 480px) { .both h3 span { flex-basis: 100%; } .at .button { padding-inline: 14px; } }
+@media (max-width: 400px) { .both { grid-template-columns: minmax(0, 1fr); } .graph-table :is(th, td):not(:last-child) { padding-right: 12px; } .graph-table :is(th, td):last-child { padding-right: 0; } }
+/* Joining is rare and awaited, so the answer arrives once: the words first, the two prices right behind them. */
+@media (prefers-reduced-motion: no-preference) {
+  .compare-new .worth-words, .compare-new .both, .match { animation: compare-in .32s cubic-bezier(.23, 1, .32, 1) both; } .compare-new .both { animation-delay: 60ms; }
+  @keyframes compare-in { from { opacity: 0; transform: translateY(14px); } }
+}

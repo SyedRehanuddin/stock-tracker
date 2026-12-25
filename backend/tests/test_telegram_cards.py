@@ -17,7 +17,7 @@ NOW = datetime(2026, 12, 24, 0, 5, tzinfo=UTC)
 
 
 def product(**more):
-    return SimpleNamespace(**{'id': uuid4(), 'asin': 'B0TESTAAA1', 'url': 'https://www.amazon.in/dp/B0TESTAAA1', 'name': 'Buds 4 Pro | 55dB',
+    return SimpleNamespace(**{'id': uuid4(), 'shops': [], 'asin': 'B0TESTAAA1', 'url': 'https://www.amazon.in/dp/B0TESTAAA1', 'name': 'Buds 4 Pro | 55dB',
         'image_url': None, 'price': D('4599'), 'list_price': None, 'available': True, 'rating': None, 'checked_at': NOW, 'failed_checks': 0,
         'lowest': D('4599'), 'highest': D('4599'), 'pin': None, 'target': D('4099'), 'paused': False} | more)
 
@@ -79,7 +79,7 @@ def pressed(card):
 
 
 def good(**more):
-    return SimpleNamespace(seller=None, good_price=SimpleNamespace(**{'kind': 'low', 'days': 60, 'usual': D('4799'), 'lowest': D('4299'), 'highest': D('4999'),
+    return SimpleNamespace(seller=None, source='', good_price=SimpleNamespace(**{'kind': 'low', 'days': 60, 'usual': D('4799'), 'lowest': D('4299'), 'highest': D('4999'),
         'list_price_seen': True, 'target': D('4299'), 'target_days': 6} | more))
 
 

@@ -40,9 +40,9 @@ def test_a_link_shows_the_product_and_nothing_about_its_owner(world, front):
     asked = len(world.internet.requests)
     data, page, picture = (front.get(path) for path in (f'/api/tracker/shared/{code}', f'/p/{code}', f'/p/{code}.png'))
     assert [r.status_code for r in (data, page, picture)] == [200, 200, 200]
-    assert set(data.json()) == {'product', 'points', 'details'}
+    assert set(data.json()) == {'product', 'points', 'details', 'lines'}
     assert set(data.json()['product']) == {'asin', 'name', 'image_url', 'price', 'list_price', 'available', 'rating',
-                                           'ratings_count', 'checked_at', 'lowest', 'highest'}
+                                           'ratings_count', 'checked_at', 'lowest', 'highest', 'shops'}
     assert data.json()['product']['price'] == '1000.00' and len(data.json()['points']) == 1
     assert data.json()['details']['seller'] == 'Cocoblu Retail' and data.json()['details']['features'] == ['Loud']
     assert picture.headers['content-type'] == 'image/png' and picture.content.startswith(b'\x89PNG')

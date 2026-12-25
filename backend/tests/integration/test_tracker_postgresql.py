@@ -39,6 +39,8 @@ class Internet:
         self.left, self.telegram_works, self.clair_works, self.asa_works = 5000, True, True, True
         self.variant = 'ACCFIRSTONESHOWN'  # What Flipkart shows when a link names no colour or size.
         self.requests, self.messages, self.updates, self.more = [], [], [], {}
+        self.flipkart_more = {}
+        self.prices, self.names = {}, {}  # For one product code. A price of None is sold out.
         self.fuller, self.fuller_works, self.fuller_asked = {}, True, 0
 
     def count(self, host):
@@ -52,16 +54,21 @@ class Internet:
         price = self.price if self.stock == 'In stock' else None
         if host == 'api.brightdata.com':
             asin = json.loads(request.content)[0]['url'].rsplit('/', 1)[1]
+            stock = self.stock
+            if asin in self.prices:
+                price = self.prices[asin]
+                stock = 'In stock' if price else 'Currently unavailable'
             if asin.startswith('itm'):
                 asin, _, variant = asin.partition('?pid=')
-                return httpx2.Response(200, json=[{'sku': asin[3:].upper(), 'variant_id': variant or self.variant, 'name': 'Flipkart product', 'price': price, 'currency': 'INR',
-                                                   'availability': 1 if price else 2}])
+                variant = variant or self.variant
+                return httpx2.Response(200, json=[{'sku': asin[3:].upper(), 'variant_id': variant, 'name': self.names.get(asin, 'Flipkart product'), 'price': price, 'currency': 'INR',
+                                                   'availability': 1 if price else 2} | self.flipkart_more])
             fuller = request.url.params['dataset_id'] == providers.BRIGHTDATA_FULLER
             self.fuller_asked += fuller
             if fuller and not self.fuller_works:
                 return httpx2.Response(500, json={})
-            return httpx2.Response(200, json=[{'asin': asin, 'title': 'Test product', 'final_price': price,
-                                               'currency': 'INR', 'availability': self.stock} | self.more | (self.fuller if fuller else {})])
+            return httpx2.Response(200, json=[{'asin': asin, 'title': self.names.get(asin, 'Test product'), 'final_price': price,
+                                               'currency': 'INR', 'availability': stock} | self.more | (self.fuller if fuller else {})])
         local = self.pin_price or price
         if host == 'api.clair.im':
             query = request.url.params

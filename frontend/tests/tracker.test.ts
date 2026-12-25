@@ -56,7 +56,7 @@ describe('tracker client', () => {
       await expect(client(() => json({ ...full, ...wrong })).tracker.details(id)).rejects.toMatchObject({ kind: 'invalid-response' });
   });
   it('reads what changed', async () => {
-    const change = { kind: 'price', at: row.checked_at, product_id: id, name: 'Earbuds', before: '4799.00', after: '4599.00', seller_before: null, seller: null, text: null, status: null };
+    const change = { kind: 'price', at: row.checked_at, product_id: id, name: 'Earbuds', before: '4799.00', after: '4599.00', seller_before: null, seller: null, text: null, shop: null, status: null };
     expect(await client(() => json([change])).tracker.updates()).toEqual([{ ...change, before: 4799, after: 4599, by: [] }]);
     await expect(client(() => json([{ ...change, kind: 'gift' }])).tracker.updates()).rejects.toMatchObject({ kind: 'invalid-response' });
   });

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { AuthError } from '../lib/browser-auth';
 import { shared, shopOf, type GoodPrice, type Product, type Shared } from '../lib/tracker';
+import { Compare } from './Compare';
+import { verdict as compared } from './two-shops';
 import { ago, inr, shortName, type Tone } from './answer';
 import { FullDetails, GoodPriceSection } from './Details';
 import { Footer, Mark, Scene, useMember, Waiting } from './Frame';
@@ -37,7 +39,7 @@ function Top() {
   const member = useMember();
   return <header className="top top-shared"><Mark href="/#/" /><nav aria-label="Main">{member ? <a className="button" href="/#/products">My products</a> : <><a className="top-wide" href="/#/demo">Demo</a><a className="button" href="/#/register">Create account</a></>}</nav></header>;
 }
-function Open({ found: { product, points, details } }: { found: Shared }) {
+function Open({ found: { product, points, details, lines } }: { found: Shared }) {
   const { tone, words } = verdict(product, details.good_price), big = bigWords(product), name = shortName(product), member = useMember(), traced = points.some(point => point.price !== null);
   return <><Field tone={tone} as="div" className={'one shared' + (traced ? '' : ' one-bare')}>
       <Top />
@@ -45,13 +47,14 @@ function Open({ found: { product, points, details } }: { found: Shared }) {
         <div className="one-title"><h1 tabIndex={-1}>{name}</h1></div>
         <p className="one-answer"><span className="answer" style={{ '--wide': '100%', '--letters': big.length } as CSSProperties}>{big}</span></p>
         <div className="one-photo"><Photo product={product} morph={false} /></div>
-        <p className="one-detail">{words}</p>
+        <p className="one-detail">{words}{product.shops.length > 0 && ' ' + compared(product.shops).short}</p>
         <div className="one-stage"><Trace points={points} /></div>
         <div className="one-tools"><p>{product.checked_at === null ? 'Not checked yet.' : `Read from ${shopOf(product.asin) === 'Amazon' ? 'Amazon.in' : 'Flipkart'} ${ago(product.checked_at)}.`}</p><a className="button" href={product.url} target="_blank" rel="noreferrer">Open on {shopOf(product.asin)}</a></div>
       </main>
       {!traced && <Ground line={product.checked_at === null ? 'draw' : 'cut'} />}
     </Field>
-    {points.length > 1 && <section className="past wrap"><h2>What it cost before.</h2><PriceGraph points={points} target={null} name={name} /></section>}
+    {product.shops.length > 0 && <Compare product={product} lines={lines} fixed />}
+    {points.length > 1 && <section className="past wrap"><h2>What it cost before.</h2><PriceGraph points={points} lines={lines} target={null} name={name} /></section>}
     <div className="shared-worth"><GoodPriceSection product={product} found={details} /></div>
     {details.checked_at && <FullDetails product={product} found={details} />}
     <section className="last field" data-tone="buy"><h2>Name your price.</h2><p>Stock Tracker checks the price two to four times a day, and messages you when it reaches the amount you want to pay.</p><div className="actions">{member ? <a className="button" href="/#/products">Open my products</a> : <><a className="button" href="/#/register">Create a free account</a><a className="button button-line" href="/#/demo">Try the demo</a></>}</div></section>

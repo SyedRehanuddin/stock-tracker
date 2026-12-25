@@ -5,8 +5,9 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-from .cards import answer, inr, short_name
+from .cards import answer, at_shop, inr, short_name
 from .insight import INDIA
+from .shops import shop
 
 FONTS = Path(__file__).parent / 'fonts'
 WIDTH, HEIGHT, SIDE, FINE = 1200, 1000, 64, 2  # Drawn twice as large, then made smaller for smooth lines.
@@ -60,9 +61,10 @@ def day(at):
     return f'{at.day} {at:%b}'
 
 
-def draw(product, points):
-    """points: the website's PricePoint list, oldest first. None when there is not enough for a line yet."""
-    priced = [float(p.price) for p in points if p.price is not None]
+def draw(product, points, shops=()):
+    """points: the website's PricePoint list, oldest first. None when there is not enough for a line yet.
+    shops: the two shops' own lines, which are drawn instead of the best price of both."""
+    priced = [float(p.price) for line in shops or [None] for p in (line.points if line else points) if p.price is not None]
     if len(points) < 2 or not priced:
         return None
     tone, words, _ = answer(product)
@@ -70,7 +72,7 @@ def draw(product, points):
     pen = Pen(image)
     pen.text(SIDE, 92, plain_name(short_name(product.name, product.asin)), 38, 600)
     pen.text(SIDE - 6, 226, words, 136, 900, {'buy': 125, 'near': 112, 'wait': 84}.get(tone, 80))
-    facts = [('Now' if product.available else 'Last price', product.price), ('Target', product.target), ('Lowest', min(p.price for p in points if p.price is not None))]
+    facts = [(f'Now{at_shop(product)}' if product.available else 'Last price', product.price), ('Target', product.target), ('Lowest', min(p.price for p in points if p.price is not None))]
     for index, (name, value) in enumerate((name, value) for name, value in facts if value is not None):
         pen.text(SIDE + index * 370, 306, name, 32)
         pen.text(SIDE + index * 370, 360, inr(value), 50, 800)
@@ -103,22 +105,46 @@ def draw(product, points):
         for start in range(left, WIDTH - SIDE, 26):
             pen.line([(start, y(target)), (min(start + 15, WIDTH - SIDE), y(target))], 4)
 
-    run = []  # A price stays until the next check says otherwise. A gap means sold out.
-    for point in points:
-        at = x(point.checked_at)
-        if run:
-            run.append((at, run[-1][1]))
-        if point.price is None:
+    tone_of_page, ends = image.getpixel((0, 0)), points[-1].checked_at
+
+    def price_line(some, hollow=False):
+        """Returns where it ends."""
+        runs, run = [], []  # A price stays until the next check says otherwise. A gap means sold out.
+        for point in some:
+            at = x(point.checked_at)
             if run:
-                pen.line(run, 7)
-            run = []
-        else:
-            run.append((at, y(point.price)))
-    if len(run) > 1:
-        pen.line(run, 7)
-    last = next(p for p in reversed(points) if p.price is not None)
-    cx, cy = x(last.checked_at) * FINE, y(last.price) * FINE
-    pen.draw.ellipse([cx - 15 * FINE, cy - 15 * FINE, cx + 15 * FINE, cy + 15 * FINE], INK)
+                run.append((at, run[-1][1]))
+            if point.price is None:
+                runs.append(run)
+                run = []
+            else:
+                run.append((at, y(point.price)))
+        if run and shops:  # Two shops are checked at different times, and both prices hold until now.
+            run.append((x(ends), run[-1][1]))
+        for part in (*runs, run):
+            if len(part) > 1:
+                pen.line(part, 13 if hollow else 7)
+                if hollow:
+                    pen.draw.line([(px * FINE, py * FINE) for px, py in part], tone_of_page, 5 * FINE, joint='curve')
+        last = next((p for p in reversed(some) if p.price is not None), None)
+        return last and (run[-1][0] if run else x(last.checked_at), y(last.price))
+
+    def dot(cx, cy, hollow=False):
+        for size, colour in ((15, INK), (8, tone_of_page))[:2 if hollow else 1]:
+            pen.draw.ellipse([(cx - size) * FINE, (cy - size) * FINE, (cx + size) * FINE, (cy + size) * FINE], colour)
+
+    if shops:
+        found = [(line, price_line(line.points, hollow=index == 1), index == 1) for index, line in enumerate(shops)]
+        found = sorted((row for row in found if row[1]), key=lambda row: row[1][1])  # The dearer one is higher up.
+        for index, (line, (cx, cy), hollow) in enumerate(found):
+            dot(cx, cy, hollow)
+            below = index == len(found) - 1 and len(found) > 1
+            word, height = shop(line.asin), min(cy + 52, bottom + 30) if below else max(cy - 28, top - 6)
+            start = cx + 10 - pen.length(word, 32, 700, 100)
+            pen.draw.rectangle([(start - 10) * FINE, (height - 27) * FINE, (cx + 16) * FINE, (height + 9) * FINE], tone_of_page)  # Over any other line
+            pen.text(cx + 10, height, word, 32, 700, right=True)
+    else:
+        dot(*price_line(points))
     first, final = day(begin), day(points[-1].checked_at)
     pen.text(left, HEIGHT - 46, first, 32)
     if final != first:

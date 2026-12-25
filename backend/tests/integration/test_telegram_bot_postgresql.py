@@ -343,7 +343,7 @@ def test_an_amount_paid_can_be_typed_and_an_old_button_buys_nothing_twice(chat):
     assert 'only the amount' in chat.reply('cheap')['text']
     assert 'You paid ₹940.50.' in chat.reply('940.50')['text']
     chat.push(f'b:{id}:900', number)
-    assert 'not' in chat.phone.toasts[-1].lower() and len(chat.world.call('GET', '/bought').json()) == 1
+    assert 'no longer watching' in chat.phone.toasts[-1] and len(chat.world.call('GET', '/bought').json()) == 1
 
 
 def test_without_the_bot_alerts_stay_as_they_were(chat):

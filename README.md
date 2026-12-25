@@ -24,6 +24,7 @@ The screenshots show the demo: real names, photos and prices from 24 December 20
 - Checks each product two to four times a day, depending on how many the site follows, or when you press **Check now**.
 - Sorts your products by distance from target, price, biggest drop or newest, each with a small price graph.
 - Draws the price history with its lowest and highest price. Once it has prices from 14 days, it says whether today's price is good compared with the usual one, and suggests a target that is worth waiting for.
+- Compares one product on Amazon and Flipkart. Add the second link, confirm that it is the same product, and see which shop is cheaper, with both price histories in one graph. One target counts for both, and alerts name the shop. Delivery charges, coupons and bank offers are not included. The [keyboard in the demo](https://stock-tracker-v2-mzcr.onrender.com/#/demo/keyboard) shows it.
 - Shows photos, features, ratings and the seller, and for Amazon products also what buyers like and dislike and what other sellers and versions cost, when Amazon gives it.
 - Follows the colour or size you chose when the Flipkart link names one. If it doesn't, it stays with the first one it sees.
 - Lists what changed on an **Updates** page: prices, stock, sellers and alerts.
@@ -97,4 +98,4 @@ This is a clean copy of a private repository, without its earlier history. Some 
 
 ## Limits
 
-This is a personal, non-commercial project, not connected to Amazon or Flipkart. It follows at most 60 different products at a time across all accounts.
+This is a personal, non-commercial project, not connected to Amazon or Flipkart. It follows at most 60 different products at a time across all accounts. A product compared at both shops counts as two of them.

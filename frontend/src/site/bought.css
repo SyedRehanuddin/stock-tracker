@@ -2,7 +2,9 @@
 .buy { margin-bottom: 26px; padding-bottom: 26px; border-bottom: 1px solid var(--line); }
 .buy h3, .shops h3 { font-size: 1.111rem; font-weight: 750; line-height: 1.25; } .buy > * + * { margin-top: 12px; }
 .paid-form { display: grid; gap: 14px; max-width: 420px; }
-.paid-form input { display: block; width: 100%; min-height: 54px; margin-top: 8px; padding: 10px 16px; border: 2px solid var(--text); border-radius: 10px; background: transparent; }
+.paid-shops { display: flex; flex-wrap: wrap; gap: 0 26px; margin: 0; padding: 0; border: 0; } .paid-shops legend { padding: 0; font-weight: 600; } .paid-shops label { display: flex; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
+.paid-form input[type='radio'] { width: 22px; min-height: 22px; height: 22px; margin: 0; accent-color: var(--text); }
+.paid-form input:not([type='radio']) { display: block; width: 100%; min-height: 54px; margin-top: 8px; padding: 10px 16px; border: 2px solid var(--text); border-radius: 10px; background: transparent; }
 .bought-link { padding-bottom: clamp(48px, 6vw, 90px); } .bought-link a, .bought > p a { display: inline-block; padding-block: 10px; font-weight: 600; }
 .scene .bought-link, .door .bought-link { padding: 0; }
 .bought { padding-block: clamp(20px, 3vw, 48px) clamp(72px, 9vw, 140px); } .bought > p { margin-top: 26px; }
