@@ -11,7 +11,7 @@ def test_populated_snapshot_actually_restores_with_privileges_and_failure_rollba
     result=run_drill(watch.databases.app_target,'recovery-pg-'+uuid4().hex[:16],confirm=True)
     assert result['actual_restore']=='VERIFIED' and result['cluster_stopped'] is True
     assert result['source_records']>0 and result['restored']['records']==result['source_records']
-    assert result['restored']['revision']=='20261225_0035' and result['restored']['tables']==40
+    assert result['restored']['revision']=='20261225_0036' and result['restored']['tables']==40
     assert result['restored']['constraints']==300 and result['restored']['non_primary_indexes']==82
     assert result['restored']['both_roles_restricted'] and result['restored']['row_hashes_match']
     assert result['interrupted_restore_rolled_back'] and result['insufficient_privileges_rejected']

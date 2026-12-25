@@ -14,7 +14,7 @@ export function Privacy() {
     </ul><p>It never asks for your name, phone number, street address or payment details.</p></Part>
     <Part title="Who else sees some of it"><ul className="dots">
       <li><b>Bright Data</b> looks up the prices. It gets the product, and nothing about you.</li>
-      <li><b>Clair</b> and <b>Amazon Scraper API</b> check a price for your area. They get the product and the PIN code, but not who asked.</li>
+      <li><b>Scrape.do</b>, <b>Clair</b>, <b>Amazon Scraper API</b> and <b>SerpApi</b> check a price for your area. They get the product and the PIN code, but not who asked.</li>
       <li><b>Telegram</b> and <b>Brevo</b> deliver the messages. Brevo gets your email address for that. Both keep their own records of what they deliver.</li>
       <li><b>Render</b> runs the site and <b>Neon</b> holds its database. Now and then a safety copy of the database is kept on the maker’s own computer.</li>
       <li>Product photos load straight from <b>Amazon</b> or <b>Flipkart</b>, so the shop can see that your browser asked for them.</li>

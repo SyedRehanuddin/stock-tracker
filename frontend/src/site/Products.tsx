@@ -7,7 +7,6 @@ import { orders, savedOrder, saveOrder, type Order } from './list';
 import { BoughtLink } from './Bought';
 import { calm, Notice, Photo } from './parts';
 import { message, useStore } from './source';
-import { pinCheckedLink } from '../lib/tracker';
 import { doneSharing, takeShared } from './share-in';
 import { Strips } from './Strips';
 
@@ -17,16 +16,15 @@ function AddProduct({ first }: { first: boolean }) {
   const form = useRef<HTMLFormElement>(null), price = useRef<HTMLInputElement>(null);
   // Shared from another app: the link is in place, so the next thing to write is the price.
   useEffect(() => { if (takeShared()) { form.current?.scrollIntoView({ block: 'center' }); price.current?.focus({ preventScroll: true }); } }, []);
-  const pinned = pinCheckedLink(link);
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
     const amount = target.trim() ? readAmount(target) : null;
     if (target.trim() && amount === null) { setError('Write the target as an amount, such as 4099.'); return; }
-    if (pinned && pin && !/^[1-9]\d{5}$/.test(pin)) { setError('A PIN code has six digits and doesn’t start with 0.'); return; }
+    if (pin && !/^[1-9]\d{5}$/.test(pin)) { setError('A PIN code has six digits and doesn’t start with 0.'); return; }
     setBusy(true); setError('');
     try {
-      const saved = await add(link.trim(), { target: amount === null ? null : String(amount), pin: pinned ? pin || null : null });
+      const saved = await add(link.trim(), { target: amount === null ? null : String(amount), pin: pin || null });
       doneSharing();
       window.location.hash = '#/products/' + saved.id;
     } catch (failure) { setError(message(failure)); setBusy(false); }
@@ -35,7 +33,7 @@ function AddProduct({ first }: { first: boolean }) {
     <label className="add-link">Amazon.in or Flipkart link<input required maxLength={2048} value={link} onChange={event => setLink(event.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="Paste it here" /></label>
     {first && <div className="tries"><p className="small">No link ready? Start with one of these.</p>{demoProducts.slice(1, 4).map(item => <button key={item.id} type="button" onClick={() => { setLink(item.url); setError(''); }}><Photo product={item} morph={false} /><span>{item.name}</span></button>)}</div>}
     <label>Target price<input ref={price} inputMode="decimal" value={target} onChange={event => setTarget(event.target.value)} autoComplete="off" maxLength={16} placeholder="₹" /></label>
-    {pinned && <label>PIN code (optional)<input inputMode="numeric" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))} autoComplete="postal-code" maxLength={6} /></label>}
+    <label>PIN code (optional)<input inputMode="numeric" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))} autoComplete="postal-code" maxLength={6} /></label>
     <button className="button" disabled={busy}>{busy ? 'Adding…' : 'Watch it'}</button>{error && <Notice tone="error">{error}</Notice>}</form>;
 }
 export function Products() {

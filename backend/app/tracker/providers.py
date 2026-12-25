@@ -1,7 +1,7 @@
-"""The three price services. Each function returns one Reading or raises CheckFailed.
+"""The price services. Each function returns one Reading or raises CheckFailed.
 
-Bright Data does the everyday checks. Clair and Amazon Scraper API (ASA) can look at one
-PIN code, so they only confirm a price before an alert. Error messages never hold a key.
+Bright Data does the everyday checks. The others can look at one PIN code, so they only confirm
+a price before an alert: Scrape.do, Clair and Amazon Scraper API (ASA) for Amazon, SerpApi for Flipkart. Error messages never hold a key.
 """
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -17,7 +17,7 @@ import httpx2
 
 from . import details, shops
 
-KEY_NAMES = ('BRIGHTDATA_API_KEY', 'CLAIR_API_KEY', 'ASA_API_KEY', 'TELEGRAM_BOT_TOKEN',
+KEY_NAMES = ('BRIGHTDATA_API_KEY', 'SCRAPEDO_API_KEY', 'SERPAPI_API_KEY', 'CLAIR_API_KEY', 'ASA_API_KEY', 'TELEGRAM_BOT_TOKEN',
              'BREVO_API_KEY', 'MAIL_FROM', 'TELEGRAM_BOT')
 KEY_FILE = Path(__file__).resolve().parents[3] / '.local-operations' / 'price-watch' / 'settings.env'
 BRIGHTDATA = 'https://api.brightdata.com'
@@ -213,6 +213,43 @@ def asa(client, key, asin, pin):
     return reading('Amazon Scraper API', asin, body, price=price, list_price=body.get('price_strikethrough'),
                    available=in_stock(body.get('stock')), image=images[0] if type(images) is list and images else None,
                    count=body.get('reviews_count'))
+
+
+def scrapedo(client, key, asin, pin):
+    # The key goes in the address here too, so the address must never be logged.
+    _, body = request_json('Scrape.do', client, 'GET', 'https://api.scrape.do/plugin/amazon/pdp',
+        params={'token': key, 'asin': asin, 'geocode': 'in', 'zipcode': pin})
+    lines = body.get('shipping_info') if type(body) is dict else None
+    # The page's own words, such as "Deliver to Kolkata 700001".
+    if type(lines) is not list or not any(re.match(rf'Deliver(?:ing)? to\b.*(?<!\d){pin}(?!\d)', str(line)) for line in lines):
+        raise CheckFailed('Scrape.do did not check the requested PIN code')
+    if body.get('buybox_condition') not in (None, 'NEW'):
+        raise CheckFailed('Scrape.do only found a used one')
+    # It can send a price for something that is sold out, so only in_stock decides.
+    return reading('Scrape.do', asin, body | {'title': body.get('name')}, price=body.get('price'), list_price=body.get('list_price'),
+                   available=body.get('in_stock') if type(body.get('in_stock')) is bool else None,
+                   image=body.get('thumbnail'), count=body.get('total_ratings'))
+
+
+def serpapi(client, key, code, pin):
+    """Flipkart for one PIN code. "Not delivered there" counts as sold out, because this person cannot buy it."""
+    chosen = code.partition('-')[2]
+    if not chosen:
+        raise CheckFailed('SerpApi needs the exact colour or size')
+    _, body = request_json('SerpApi', client, 'GET', 'https://serpapi.com/search.json',
+        params={'engine': 'flipkart_product', 'product_id': chosen, 'delivery_zip': pin, 'api_key': key})
+    asked = body.get('search_information') if type(body) is dict else None
+    item = body.get('product_results') if type(body) is dict else None
+    if type(asked) is not dict or str(asked.get('delivery_zip')) != pin:
+        raise CheckFailed('SerpApi did not check the requested PIN code')
+    if type(item) is not dict or item.get('product_id') != chosen:
+        raise CheckFailed('SerpApi answered about a different product')
+    stock, delivered = in_stock(item.get('stock')), item.get('deliverable')
+    available = False if stock is False or delivered is False else True if stock and delivered is True else None
+    same = {'asin': code, 'title': item.get('title'), 'rating': item.get('rating'),
+            'currency': '₹' if str(item.get('price') or '').startswith('₹') else None}
+    return reading('SerpApi', code, same, price=item.get('extracted_price'), list_price=item.get('extracted_old_price'),
+                   available=available, image=next(iter(item.get('thumbnails') or ()), None), count=item.get('ratings_count'))
 
 
 def month(now=None):

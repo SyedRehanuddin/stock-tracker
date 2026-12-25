@@ -33,7 +33,7 @@ The screenshots show the demo: real names, photos and prices from 24 December 20
 - Works from the Telegram chat too: share a product to the bot to add it, then set a target with one press, save what you paid with **I bought it**, see its price chart, pause its messages or remove it. It is the same account as the website.
 - Can also tell you about the lowest price so far, a drop of 10% or more, or a new seller, and send a weekly summary. Each is off until you turn it on in Settings or with `/alerts` in the chat. Quiet hours hold messages back until they end.
 - Can make a public page for one product: a link anyone can open without an account, with a preview for LinkedIn and WhatsApp. It shows the price history and nothing about you, and it stops when you say so.
-- Looks an Amazon price up again for your PIN code before a target or restock alert, while free lookups last. If it can't, the message says so.
+- Looks the price up again for your PIN code before a target or restock alert, on Amazon and Flipkart, while free lookups last. If it can't, the message says so.
 
 ## How it works
 
@@ -51,14 +51,14 @@ What happens to a product, step by step:
 
 1. **Read.** A scheduled run asks Bright Data for the price, stock, photo and details of each product that is due.
 2. **Decide.** The server compares the price with your target and with the last check, so you are not told the same thing twice.
-3. **Confirm.** If you gave a PIN code for an Amazon product, Clair or Amazon Scraper API looks at the price there again before a target or restock alert, while free lookups last.
+3. **Confirm.** If you gave a PIN code, the price is looked up there again before a target or restock alert, while free lookups last. Scrape.do does this for Amazon, with Clair and Amazon Scraper API as backups, and SerpApi does it for Flipkart.
 4. **Tell.** The alert waits in PostgreSQL until Telegram or the email service has accepted it.
 
 What it is made of:
 
 - **Pages:** React, TypeScript and Vite, in [`frontend/src/site`](frontend/src/site).
 - **Server:** Python, FastAPI and SQLAlchemy. The price checker is in [`backend/app/tracker`](backend/app/tracker) and the public entry point is [`backend/app/hosted.py`](backend/app/hosted.py).
-- **Price services:** Bright Data for everyday checks, Clair and Amazon Scraper API for PIN codes.
+- **Price services:** Bright Data for everyday checks. For PIN codes, Scrape.do, Clair and Amazon Scraper API on Amazon, and SerpApi on Flipkart.
 - **Telegram bot:** [`bot.py`](backend/app/tracker/bot.py) reads the chat and [`cards.py`](backend/app/tracker/cards.py) holds its words and buttons. It uses the same functions and limits as the website. Set `TELEGRAM_BOT=on` to let it answer, and `off` to stop it.
 
 Two problems shaped the design:

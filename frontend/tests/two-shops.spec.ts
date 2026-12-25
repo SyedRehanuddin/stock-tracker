@@ -21,7 +21,7 @@ async function member(page: Page, baseURL: string, { items = [{ ...product }] as
     if (method !== 'GET') asked.push([method, path.split('/').slice(5).join('/'), request.postDataJSON()]);
     if (path.endsWith('/shops/find')) { await new Promise(done => setTimeout(done, slow)); return request.postDataJSON().product.includes('amazon') ? reply({ detail: 'That is another Amazon link. Paste the one from Flipkart.' }, 422) : reply(match); }
     if (path.endsWith('/shops')) { if (method === 'GET') return reply(lines); list.splice(0, list.length, pair); return reply(pair); }
-    if (path.includes('/shops/')) { list[0] = path.endsWith(amazon) ? { ...pair, shops: [], pin: null } : { ...product }; return reply(list[0]); }
+    if (path.includes('/shops/')) { list[0] = path.endsWith(amazon) ? { ...pair, shops: [] } : { ...product }; return reply(list[0]); }
     if (path.endsWith('/history')) return reply(points(1100, 1050, 1050, 1000, 950, 900));
     if (path.endsWith('/details')) return reply(details);
     if (path.endsWith('/bought')) return reply(method === 'GET' ? [] : { id: alone, asin: amazon, url: '', name: product.name, image_url: null, paid: '1000.00', bought_at: now, usual: null, lowest: null, highest: null, days: 5, price: '1000.00', available: true, checked_at: now, follow_until: null });
@@ -61,13 +61,13 @@ test('a different version is warned about, and saying no starts again', async ({
   await page.getByRole('button', { name: 'No, try another link' }).click();
   await expect(page.getByLabel('Flipkart link')).toBeFocused(); await expect(page.getByLabel('Flipkart link')).toHaveValue(''); expect(asked.length).toBe(1);
 });
-test('both prices, both lines and the PIN note of a compared product', async ({ page, baseURL }) => {
+test('both prices, both lines and the PIN code of a compared product', async ({ page, baseURL }) => {
   await member(page, baseURL!, { items: [pair] });
   await page.goto(`${secure}/#/products/${id}`);
   await expect(page.locator('.one-detail')).toHaveText('It is ₹50 below your target. ₹100 cheaper at Flipkart than at Amazon.');
   await expect(page.locator('.one-tools').getByRole('link')).toHaveAttribute('href', /flipkart\.com.*pid=ACCHHYDBRWKWFUFN/);
   await expect(section(page).locator('.at-price')).toHaveText(['₹1,000', '₹900']); await expect(section(page).locator('[data-best] h3')).toHaveText(/Flipkart/);
-  await expect(section(page)).toContainText('Your PIN code is only checked at Amazon.'); await expect(page.locator('.line-form')).toContainText('Flipkart’s can’t be checked that way.');
+  await expect(page.locator('.line-form')).toContainText('The price is checked again for this PIN code'); await expect(section(page)).not.toContainText('PIN code');
   await expect(page.locator('.graph-line')).toHaveCount(3); await expect(page.locator('.graph-shops li')).toHaveText(['Amazon', 'Flipkart']);
   const graph = page.locator('.graph svg'); await graph.focus(); await graph.press('End'); await expect(page.locator('.graph-read')).toContainText('Amazon ₹1,000, Flipkart ₹900');
   await graph.press('ArrowLeft'); await graph.press('ArrowLeft'); await expect(page.locator('.graph-read')).toContainText('Flipkart sold out');
@@ -78,9 +78,9 @@ test('one shop can go, after a question', async ({ page, baseURL }) => {
   const asked = await member(page, baseURL!, { items: [pair] });
   await page.goto(`${secure}/#/products/${id}`);
   const first = section(page).locator('.at').first(); await first.getByRole('button', { name: 'Stop following it here' }).click();
-  await expect(first).toContainText('Flipkart stays, with your target. Your PIN code goes'); await expect(first.getByRole('button', { name: 'Keep both' })).toBeFocused(); await fits(page);
+  await expect(first).toContainText('Flipkart stays, with your target.'); await expect(first.getByRole('button', { name: 'Keep both' })).toBeFocused(); await fits(page);
   await first.getByRole('button', { name: 'Yes, stop' }).click();
-  await expect(section(page).getByRole('heading', { level: 2 })).toHaveText('Is it cheaper on Amazon?'); await expect(page.locator('.line-form')).toHaveCount(0);
+  await expect(section(page).getByRole('heading', { level: 2 })).toHaveText('Is it cheaper on Amazon?'); await expect(page.locator('.line-form')).toHaveCount(1);
   expect(asked).toEqual([['DELETE', 'shops/' + amazon, expect.anything()]]);
 });
 test('buying asks at which shop', async ({ page, baseURL }) => {

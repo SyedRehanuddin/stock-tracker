@@ -103,10 +103,6 @@ def test_the_colour_is_read_from_the_list_of_versions():
         assert 'chosen' not in details.read_flipkart(reply | wrong)
 
 
-def test_only_amazon_has_pin_checks_today():
-    assert shops.pin_checked(AMAZON) and not shops.pin_checked(FLIPKART)
-
-
 def test_a_message_names_the_shop_only_when_there_are_two():
     link = shops.url(FLIPKART)
     single = cards.read_alert(f'Price dropped\nBuds\nPrice: ₹90.00\n{link}')

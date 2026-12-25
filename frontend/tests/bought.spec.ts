@@ -80,17 +80,16 @@ test('"I bought it" moves a product from the list to the bought ones', async ({ 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nothing bought yet.');
   expect(asked.map(([method, , body]) => [method, body])).toEqual([['POST', { paid: '4399' }], ['PATCH', { paid: '4299' }], ['DELETE', {}]]);
 });
-test('a Flipkart link needs no PIN code, and its page names the right shop', async ({ page, baseURL }) => {
+test('a Flipkart link takes a PIN code too, and its page names the right shop', async ({ page, baseURL }) => {
   const asked = await member(page, baseURL!);
   await page.goto(secure + '/#/products');
-  await expect(page.getByLabel('PIN code (optional)')).toBeVisible();
   const link = 'https://www.flipkart.com/some-buds/p/itm0123456789abc?pid=X';
   await page.getByLabel('Amazon.in or Flipkart link').fill(link);
-  await expect(page.getByLabel('PIN code (optional)')).toHaveCount(0);
+  await page.getByLabel('PIN code (optional)').fill('700001');
   await page.getByRole('button', { name: 'Watch it' }).click();
   await expect(page.getByRole('link', { name: 'Open on Flipkart' })).toHaveAttribute('href', 'https://www.flipkart.com/product/p/itm0123456789abc');
-  await expect(page.getByLabel('PIN code')).toHaveCount(0);
-  expect(asked[0]).toEqual(['POST', '/api/tracker/products', { product: link, target: null, pin: null }]);
+  await expect(page.getByLabel('PIN code')).toBeVisible();
+  expect(asked[0]).toEqual(['POST', '/api/tracker/products', { product: link, target: null, pin: '700001' }]);
 });
 test('a link shared from another app waits in the box, ready for a price', async ({ page, baseURL }) => {
   await member(page, baseURL!);

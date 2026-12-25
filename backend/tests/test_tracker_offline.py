@@ -140,16 +140,60 @@ def test_pin_services_must_answer_for_the_requested_pin():
         providers.asa(client((200, ASA | {'delivery_location': None})), 'k', ASIN, PIN)
 
 
+SCRAPEDO = {'asin': ASIN, 'name': 'Earbuds', 'price': 4014, 'list_price': 5999, 'currency': 'INR', 'in_stock': True, 'rating': 4.2,
+            'total_ratings': 2313, 'buybox_condition': 'NEW', 'shipping_info': ['FREE delivery Sunday, 27 December. Details', f'Deliver to Kolkata {PIN}\u200c']}
+
+
+def test_scrapedo_answer_and_request():
+    http = client((200, SCRAPEDO))
+    assert providers.scrapedo(http, 'k', ASIN, PIN) == Reading('Earbuds', True, D('4014.00'), D('5999.00'), None, D('4.2'), 2313)
+    assert dict(http.requests[0].url.params) == {'token': 'k', 'asin': ASIN, 'geocode': 'in', 'zipcode': PIN}
+    gone = providers.scrapedo(client((200, SCRAPEDO | {'in_stock': False})), 'k', ASIN, PIN)
+    assert gone.available is False and gone.price is None  # It still sends a price for something sold out.
+
+
+@pytest.mark.parametrize('change', [{'shipping_info': None}, {'shipping_info': []}, {'shipping_info': ['Deliver to Kolkata 1700001', 'Model 700001']}, {'asin': 'B000000000'},
+                                    {'in_stock': None}, {'price': None}, {'currency': 'USD'}, {'buybox_condition': 'USED'}])
+def test_unclear_scrapedo_answers_are_refused(change):
+    with pytest.raises(CheckFailed):
+        providers.scrapedo(client((200, SCRAPEDO | change)), 'k', ASIN, PIN)
+
+
+PID = 'ACCHH98VEHBAHRYH'
+SERPAPI = {'product_id': PID, 'title': 'Buds', 'price': '₹4,599', 'extracted_price': 4599, 'extracted_old_price': 4999, 'rating': 4.4,
+           'ratings_count': 10186, 'stock': 'In stock', 'deliverable': True}
+
+
+def serp(change=(), pin=PIN):
+    return client((200, {'search_information': {'delivery_zip': pin}, 'product_results': SERPAPI | dict(change)}))
+
+
+def test_serpapi_answer_and_request():
+    http, code = serp(), f'{FLIP}-{PID}'
+    assert providers.serpapi(http, 'k', code, PIN) == Reading('Buds', True, D('4599.00'), D('4999.00'), None, D('4.4'), 10186)
+    assert dict(http.requests[0].url.params) == {'engine': 'flipkart_product', 'product_id': PID, 'delivery_zip': PIN, 'api_key': 'k'}
+    for change in ({'deliverable': False}, {'stock': 'Out of stock'}):
+        assert providers.serpapi(serp(change), 'k', code, PIN).available is False
+    for wrong in (serp(pin='110001'), serp({'product_id': 'OTHER'}), serp({'deliverable': None}), serp({'stock': None}), serp({'price': '$4'})):
+        with pytest.raises(CheckFailed):
+            providers.serpapi(wrong, 'k', code, PIN)
+    with pytest.raises(CheckFailed):
+        providers.serpapi(client(), 'k', FLIP, PIN)  # Without a colour or size nothing is asked.
+
+
 def test_errors_and_logs_never_show_the_key(caplog):
     caplog.set_level(logging.DEBUG)
     providers.http_client().close()  # Turns off address logging.
 
     def broken(request):
         raise httpx2.ConnectError(f'failed: {request.url}')
-    with httpx2.Client(transport=httpx2.MockTransport(broken)) as http, pytest.raises(CheckFailed) as error:
-        providers.asa(http, 'very-secret', ASIN, PIN)
+    said = ''
+    for ask, code in ((providers.asa, ASIN), (providers.scrapedo, ASIN), (providers.serpapi, f'{FLIP}-{PID}')):
+        with httpx2.Client(transport=httpx2.MockTransport(broken)) as http, pytest.raises(CheckFailed) as error:
+            ask(http, 'very-secret', code, PIN)
+        said += str(error.value)
     providers.asa(client((200, ASA)), 'very-secret', ASIN, PIN)
-    assert 'very-secret' not in str(error.value) + caplog.text
+    assert 'very-secret' not in said + caplog.text
 
 
 def test_keys_prefer_the_environment_and_skip_blanks(tmp_path):

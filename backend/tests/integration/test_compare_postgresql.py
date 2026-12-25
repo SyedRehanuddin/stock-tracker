@@ -139,9 +139,28 @@ def test_a_price_that_does_not_count_for_the_pin_leaves_the_other_shop(world):  
     world.internet.prices[AT_FLIPKART] = 940  # More than Amazon says, but Amazon's price is not for this PIN code.
     world.run()
     (_, text), = world.internet.messages
-    assert shops.url(PINK) in text and 'On Amazon: ₹900.00, but not for your PIN code' in text and 'Confirmed' not in text and PIN not in text
+    assert shops.url(PINK) in text and 'On Amazon: ₹900.00, but not for your PIN code' in text and f'Confirmed for PIN {PIN}' in text
     world.run()
     assert len(world.internet.messages) == 1 and world.internet.count('api.clair.im') == 1  # Neither is asked nor told again.
+
+
+def test_each_shop_remembers_its_own_refusal(world):  # noqa: F811
+    world.link()
+    path = start(world, target='950', pin=PIN, flipkart=1000)
+    world.internet.prices[AT_FLIPKART], world.internet.delivered = 920, False
+    world.run(); world.run()
+    assert world.internet.messages == [] and world.internet.count('serpapi.com') == 1
+    world.internet.prices[ASIN] = world.internet.pin_price = 940  # More than Flipkart asks, but Flipkart does not deliver here.
+    world.run()
+    (_, text), = world.internet.messages
+    assert shops.url(ASIN) in text and 'On Flipkart: ₹920.00, but not for your PIN code' in text and f'Confirmed for PIN {PIN}' in text
+    world.internet.prices[ASIN], world.internet.pin_price = 930, 990  # Now Amazon asks more here as well.
+    world.run(); world.run()
+    assert len(world.internet.messages) == 1 and (world.internet.count('serpapi.com'), world.internet.count('api.clair.im')) == (1, 2)
+    assert world.call('PATCH', path, json={'pin': PIN}).status_code == 200  # A change by the person starts afresh.
+    world.internet.delivered = True
+    world.run()
+    assert len(world.internet.messages) == 2 and shops.url(PINK) in world.internet.messages[1][1] and world.internet.count('serpapi.com') == 2
 
 
 def test_an_old_price_is_not_called_the_cheaper_one(world):  # noqa: F811
@@ -158,9 +177,8 @@ def test_either_shop_can_go_and_the_rest_stays(world):  # noqa: F811
     path = start(world, target='700', pin=PIN)
     code = world.call('POST', path + '/share').json()['share']
     left = world.call('DELETE', path + '/shops/' + ASIN).json()
-    assert (left['asin'], left['shops'], left['target'], left['pin'], left['share']) == (PINK, [], '700.00', None, code)
+    assert (left['asin'], left['shops'], left['target'], left['pin'], left['share']) == (PINK, [], '700.00', PIN, code)
     assert world.call('DELETE', path + '/shops/' + PINK).status_code == 404  # The last one goes with the product.
-    assert world.call('PATCH', path, json={'pin': PIN}).status_code == 422
     assert world.call('POST', path + '/shops/find', json={'product': ASIN}).status_code == 200
     back = world.call('POST', path + '/shops', json={'asin': ASIN}).json()
     assert [one['asin'] for one in back['shops']] == [PINK, ASIN]
@@ -208,21 +226,39 @@ def test_the_chat_knows_both_shops(chat):  # noqa: F811
     assert chat.world.call('GET', '/bought').json()[0]['asin'] == ASIN
 
 
-@pytest.mark.parametrize('target,amazon,flipkart,most', [(None, 900, 900, 1), (None, 900, 850, 2), ('950', 900, 900, 1), ('950', 900, 850, 2)])
-def test_both_shops_dropping_at_the_same_moment_is_told_once(world, monkeypatch, target, amazon, flipkart, most):  # noqa: F811
-    world.link()
-    start(world, amazon=1000, flipkart=1000, target=target)
+def at_once(monkeypatch):
+    """Both shops have decided before either of them saves."""
     together, person = Barrier(2, timeout=20), Checker._person
 
-    def at_once(self, *given):  # Both have decided before either of them saves.
+    def decide(self, *given):
         decided = person(self, *given)
         together.wait()
         return decided
 
-    monkeypatch.setattr(Checker, '_person', at_once)
+    monkeypatch.setattr(Checker, '_person', decide)
+
+
+@pytest.mark.parametrize('target,amazon,flipkart,most', [(None, 900, 900, 1), (None, 900, 850, 2), ('950', 900, 900, 1), ('950', 900, 850, 2)])
+def test_both_shops_dropping_at_the_same_moment_is_told_once(world, monkeypatch, target, amazon, flipkart, most):  # noqa: F811
+    world.link()
+    start(world, amazon=1000, flipkart=1000, target=target)
+    at_once(monkeypatch)
     world.internet.prices |= {ASIN: amazon, AT_FLIPKART: flipkart}
     assert world.run()['checked'] == 2
     told = [text for _, text in world.internet.messages]
     assert 1 <= len(told) <= most
     assert any(f'Price: ₹{min(amazon, flipkart)}.00' in text for text in told)
     assert world.run()['checked'] == 2 and len(world.internet.messages) == len(told)
+
+
+@pytest.mark.parametrize('amazon,flipkart,sent_from', [(900, 850, ASIN), (850, 900, PINK)])
+def test_a_cheaper_shop_that_does_not_count_here_hides_nothing_at_the_same_moment(world, monkeypatch, amazon, flipkart, sent_from):  # noqa: F811
+    world.link()
+    start(world, amazon=1000, flipkart=1000, target='950', pin=PIN)
+    at_once(monkeypatch)
+    world.internet.prices |= {ASIN: amazon, AT_FLIPKART: flipkart}
+    world.internet.delivered, world.internet.pin_price = sent_from == PINK, 900 if sent_from == ASIN else 990
+    assert world.run()['checked'] == 2
+    (_, text), = world.internet.messages
+    assert shops.url(sent_from) in text and 'Price: ₹900.00' in text and f'Confirmed for PIN {PIN}' in text
+    assert world.run()['checked'] == 2 and len(world.internet.messages) == 1

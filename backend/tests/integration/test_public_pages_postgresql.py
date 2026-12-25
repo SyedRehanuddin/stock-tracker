@@ -47,8 +47,10 @@ def test_a_link_shows_the_product_and_nothing_about_its_owner(world, front):
     assert data.json()['details']['seller'] == 'Cocoblu Retail' and data.json()['details']['features'] == ['Loud']
     assert picture.headers['content-type'] == 'image/png' and picture.content.startswith(b'\x89PNG')
     assert f'content="{SITE}/p/{code}.png?v=' in page.text and 'Test product: ₹1,000' in page.text and 'content="Home"' not in page.text
+    seen = re.sub(r'\?v=\d+|\d{4}-\d\d-\d\dT[\d:.]+', '', data.text + page.text)  # A time can hold any three digits.
+    assert 'checked_at' in seen and '.png' in seen
     for private in ('777', PIN, 'Kolkata', OTHER, watch['id'], world.users[0].hex, str(world.users[0]), 'fictional-tracker'):
-        assert private not in data.text and private not in page.text
+        assert private not in seen
     assert front.head(f'/p/{code}').status_code == 200
     assert len(world.internet.requests) == asked  # Nobody was asked for a price, so no credit was used.
 

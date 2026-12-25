@@ -25,7 +25,7 @@ def test_revision_seven_and_outbox_shape_preserve_prior_schema():
     from backend.app.database import migrations as m
     from backend.app.database.models import NotificationOutbox
     from sqlalchemy import UniqueConstraint
-    assert m.REVISION=='20261225_0035'
+    assert m.REVISION=='20261225_0036'
     for suffix in range(1,7):
         table=m.metadata_for_revision(f'20261017_{suffix:04}').tables['stocktracker.notification_outbox']
         assert 'event_id' not in table.c and table.c.subscription_id.nullable is False

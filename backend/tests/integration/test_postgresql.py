@@ -203,7 +203,7 @@ def test_app_role_cannot_create_tables_or_modify_migration_history(databases):
 def test_repeat_upgrade_is_safe_and_schema_has_no_drift(databases):
     first=m.execute('upgrade',databases.migration_target)
     second=m.execute('upgrade',databases.migration_target)
-    assert first['revision']==second['revision']=='20261225_0035'
+    assert first['revision']==second['revision']=='20261225_0036'
     assert first['tables']==second['tables']
     assert second['drift'] is False
 

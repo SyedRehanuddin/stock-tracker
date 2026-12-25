@@ -11,6 +11,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ..database.base import Base, CreatedMixin, IdentityMixin, UTCDateTime, utc_now
+from .shops import is_flipkart
 
 USER = 'stocktracker.users.id'
 ITEM = 'stocktracker.tracker_items.id'
@@ -89,9 +90,21 @@ class TrackerWatch(IdentityMixin, CreatedMixin, Base):
     # Price of the last target alert, so the same price is not announced twice.
     alerted_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     # General price at which the PIN check said "not at your address". Not asked again unless it falls further.
+    # One for each shop, because one can deliver there while the other does not.
     pin_rejected_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    flipkart_rejected_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     # No messages about this product. Its price is still checked and saved.
     paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text('false'))
+
+    def rejected(self, code):
+        return self.flipkart_rejected_price if is_flipkart(code) else self.pin_rejected_price
+
+    def reject(self, code, price):
+        setattr(self, 'flipkart_rejected_price' if is_flipkart(code) else 'pin_rejected_price', price)
+
+    def forget_alerts(self):
+        """After a change by the person, every price is news again."""
+        self.alerted_price = self.pin_rejected_price = self.flipkart_rejected_price = None
 
 
 class TrackerPurchase(IdentityMixin, CreatedMixin, Base):

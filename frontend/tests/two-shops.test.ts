@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checksOf, codesOf, createTracker, pinChecked, pinCheckedLink, shared, type AtShop, type Line } from '../src/lib/tracker';
+import { checksOf, codesOf, createTracker, shared, type AtShop, type Line } from '../src/lib/tracker';
 import { trackerPathAllowed, trackerProxyPattern } from '../src/lib/tracker-paths';
 import { sentence } from '../src/site/changes';
 import { demoLines, demoProducts, liveDemo } from '../src/site/demo-data';
@@ -60,9 +60,6 @@ it('reads two shops from the server and builds the addresses itself', async () =
   row.shops[0].asin = '../../x'; await expect(tracker.join(id, flipkart)).rejects.toThrow();
   expect(calls.length).toBe(5);
   for (const [method, path] of [['PATCH', `/api/tracker/products/${id}/shops`], ['DELETE', `/api/tracker/products/${id}/shops`], ['DELETE', `/api/tracker/products/${id}/shops/../share`], ['GET', `/api/tracker/products/${id}/shops/find`]]) expect(trackerPathAllowed(method, path)).toBe(false);
-});
-it('knows in one place where a PIN code works', () => {
-  expect([pinChecked(amazon), pinChecked(flipkart), pinCheckedLink('https://dl.flipkart.com/s/x'), pinCheckedLink('')]).toEqual([true, false, false, true]);
 });
 it('names the shop of a change', () => {
   const row = { at: '', product_id: null, name: null, before: 1000, after: 900, seller_before: null, seller: null, text: null, shop: 'Flipkart', status: null, by: [] };

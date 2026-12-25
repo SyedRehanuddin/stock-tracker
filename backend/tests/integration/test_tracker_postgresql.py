@@ -29,17 +29,18 @@ from backend.app.tracker.models import (
 
 pytestmark = pytest.mark.db_integration
 ASIN, OTHER, PIN = 'B0TESTAAA1', 'B0TESTAAA2', '700001'
-KEYS = {'BRIGHTDATA_API_KEY': 'b', 'CLAIR_API_KEY': 'c', 'ASA_API_KEY': 'a', 'TELEGRAM_BOT_TOKEN': 't'}
+KEYS = {'BRIGHTDATA_API_KEY': 'b', 'CLAIR_API_KEY': 'c', 'ASA_API_KEY': 'a', 'SERPAPI_API_KEY': 'f', 'TELEGRAM_BOT_TOKEN': 't'}
 
 
 class Internet:
     """Answers like the four real services."""
     def __init__(self):
         self.price, self.stock, self.pin_price = 1000, 'In stock', None
-        self.left, self.telegram_works, self.clair_works, self.asa_works = 5000, True, True, True
+        self.left, self.telegram_works, self.clair_works, self.asa_works, self.scrapedo_works = 5000, True, True, True, True
         self.variant = 'ACCFIRSTONESHOWN'  # What Flipkart shows when a link names no colour or size.
         self.requests, self.messages, self.updates, self.more = [], [], [], {}
         self.flipkart_more = {}
+        self.delivered = True  # By Flipkart, to the PIN code that is asked about.
         self.prices, self.names = {}, {}  # For one product code. A price of None is sold out.
         self.fuller, self.fuller_works, self.fuller_asked = {}, True, 0
 
@@ -80,6 +81,16 @@ class Internet:
             return httpx2.Response(200 if self.asa_works else 502, json={'asin': query['query'], 'title': 'Test product',
                 'price': local, 'currency': 'INR', 'stock': self.stock,
                 'delivery_location': {'zip_code': query['zip_code']}})
+        if host == 'serpapi.com':
+            query = request.url.params
+            local = next((found for code, found in self.prices.items() if code.endswith(query['product_id'])), local)
+            return httpx2.Response(200, json={'search_information': {'delivery_zip': query['delivery_zip']}, 'product_results': {
+                'product_id': query['product_id'], 'title': 'Flipkart product', 'price': f'₹{local}', 'extracted_price': local,
+                'stock': 'In stock' if local else 'Out of stock', 'deliverable': self.delivered}})
+        if host == 'api.scrape.do':
+            query = request.url.params
+            return httpx2.Response(200 if self.scrapedo_works else 502, json={'asin': query['asin'], 'name': 'Test product', 'price': local,
+                'currency': 'INR', 'in_stock': self.stock == 'In stock', 'shipping_info': [f"Deliver to Kolkata {query['zipcode']}"]})
         assert host == 'api.telegram.org'
         body = json.loads(request.content)
         if path.endswith('getMe'):
@@ -221,6 +232,40 @@ def test_pin_checks_move_from_clair_to_asa_and_then_to_an_honest_message(world, 
     world.run()
     assert world.internet.count('api.clair.im') == world.internet.count('api.amazonscraperapi.com') == 1
     assert 'not confirmed for your PIN' in world.internet.messages[1][1]
+
+
+def test_the_monthly_pin_service_goes_first_and_clair_stands_in(world, monkeypatch):
+    monkeypatch.setitem(KEYS, 'SCRAPEDO_API_KEY', 's')
+    world.add(target='1000', pin=PIN); world.link()
+    world.run()
+    assert (world.internet.count('api.scrape.do'), world.internet.count('api.clair.im')) == (1, 0)
+    world.internet.price, world.internet.scrapedo_works = 900, False
+    world.run()
+    assert (world.internet.count('api.scrape.do'), world.internet.count('api.clair.im')) == (2, 1)
+    monkeypatch.setattr(limits, 'SCRAPEDO_PER_USER', 2)
+    world.internet.price = 800
+    world.run()
+    assert (world.internet.count('api.scrape.do'), world.internet.count('api.clair.im')) == (2, 2)
+    assert len(world.internet.messages) == 3 and all(f'Confirmed for PIN {PIN}' in text for _, text in world.internet.messages)
+
+
+def test_flipkart_is_asked_whether_it_delivers_to_the_pin(world, monkeypatch):
+    link = 'https://www.flipkart.com/x/p/itmfb2d6b6ac46c9'
+    mine = world.add(product=link, target='950', pin=PIN).json(); world.link()
+    assert mine['pin'] == PIN
+    world.run()
+    world.internet.price, world.internet.delivered = 940, False
+    world.run(); world.run()
+    assert world.internet.messages == [] and world.internet.count('serpapi.com') == 1  # Not asked twice.
+    world.internet.price, world.internet.delivered = 930, True
+    world.run()
+    (_, text), = world.internet.messages
+    assert f'Confirmed for PIN {PIN}' in text and '₹930.00' in text and world.internet.count('serpapi.com') == 2
+    assert world.internet.count('api.clair.im') == world.internet.count('api.amazonscraperapi.com') == 0
+    monkeypatch.setattr(limits, 'SERPAPI_PER_USER', 2)
+    world.internet.price = 900
+    world.run()
+    assert f'Price not confirmed for your PIN ({PIN})' in world.internet.messages[1][1] and world.internet.count('serpapi.com') == 2
 
 
 def test_checks_stop_before_the_free_credits_run_out(world, monkeypatch):
@@ -462,7 +507,6 @@ def test_only_a_few_purchases_are_followed_and_the_list_has_an_end(world, monkey
 def test_flipkart_products_are_watched_like_the_others(world):
     code = 'itmfb2d6b6ac46c9'
     link = f'https://www.flipkart.com/hi/oneplus-nord-buds/p/{code}?pid=ACCHH98VEHBAHRYH&lid=x'
-    assert world.add(product=link, pin=PIN).status_code == 422  # The PIN services know only Amazon.
     assert 'copy the address' in world.add(product='https://dl.flipkart.com/s/abcDEF').json()['detail']
     for wrong in ('https://www.flipkart.com/oneplus/p/itme', f'https://flipkart.com.evil.example/x/p/{code}', f'https://evil.example/www.flipkart.com/x/p/{code}'):
         assert world.add(product=wrong).status_code == 422, wrong
@@ -471,7 +515,6 @@ def test_flipkart_products_are_watched_like_the_others(world):
     asin, address = code + '-ACCHH98VEHBAHRYH', f'https://www.flipkart.com/product/p/{code}?pid=ACCHH98VEHBAHRYH'
     assert (mine['asin'], mine['url']) == (asin, address)
     assert world.add(product=f'https://dl.flipkart.com/dl/x/p/{code.upper()}'.replace('ITM', 'itm')).status_code == 409
-    assert world.call('PATCH', '/products/' + mine['id'], json={'pin': PIN}).status_code == 422
     world.run(); world.run()
     assert world.internet.fuller_asked == 0 and world.call('GET', '/products').json()['items'][0]['price'] == '1000.00'
     world.internet.price = 940

@@ -27,7 +27,7 @@ def test_real_empty_test_dump_has_migration_data_and_full_offline_readability(da
     folder=backup.safe_destination(label,must_exist=True)
     assert {p.name for p in folder.iterdir()}=={'archive.dump','manifest.json'}
     manifest=json.loads((folder/'manifest.json').read_text())
-    assert manifest['business_rows']==0 and manifest['revision']=='20261225_0035'
+    assert manifest['business_rows']==0 and manifest['revision']=='20261225_0036'
     private_value_absent=databases.app_target.settings.url.password not in json.dumps(manifest)
     assert private_value_absent, 'Private connection material found; details withheld.'
     from backend.app.operations.cli import main

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { checksOf, codesOf, pinChecked, shopOf, type Details, type Line, type Point, type Product } from '../lib/tracker';
+import { checksOf, codesOf, shopOf, type Details, type Line, type Point, type Product } from '../lib/tracker';
 import { ago, answer, inr, lift, plain, readAmount, shortName } from './answer';
 import { Buy } from './Bought';
 import { Compare } from './Compare';
@@ -33,7 +33,6 @@ function Facts({ product, found }: { product: Product; found: Details | null }) 
   return <dl className="facts">{rows.map(([term, value]) => <div key={term}><dt>{term}</dt><dd>{value}</dd></div>)}</dl>;
 }
 function Pin({ product }: { product: Product }) {
-  const free = codesOf(product).find(code => !pinChecked(code)), where = free && product.shops.length ? `The ${shopOf(codesOf(product).find(pinChecked)!)} price is checked again for this PIN code before you get a message. ${shopOf(free)}’s can’t be checked that way.` : 'The price is checked again for this PIN code before you get a message.';
   const { change } = useStore(), [pin, setPin] = useState(product.pin ?? ''), [note, setNote] = useState<{ text: string; bad: boolean } | null>(null), [busy, setBusy] = useState(false);
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -43,7 +42,7 @@ function Pin({ product }: { product: Product }) {
     catch (failure) { setNote({ text: message(failure), bad: true }); }
     finally { setBusy(false); }
   }
-  return <form className="line-form" onSubmit={event => void save(event)}><label>PIN code<input inputMode="numeric" autoComplete="postal-code" maxLength={6} value={pin} onChange={event => { setPin(event.target.value.replace(/\D/g, '')); setNote(null); }} /></label><button className="button button-line" disabled={busy || pin === (product.pin ?? '')}>Save</button><p className="small">{where}</p>{note && <Notice tone={note.bad ? 'error' : 'plain'}>{note.text}</Notice>}</form>;
+  return <form className="line-form" onSubmit={event => void save(event)}><label>PIN code<input inputMode="numeric" autoComplete="postal-code" maxLength={6} value={pin} onChange={event => { setPin(event.target.value.replace(/\D/g, '')); setNote(null); }} /></label><button className="button button-line" disabled={busy || pin === (product.pin ?? '')}>Save</button><p className="small">The price is checked again for this PIN code before you get a message.</p>{note && <Notice tone={note.bad ? 'error' : 'plain'}>{note.text}</Notice>}</form>;
 }
 function Messages({ product }: { product: Product }) {
   const { change } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
@@ -133,7 +132,7 @@ function Open({ product: saved }: { product: Product }) {
     {more?.found && <GoodPriceSection product={product} found={more.found} onTarget={value => aim(value)} />}
     {(points === null || points.length > 1) && <section className="past wrap"><h2>Every price so far.</h2>{points ? <PriceGraph points={points} lines={paired ? lines : []} target={product.target} name={shortName(product)} sample={sample} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{sample && <p className="small">This history is a sample.</p>}</section>}
     {more?.found ? <FullDetails product={product} found={more.found} /> : more?.error && <section className="full wrap"><Notice tone="error">{more.error}</Notice></section>}
-    <section className="more wrap"><div><h2>Price and stock</h2><p>{product.name}</p><Facts product={product} found={more?.found ?? null} /></div><div><h2>Your settings</h2>{!demo && product.price !== null && <Buy product={product} />}{codesOf(product).some(pinChecked) && <Pin key={codesOf(product).join()} product={product} />}<Messages product={product} />{!demo && <Share product={product} />}{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
+    <section className="more wrap"><div><h2>Price and stock</h2><p>{product.name}</p><Facts product={product} found={more?.found ?? null} /></div><div><h2>Your settings</h2>{!demo && product.price !== null && <Buy product={product} />}<Pin key={codesOf(product).join()} product={product} /><Messages product={product} />{!demo && <Share product={product} />}{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
     <Footer />
   </>;
 }

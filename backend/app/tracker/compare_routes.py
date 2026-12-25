@@ -127,7 +127,7 @@ def join(watch_id: UUID, data: Same, token: str = Depends(require_token), tracke
             session.delete(alone)
             session.flush()
         watch.other_id = other.id
-        watch.alerted_price = watch.pin_rejected_price = None
+        watch.forget_alerts()
         session.flush()
         return views(session, [(watch, item)])[0]
 
@@ -142,9 +142,7 @@ def leave(watch_id: UUID, asin: str, token: str = Depends(require_token), tracke
         if len(items) < 2 or asin not in [one.asin for one in items]:
             raise AuthFailure(404, 'It is not followed at that shop.')
         watch.item_id, watch.other_id = kept.id, None
-        if not shops.pin_checked(kept.asin):
-            watch.pin = None
-        watch.alerted_price = watch.pin_rejected_price = None
+        watch.forget_alerts()
         session.flush()
         return views(session, [(watch, kept)])[0]
 

@@ -139,12 +139,21 @@ class Checker:
         return providers.brightdata(self.client, key, asin)
 
     def confirm(self, asin, pin, user_id):
-        """Look again at one PIN code: Clair first, then ASA. None when neither could answer."""
-        for name, key_name, ask, total, share in (
-                ('clair', 'CLAIR_API_KEY', providers.clair, limits.CLAIR_IN_TOTAL, limits.CLAIR_PER_USER),
-                ('asa', 'ASA_API_KEY', providers.asa, limits.ASA_IN_TOTAL, limits.ASA_PER_USER)):
+        """Look again at one PIN code. The service whose free checks come back every month is first, then the two with
+        one-time credit. Flipkart has only one service. None when nobody could answer."""
+        month = providers.month()
+        if shops.is_flipkart(asin):
+            services = (('SERPAPI_API_KEY', providers.serpapi, (f'serpapi:{month}', limits.SERPAPI_PER_MONTH),
+                         (f'serpapi:user:{user_id}:{month}', limits.SERPAPI_PER_USER)),) if '-' in asin else ()  # It needs the colour or size.
+        else:
+            services = (
+                ('SCRAPEDO_API_KEY', providers.scrapedo, (f'scrapedo:{month}', limits.SCRAPEDO_PER_MONTH),
+                 (f'scrapedo:user:{user_id}:{month}', limits.SCRAPEDO_PER_USER)),
+                ('CLAIR_API_KEY', providers.clair, ('clair:all', limits.CLAIR_IN_TOTAL), (f'clair:user:{user_id}', limits.CLAIR_PER_USER)),
+                ('ASA_API_KEY', providers.asa, ('asa:all', limits.ASA_IN_TOTAL), (f'asa:user:{user_id}', limits.ASA_PER_USER)))
+        for key_name, ask, everyone, own in services:
             key = self.keys.get(key_name)
-            if key is None or not self._take((f'{name}:all', total), (f'{name}:user:{user_id}', share)):
+            if key is None or not self._take(everyone, own):
                 continue
             try:
                 return ask(self.client, key, asin, pin)
@@ -181,7 +190,7 @@ class Checker:
     def _person(self, session, item, watch, seen):
         """Compare what was seen with what this person knew."""
         old = {'was_available': item.available, 'old_price': item.price, 'alerted_price': watch.alerted_price, 'target': watch.target_price}
-        known = watch.id, watch.user_id, watch.pin, watch.target_price, watch.pin_rejected_price, watch.alerted_price
+        known = watch.id, watch.user_id, watch.pin, watch.target_price, watch.rejected(item.asin), watch.alerted_price
         other = watch.other_id and session.get(TrackerItem, watch.item_id if watch.other_id == item.id else watch.other_id)
         if not other:
             return Person(*known, decide(**old, seen=seen))
@@ -190,11 +199,11 @@ class Checker:
         if there is not None and not compare.is_fresh(other, utc_now()):
             there, words = None, f'{place}: no new price since {cards.moment(other.checked_at)}'
         # A price that does not count for this person's PIN code is no price for them.
-        if watch.pin and watch.pin_rejected_price is not None:
-            if there is not None and shops.pin_checked(other.asin) and there >= watch.pin_rejected_price:
-                there, words = None, f'{place}: {rupees(there)}, but not for your PIN code'
-            if here is not None and shops.pin_checked(item.asin) and here >= watch.pin_rejected_price:
-                here = None
+        refused_here, refused_there = watch.rejected(item.asin), watch.rejected(other.asin)
+        if there is not None and refused_there is not None and there >= refused_there:
+            there, words = None, f'{place}: {rupees(there)}, but not for your PIN code'
+        if here is not None and refused_here is not None and here >= refused_here:
+            here = None
         words = words or (f'{place}: {rupees(there)}' if there is not None else f'{place}: sold out')
         return Person(*known, decide_between(**old, here=here, there=there), there, (words,),
             compare.together(*(session.execute(select(TrackerPrice.checked_at, TrackerPrice.price).where(TrackerPrice.item_id == one.id)
@@ -206,8 +215,8 @@ class Checker:
         other = session.get(TrackerItem, watch.item_id if watch.other_id == item.id else watch.other_id)
         if not compare.on_sale(other) or other.price == person.there or other.price > item.price:
             return False
-        for_pin = watch.pin and watch.pin_rejected_price is not None and shops.pin_checked(other.asin)
-        return compare.is_fresh(other, utc_now()) and not (for_pin and other.price >= watch.pin_rejected_price)
+        refused = watch.rejected(other.asin)
+        return compare.is_fresh(other, utc_now()) and (refused is None or other.price < refused)
 
     def check(self, item_id, *, limit=limits.BRIGHTDATA_PER_MONTH, scheduled=False):
         """Check one product for everyone watching it. Raises CheckFailed when there is no clear answer."""
@@ -239,16 +248,16 @@ class Checker:
         results, answers = [], {}
         for person in people:
             pin, target, rejected, two = person.pin, person.target, person.rejected, bool(person.elsewhere)
-            more, checks_pin = (), pin is not None and shops.pin_checked(asin)
+            more = ()
             price, confirmed, new_rejected = seen.price, False, None
             alert, remember = person.decision.reason, person.decision.alerted_price
-            if two and rejected is not None and not (checks_pin and seen.available and seen.price < rejected):
+            if two and rejected is not None and not (seen.available and seen.price < rejected):
                 new_rejected = rejected  # Still true, whatever the other shop asks.
             if alert in (None, 'Price dropped') and person.user_id in extras:
                 alert, more = extras[person.user_id].reason, extras[person.user_id].lines  # Says more than "Price dropped".
-            elif alert == 'Price dropped' and checks_pin:
+            elif alert == 'Price dropped' and pin is not None:
                 pass  # Small drops are common, so they do not spend PIN credit.
-            elif alert and checks_pin:
+            elif alert and pin is not None:
                 kept = person.alerted if two and person.there is not None and target is not None and person.there <= target else None
                 if rejected is not None and seen.price >= rejected:
                     alert, remember, new_rejected = None, kept, rejected
@@ -262,7 +271,7 @@ class Checker:
                             price, confirmed = local.price, True
                         else:
                             alert, remember, new_rejected = None, kept, seen.price
-            message = alert and alert_text(alert, asin, seen.name, price, target, pin if checks_pin else None, confirmed, (*person.elsewhere, *more))
+            message = alert and alert_text(alert, asin, seen.name, price, target, pin, confirmed, (*person.elsewhere, *more))
             results.append((person, message, remember, new_rejected))
         with self._scope() as session:
             # People first, as everywhere: someone who is closing their account must not stop this check for the others.
@@ -297,9 +306,8 @@ class Checker:
                         message, remember = None, watch.alerted_price
                 if message and person.elsewhere and self._told_there(session, watch, item, person):
                     message = None
-                if person.elsewhere and person.rejected != watch.pin_rejected_price and new_rejected == person.rejected:
-                    new_rejected = watch.pin_rejected_price
-                watch.alerted_price, watch.pin_rejected_price = remember, new_rejected
+                watch.alerted_price = remember
+                watch.reject(asin, new_rejected)
                 if message:
                     session.add(TrackerAlert(user_id=watch.user_id, message=message))
             if seen.available:

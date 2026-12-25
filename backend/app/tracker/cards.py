@@ -10,7 +10,7 @@ import re
 from . import limits
 from .details import photo as known_photo
 from .insight import INDIA
-from .shops import code_in, pin_checked, shop, url as shop_url
+from .shops import code_in, shop, url as shop_url
 from .telegram import Card
 
 NEAR = Decimal('.05')
@@ -194,10 +194,9 @@ def more(p, site):
     """What is needed once in a while, so that the product itself stays short."""
     lines = [f'<b>{title(p)}</b>', '', 'Messages: paused' if p.paused else 'Messages: on']
     id = key(p)
-    row = [button('Start messages', f's:{id}:0') if p.paused else button('Pause messages', f's:{id}:1')]
-    if any(map(pin_checked, codes(p))):
-        lines.append(f'PIN code: {p.pin or "none"}')
-        row.append(button('Change PIN code' if p.pin else 'Add a PIN code', f'z:{id}'))
+    row = [button('Start messages', f's:{id}:0') if p.paused else button('Pause messages', f's:{id}:1'),
+           button('Change PIN code' if p.pin else 'Add a PIN code', f'z:{id}')]
+    lines.append(f'PIN code: {p.pin or "none"}')
     lines += ['', 'Its page on the website has all the photos and details.']
     if not p.shops:
         lines.append(f'You can also add the same product from {"Flipkart" if shop(p.asin) == "Amazon" else "Amazon"} there. Then I tell you where it is cheaper.')

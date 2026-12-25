@@ -6,7 +6,7 @@ from alembic import command
 def test_revision_eight_adds_safe_contact_evidence_and_test_only_attempt_ledger():
     from backend.app.database import migrations as m
     from backend.app.database.models import User, NotificationOutbox, EmailTestAttempt
-    assert m.REVISION=='20261225_0035'
+    assert m.REVISION=='20261225_0036'
     for name in ('email_verified_at','email_verified_digest','email_consented_at','email_authorization_id'):
         assert User.__table__.c[name].nullable and User.__table__.c[name].server_default is None
     assert 'TEST_ACCEPTED' in NotificationOutbox.__table__.c.state.type.enums

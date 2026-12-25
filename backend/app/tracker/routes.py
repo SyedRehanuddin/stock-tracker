@@ -240,11 +240,6 @@ def product_code(words):
     return code
 
 
-def pin_allowed(pin, *codes):
-    if pin is not None and not any(map(shops.pin_checked, codes)):
-        raise AuthFailure(422, 'PIN codes work only for Amazon products.')
-
-
 def owned(session, user_id, watch_id):
     row = session.execute(select(TrackerWatch, TrackerItem).join(TrackerItem, TrackerItem.id == TrackerWatch.item_id)
         .where(TrackerWatch.id == watch_id, TrackerWatch.user_id == user_id)).one_or_none()
@@ -373,7 +368,6 @@ def add(data: NewProduct, token: str = Depends(require_token), tracker: Service 
     with tracker.scope() as session:  # Sign-in first: only members can make the server open a short link.
         tracker.user(session, token)
     asin = product_code(data.product)
-    pin_allowed(data.pin, asin)
     with tracker.scope() as session:
         session.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': ADD_LOCK})
         user_id = tracker.user(session, token, lock=True)
@@ -398,11 +392,10 @@ def change(watch_id: UUID, data: Changes, token: str = Depends(require_token), t
         if 'target' in data.model_fields_set:
             watch.target_price = target_price(data.target)
         if 'pin' in data.model_fields_set:
-            pin_allowed(data.pin, *(found.asin for found in both(session, watch, item)))
             watch.pin = data.pin
         if 'paused' in data.model_fields_set:
             watch.paused = data.paused
-        watch.alerted_price = watch.pin_rejected_price = None
+        watch.forget_alerts()
         session.flush()
         return views(session, [(watch, item)])[0]
 

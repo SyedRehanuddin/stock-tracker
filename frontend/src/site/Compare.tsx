@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { pinChecked, shopOf, type AtShop, type Line, type Match, type Product } from '../lib/tracker';
+import { shopOf, type AtShop, type Line, type Match, type Product } from '../lib/tracker';
 import { ago, inr, shortName } from './answer';
 import { onSale, otherShop, searchAt, usually, verdict } from './two-shops';
 import { Notice, Photo } from './parts';
@@ -45,7 +45,7 @@ function Leave({ product, shop }: { product: Product; shop: AtShop }) {
   const name = shopOf(shop.asin), kept = product.shops.find(one => one.asin !== shop.asin)!;
   async function go() { setBusy(true); setError(''); try { await leave(product.id, shop.asin); } catch (failure) { setError(message(failure)); setBusy(false); } }
   if (!sure) return <button className="text-button" autoFocus={sure === false} onClick={() => setSure(true)}>Stop following it here</button>;
-  return <div className="at-leave"><p>Stop following it on {name}? {shopOf(kept.asin)} stays, with your target.{product.pin && !pinChecked(kept.asin) && ` Your PIN code goes, because it only works for ${name}.`}</p><div className="actions"><button className="button" disabled={busy} onClick={() => void go()}>Yes, stop</button><button className="button button-line" autoFocus onClick={() => setSure(false)}>Keep both</button></div>{error && <Notice tone="error">{error}</Notice>}</div>;
+  return <div className="at-leave"><p>Stop following it on {name}? {shopOf(kept.asin)} stays, with your target.</p><div className="actions"><button className="button" disabled={busy} onClick={() => void go()}>Yes, stop</button><button className="button button-line" autoFocus onClick={() => setSure(false)}>Keep both</button></div>{error && <Notice tone="error">{error}</Notice>}</div>;
 }
 function Shop({ product, shop, best, fixed }: { product: Product; shop: AtShop; best: boolean; fixed: boolean }) {
   const name = shopOf(shop.asin);
@@ -56,13 +56,13 @@ function Shop({ product, shop, best, fixed }: { product: Product; shop: AtShop; 
 }
 /** Both prices of a product that is followed at two shops. */
 function Both({ product, lines, fixed, sample, fresh }: { product: Product; lines: Line[]; fixed: boolean; sample: boolean; fresh: boolean }) {
-  const { words, detail, best } = verdict(product.shops), before = usually(lines), title = useRef<HTMLHeadingElement>(null), limited = product.shops.find(shop => !pinChecked(shop.asin));
+  const { words, detail, best } = verdict(product.shops), before = usually(lines), title = useRef<HTMLHeadingElement>(null);
   // Just joined: the answer is what the person was waiting for.
   useEffect(() => { if (fresh) title.current?.focus(); }, [fresh]);
   return <section className={'compare wrap' + (fresh ? ' compare-new' : '')} aria-labelledby="compare-title"><h2 id="compare-title" ref={title} tabIndex={-1}>{product.shops.map(shop => shopOf(shop.asin)).join(' or ')}?</h2>
     <p className="worth-words">{words}</p><div className="worth-detail"><p>{detail}</p>{before && <p>{before}{sample && ' That history is a sample.'}</p>}</div>
     <ul className="both">{product.shops.map(shop => <Shop key={shop.asin} product={product} shop={shop} best={shop.asin === best} fixed={fixed} />)}</ul>
-    <p className="small">Delivery charges, coupons and bank offers are not included.{product.pin && limited && ` Your PIN code is only checked at ${product.shops.filter(shop => pinChecked(shop.asin)).map(shop => shopOf(shop.asin)).join()}.`}</p></section>;
+    <p className="small">Delivery charges, coupons and bank offers are not included.</p></section>;
 }
 /** `fixed` shows the two shops without a way to change them: on public pages and in the demo. */
 export function Compare({ product, lines, fixed = false, sample = false }: { product: Product; lines: Line[]; fixed?: boolean; sample?: boolean }) {

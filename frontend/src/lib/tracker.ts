@@ -73,10 +73,6 @@ const code = /^(?:[A-Z0-9]{10}|itm[a-z0-9]{13}(?:-[A-Z0-9]{16})?)$/;
 /** The code alone says which shop a product is from. */
 export const shopOf = (asin: string) => asin.startsWith('itm') ? 'Flipkart' as const : 'Amazon' as const;
 const address = (asin: string) => shopOf(asin) === 'Flipkart' ? 'https://www.flipkart.com/product/p/' + asin.replace('-', '?pid=') : 'https://www.amazon.in/dp/' + asin;
-/** The one place that knows where a PIN code can be checked. */
-const PIN_SHOPS: readonly string[] = ['Amazon'];
-export const pinChecked = (asin: string) => PIN_SHOPS.includes(shopOf(asin));
-export const pinCheckedLink = (link: string) => PIN_SHOPS.includes(/flipkart\./i.test(link) ? 'Flipkart' : 'Amazon');
 /** Every code a product is followed under. */
 export const codesOf = ({ asin, shops }: Pick<Product, 'asin' | 'shops'>) => shops.length ? shops.map(shop => shop.asin) : [asin];
 /** Changes with every check at any of its shops. */

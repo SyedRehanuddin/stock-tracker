@@ -24,11 +24,6 @@ def flipkart_code(words):
     return found[1].lower() + ('-' + chosen[1].upper() if chosen else '')
 
 
-def pin_checked(code):
-    """Whether a service can look up this shop's price for one PIN code. Every rule about PIN codes asks here."""
-    return not is_flipkart(code)
-
-
 def shop(code):
     return 'Flipkart' if is_flipkart(code) else 'Amazon'
 
