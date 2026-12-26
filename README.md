@@ -6,19 +6,19 @@ BuyYet watches prices on Amazon.in and Flipkart. You name the price you want to 
 
 [![Tests](https://github.com/SyedRehanuddin/buyyet/actions/workflows/tests.yml/badge.svg)](https://github.com/SyedRehanuddin/buyyet/actions/workflows/tests.yml)
 
-![Home page asking whether to buy the headphones today, with the answer "Not yet"](docs/screenshots/home.png)
+![Home page asking whether to buy the headphones today, with the answer "Not yet"](docs/images/home.png)
 
 Every product page answers one question: should I buy it today? The answer and the colour change as the price nears your target. You set the target by dragging a line on the price graph.
 
 | At your target | All your products |
 |---|---|
-| ![Green product page with the answer "Buy it"](docs/screenshots/buy.png) | ![Product list with the answers Buy it and Almost](docs/screenshots/list.png) |
+| ![Green product page with the answer "Buy it"](docs/images/buy.png) | ![Product list with the answers Buy it and Almost](docs/images/list.png) |
 | **Close to your target** | **What changed** |
-| ![Orange product page with the answer "Almost" and how far the price is above the target](docs/screenshots/product.png) | ![Updates page listing price changes and messages by day](docs/screenshots/updates.png) |
+| ![Orange product page with the answer "Almost" and how far the price is above the target](docs/images/product.png) | ![Updates page listing price changes and messages by day](docs/images/updates.png) |
 
 <details>
 <summary>On a phone</summary>
-<img src="docs/screenshots/phone.png" width="300" alt="The product list on a phone">
+<img src="docs/images/phone.png" width="300" alt="The product list on a phone">
 </details>
 
 The screenshots show the demo: real products and prices from 24 December 2026, with sample targets and price history. The free server rests from 3 to 6 AM India time, so the first page can take about a minute then.
