@@ -24,7 +24,7 @@ export function SignIn({ register }: { register: boolean }) {
     setPassword('');
     const here = window.location.hash;
     // The site may have moved on by itself already, and a click made since then must not be undone.
-    if (await (register ? auth.register(credentials) : auth.login(credentials)) && window.location.hash === here) window.location.hash = register ? '#/login' : '#/products';
+    if (await (register ? auth.register(credentials) : auth.login(credentials)) && window.location.hash === here) window.location.hash = '#/products'; // Without a sign-in, that page leads to the form.
   }
   const error = problem || (!insecure && auth.error?.message);
   return <Scene tone={register ? 'buy' : 'wait'} title={register ? 'Name your price.' : 'Sign in'} words={register ? 'Create an account, paste a product link and set a target. It\u00a0is\u00a0free.' : 'Then you see what to buy today.'}

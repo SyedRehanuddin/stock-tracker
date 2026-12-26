@@ -54,8 +54,11 @@ export function createAuthSession(client: ReturnType<typeof createBrowserAuthCli
       } else if (kind === 'register') {
         await client.register(credentials!);
         if (current !== generation) return false;
-        recognizedSession = false;
-        update({ status: 'anonymous', account: null, notice: 'Account created. Now sign in.' });
+        // The same sign-in as from the form: its own proof, its own limits and a new session.
+        const account = await client.login(credentials!).catch(() => null);
+        if (current !== generation) return false;
+        recognizedSession = account !== null;
+        update(account ? { status: 'authenticated', account, notice: 'Signed in.' } : { status: 'anonymous', account: null, notice: 'Your account is ready. Now sign in.' });
       } else {
         await client.logout();
         if (current !== generation) return false;

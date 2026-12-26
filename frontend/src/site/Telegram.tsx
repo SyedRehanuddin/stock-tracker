@@ -15,7 +15,8 @@ function QrCode({ text }: { text: string }) {
   const path = data.map((row, y) => row.map((dark, x) => dark ? `M${x} ${y}h1v1h-1z` : '').join('')).join('');
   return <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="QR code that opens the bot in Telegram" shapeRendering="crispEdges"><path d={`M0 0h${size}v${size}h-${size}z`} fill="#fff" /><path d={path} fill="#17130a" /></svg>;
 }
-export function Telegram() {
+/** With `now`, it makes the code at once instead of asking first. */
+export function Telegram({ now = false }: { now?: boolean }) {
   const { tracker } = useAuth(), { list, setTelegram } = useStore();
   const [invite, setInvite] = useState<Invite | null>(null), [over, setOver] = useState(false), [note, setNote] = useState<{ text: string; bad: boolean } | null>(null), [busy, setBusy] = useState(false);
   const asking = useRef(false);
@@ -28,6 +29,8 @@ export function Telegram() {
     setOver(false);
     setInvite({ url, web: inBrowser(bot, code), bot, text: '/start ' + code, until: Date.now() + minutes * 60_000 });
   });
+  const begun = useRef(false);
+  useEffect(() => { if (now && !begun.current) { begun.current = true; void start(); } });
   const look = useCallback(async () => {
     if (asking.current) return false;
     asking.current = true;

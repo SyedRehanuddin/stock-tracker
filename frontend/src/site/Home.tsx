@@ -9,6 +9,7 @@ import { Stage } from './Stage';
 import type { Product } from '../lib/tracker';
 import { Strips } from './Strips';
 
+const steps = [['Paste a link', 'From Amazon.in or Flipkart.'], ['Name your price', 'The most you want to pay for it.'], ['We message you', 'As soon as we see that price.']];
 const answers: [tone: Tone, words: string][] = [['buy', 'Buy it: at your target or lower'], ['near', 'Almost: less than 5% away'], ['wait', 'Not yet: still too expensive'], ['none', 'Sold out, or no target set']];
 const crossed = demoProducts.find(item => item.id === 'keyboard')!, crossedHistory = demoHistory(crossed.id);
 
@@ -41,12 +42,15 @@ export function Home() {
         <h1 id="home-title">Should you buy the {product.name} today?</h1>
         <p className="hero-answer" aria-live="polite"><AnswerWords product={product} /></p>
         <div className="hero-photo" data-answer={now.tone} style={{ transform: lift(product) }} {...lean}><Photo key={product.id} product={product} morph={false} />{now.tone === 'buy' && <p className="ping"><strong>Your price is here</strong><span>{product.name}</span><span>Price: {inr(product.price!)}</span></p>}</div>
-        <p className="hero-hint">{touched ? now.detail : <><span className="hero-why">{now.detail} </span>Drag your target up to today’s price.</>}</p>
-        <div className="hero-stage"><Stage key={product.id} product={product} saved={homeProducts.find(item => item.id === chosen)!.target} points={history} onTarget={aim} sample /></div>
-        <div className="hero-offer"><p>BuyYet watches Amazon.in and Flipkart, and messages you when it costs what you want to pay.</p><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <><a className="button" href="#/demo">Try the demo</a><a className="button button-line" href="#/register">Create account</a></>}</div></div>
-        <div className="hero-pick" role="group" aria-label="Choose a product">{items.map(item => <button key={item.id} type="button" aria-pressed={item.id === chosen} aria-label={item.name!} onClick={() => { setChosen(item.id); setTouched(false); }}><Photo product={item} morph={false} /></button>)}<span>Price read on {demoDate}. The history is a sample.</span></div>
+        <p className="hero-hint">{now.tone === 'buy' ? now.detail : <><span>It costs {inr(product.price!)}.</span> <span>Your target is {inr(product.target!)}.</span></>}</p>
+        <p className="hero-near">{touched && now.detail}</p>
+        <div className="hero-stage"><Stage key={product.id} product={product} saved={homeProducts.find(item => item.id === chosen)!.target} points={history} onTarget={aim} sample hint={touched ? undefined : 'Drag it up'} /></div>
+        <div className="hero-offer"><p>BuyYet watches Amazon.in and Flipkart, and messages you when it costs what you want to pay. It’s free.</p><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <><a className="button" href="#/demo">Try the demo</a><a className="button button-line" href="#/register">Create account</a></>}</div></div>
+        <div className="hero-pick" role="group" aria-label="Choose a product">{items.map(item => <button key={item.id} type="button" aria-pressed={item.id === chosen} aria-label={item.name!} onClick={() => { setChosen(item.id); setTouched(false); }}><Photo product={item} morph={false} /></button>)}<span>A demo with the real price of {demoDate}. The history and the target are samples.</span></div>
       </main>
     </Field>
+
+    <section className="steps wrap" aria-label="How it works"><ol>{steps.map(([title, words]) => <li key={title}><h2>{title}</h2><p>{words}</p></li>)}</ol></section>
 
     <section className="tell field" data-tone="buy"><div className="tell-words"><h2>Get a message when it hits your price</h2><p>It comes on Telegram or by email, with a button that opens the product in the shop.</p>
       <label className="pin-try"><span>Prices can differ between cities. Add your PIN code, and yours is checked before we message you.</span><input inputMode="numeric" autoComplete="off" aria-label="Try a PIN code" maxLength={6} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /><output>{pin.length === 6 && pin[0] !== '0' ? '' : 'Indian PIN codes have six digits and don’t start with 0.'}</output></label></div><Message product={product} price={product.target!} target={product.target!} pin={pin} /></section>

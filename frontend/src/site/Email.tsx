@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuth } from '../app/auth';
 import { Notice } from './parts';
 import { message, useStore } from './source';
 
 /** Price alerts by email. The first time, a link checks that the address is really theirs. */
-export function Email() {
+export function Email({ now = false }: { /** Starts at once instead of asking first. */ now?: boolean }) {
   const { tracker, account } = useAuth(), { list, setEmail } = useStore();
   const [asked, setAsked] = useState(false), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   async function run(work: () => Promise<void>) {
@@ -12,6 +12,8 @@ export function Email() {
     try { await work(); } catch (failure) { setError(message(failure)); } finally { setBusy(false); }
   }
   const start = () => run(async () => { if (await tracker.emailOn()) { setAsked(false); setEmail(true); } else setAsked(true); });
+  const begun = useRef(false);
+  useEffect(() => { if (now && !begun.current) { begun.current = true; void start(); } });
   const stop = () => run(async () => { await tracker.emailOff(); setAsked(false); setEmail(false); });
   if (!list) return <p role="status">Loading…</p>;
   const address = <strong className="email">{account?.email}</strong>, told = error && <Notice tone="error">{error}</Notice>;

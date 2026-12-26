@@ -44,11 +44,21 @@ describe('browser account state', () => {
     expect(paths.filter(path => path.endsWith('/login'))).toHaveLength(1);
     expect(paths.at(-1)).toBe('/api/browser/auth/csrf');
   });
-  it('registration stays signed out and asks for a separate login', async () => {
-    const { session, paths } = setup([csrf(), json(account, 201), csrf()]);
+  it('signs in after registration, with a proof of its own', async () => {
+    const { session, paths } = setup([csrf(), json(account, 201), csrf(), json(account), csrf()]);
     expect(await session.register(credentials)).toBe(true);
-    expect(session.getSnapshot()).toMatchObject({ status: 'anonymous', account: null });
-    expect(session.getSnapshot().notice).toMatch(/Account created.*sign in/);
+    expect(session.getSnapshot()).toMatchObject({ status: 'authenticated', account, busy: false });
+    expect(paths.map(path => path.split('/').at(-1))).toEqual(['csrf', 'register', 'csrf', 'login', 'csrf']);
+  });
+  it.each([['refused', json({}, 429)], ['lost', new Error('connection lost')]])('asks for a sign-in when the one after registration is %s', async (_, answer) => {
+    const { session, paths } = setup([csrf(), json(account, 201), csrf(), answer, csrf()]);
+    expect(await session.register(credentials)).toBe(true);
+    expect(session.getSnapshot()).toMatchObject({ status: 'anonymous', account: null, error: null, needsCheck: false, notice: 'Your account is ready. Now sign in.' });
+    expect(paths.filter(path => path.endsWith('/register'))).toHaveLength(1);
+  });
+  it('does not sign in when the registration was refused', async () => {
+    const { session, paths } = setup([csrf(), json({}, 409), csrf()]);
+    expect(await session.register(credentials)).toBe(false);
     expect(paths.some(path => path.endsWith('/login'))).toBe(false);
   });
   it('ignores an old identity response arriving after logout', async () => {

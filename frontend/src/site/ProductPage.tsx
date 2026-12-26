@@ -9,6 +9,7 @@ import { FullDetails, GoodPriceSection, useDetails } from './Details';
 import { Footer, Header, Scene, Waiting } from './Frame';
 import { AnswerWords, calm, CopyLine, Field, Ground, lean, Notice, Photo } from './parts';
 import { PriceGraph } from './PriceGraph';
+import { Reach } from './Reach';
 import { message, useStore } from './source';
 import { Stage, Trace } from './Stage';
 
@@ -33,7 +34,7 @@ function Pin({ product }: { product: Product }) {
 function Messages({ product }: { product: Product }) {
   const { change, list } = useStore(), [error, setError] = useState(''), [busy, setBusy] = useState(false), off = list && !list.telegram_linked && !list.email_alerts;
   async function turn() { setBusy(true); setError(''); try { await change(product.id, { paused: !product.paused }); } catch (failure) { setError(message(failure)); } finally { setBusy(false); } }
-  if (off) return <div className="messages"><h3>Messages</h3><p><strong>None can reach you yet.</strong> Telegram and email are both off. {product.stopped ? 'So this price is no longer checked by itself.' : 'Until one is on, a price is only checked for 7 days.'}</p><a className="button button-line" href="#/settings">Turn one on</a></div>;
+  if (off) return null; // Asked above, once for all products.
   return <div className="messages"><h3>Messages</h3><p role="status">{product.paused ? 'Messages about this product are paused. Its price is still checked.' : 'You get messages about this product.'}</p><button className="button button-line" disabled={busy} onClick={() => void turn()}>{product.paused ? 'Start messages again' : 'Pause messages'}</button>{error && <Notice tone="error">{error}</Notice>}</div>;
 }
 function Share({ product }: { product: Product }) {
@@ -125,7 +126,7 @@ function Open({ product: saved }: { product: Product }) {
       </main>
       {bare && !traced && <Ground line={product.checked_at === null ? 'draw' : 'cut'} />}
     </Field>
-    {saved.stopped && !saved.wrong_link && <section className="nudge"><p><strong>This price is no longer checked by itself.</strong> No message can reach you, so checks stopped after 7 days. Connect Telegram or turn on email, and they start again.</p><a className="button" href="#/settings">Open Settings</a></section>}
+    {!demo && <Reach stopped={saved.stopped && !saved.wrong_link} />}
     {(paired || !demo && saved.checked_at !== null) && <Compare product={saved} lines={lines} fixed={demo} sample={sample} />}
     {more?.found && <GoodPriceSection product={product} found={more.found} onTarget={value => aim(value)} />}
     {(points === null || points.length > 1) && <section className="past wrap"><h2>Price history</h2>{points ? <PriceGraph points={points} lines={paired ? lines : []} target={product.target} name={shortName(product)} sample={sample} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{sample && <p className="small">This history is a sample.</p>}</section>}

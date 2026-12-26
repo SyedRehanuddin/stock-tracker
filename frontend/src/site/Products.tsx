@@ -7,6 +7,7 @@ import { orders, savedOrder, saveOrder, type Order } from './list';
 import { BoughtLink } from './Bought';
 import { calm, Notice, Photo } from './parts';
 import { message, useStore } from './source';
+import { Reach } from './Reach';
 import { doneSharing, firstLook, takeShared } from './share-in';
 import { Strips } from './Strips';
 
@@ -31,6 +32,7 @@ function AddProduct({ first }: { first: boolean }) {
   }
   return <form ref={form} className={first ? 'door-form' : 'add'} onSubmit={event => void submit(event)} aria-busy={busy} aria-label="Add a product">{!first && <h2>Add a product</h2>}
     <label className="add-link">Amazon.in or Flipkart link<input required maxLength={2048} value={link} onChange={event => setLink(event.target.value)} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="Paste it here" /></label>
+    <p className="small add-tip">From the Flipkart app? Open its short link in your browser first, then copy the address from there.</p>
     {first && <div className="tries"><p className="small">No link ready? Start with one of these.</p>{demoProducts.filter(item => ['headphones', 'speaker', 'keyboard'].includes(item.id)).map(item => <button key={item.id} type="button" onClick={() => { setLink(item.url); setError(''); }}><Photo product={item} morph={false} /><span>{item.name}</span></button>)}</div>}
     <label>Target price<input ref={price} inputMode="decimal" value={target} onChange={event => setTarget(event.target.value)} autoComplete="off" maxLength={16} placeholder="₹" /></label>
     <label>PIN code (optional)<input inputMode="numeric" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))} autoComplete="postal-code" maxLength={6} /></label>
@@ -61,7 +63,7 @@ export function Products() {
   }
   const head = <Header current="products" demo={demo} />;
   if (!list) return error ? <Scene title="No answer." words={<span role="alert">{error}</span>} tone="none" line="cut" head={head}><div className="actions"><button className="button" onClick={reload}>Try again</button></div></Scene> : <Waiting words="Loading your products." head={head} />;
-  const { items, capacity, telegram_linked, email_alerts } = list, total = summary(items), stopped = items.filter(item => item.stopped).length;
+  const { items, capacity } = list, total = summary(items), stopped = items.filter(item => item.stopped).length;
   const waiting = items.filter(item => ['near', 'wait'].includes(answer(item).tone)), next = [...waiting].sort(byCloseness)[0];
   if (!items.length && !demo) return <Scene title="What do you want to buy?" words="Paste a link and name your price. You’ll get a message when it’s time to buy." head={head} beside={<AddProduct first />}><BoughtLink />{error && <Notice tone="error">{error}</Notice>}</Scene>;
   if (!items.length) return <Scene title="Nothing left to watch." words="You removed every product. Reset the demo to get them back." tone="none" head={head}><div className="actions"><button className="button" onClick={reload}>Reset the demo</button>{member ? <a className="button button-line" href="#/products">Open my products</a> : <a className="button button-line" href="#/register">Create a free account</a>}</div></Scene>;
@@ -71,7 +73,7 @@ export function Products() {
         <div className="board-line"><p>{next ? `${total.tone === 'buy' ? 'Next closest' : 'Closest'}: ${shortName(next)}. It is ${inr(next.price! - next.target!)} above your target.` : stopped ? 'You can still check a price yourself, on its page.' : 'Prices are checked two to four times a day.'}{demo && ' Demo with sample targets.'}</p>{!demo && <div className="actions">{items.length < capacity && <button className="button" onClick={toForm}>Add a product</button>}<BoughtLink /></div>}</div></main>
     </div>
     {error && <div className="wrap"><Notice tone="error">{error} The list below may be out of date.</Notice></div>}
-    {!demo && !telegram_linked && !email_alerts && <section className="nudge">{stopped ? <p><strong>{stopped === items.length ? 'Your prices are no longer checked.' : 'Some prices are no longer checked.'}</strong> No message can reach you, so checks stop after 7 days. Connect Telegram or turn on email, and they start again.</p> : <p><strong>You won’t get any messages yet.</strong> Connect Telegram or turn on email, and you’ll hear about every product. Until then, a price is only checked for 7 days.</p>}<a className="button" href="#/settings">Open Settings</a></section>}
+    {!demo && <Reach stopped={stopped > 0} />}
     {items.length > 1 && <div className="sort wrap"><span id="sort-by">Sort by</span><div className="choices" role="group" aria-labelledby="sort-by">{orders.map(({ id, name }) => <button key={id} type="button" aria-pressed={order === id} onClick={() => arrange(id)}>{name}</button>)}</div></div>}
     <Strips products={items} order={order} sample={sample} whole={!demo} history={history} href={item => `${base}/${item.id}`} />
     {demo ? <section className="after wrap"><div><h2>This is a demo.</h2><p>{sample ? `The names, photos and prices are from Amazon.in and Flipkart on ${demoDate}. The targets, PIN codes and price history are samples.` : 'The prices and their history are real, from the same tracker you would use. The targets are samples.'} Nothing you change here is saved.</p></div><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/register">Create a free account</a>}<button className="button button-line" onClick={reload}>Reset the demo</button></div></section>

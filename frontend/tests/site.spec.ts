@@ -16,6 +16,7 @@ async function account(page: Page, baseURL: string, { signedIn = true, empty = f
     if (path.endsWith('/csrf')) return reply({ csrf_token: 'proof' });
     if (method !== 'GET') { state.calls.push(`${method} ${path} ${request.postData()}`); expect(request.headers()['x-csrf-token']).toBe('proof'); }
     const me = { id: ids[0], email: 'someone@example.com', role: 'MEMBER', status: 'ACTIVE', created_at: '2026-10-19T10:00:00Z' };
+    if (path.endsWith('/auth/register')) return reply(me, 201);
     if (path.endsWith('/login')) { state.signedIn = true; return reply(me); }
     if (path.endsWith('/logout')) { state.signedIn = false; return reply(null, 204); }
     if (path.includes('/auth/email/')) { if (request.postDataJSON().code === 'old') return reply({ detail: 'no' }, 400); state.confirmed = true; state.email = path.endsWith('confirm'); return reply(null, 204); }
@@ -292,7 +293,7 @@ test('member: Telegram can be connected from a phone or by message', async ({ pa
 test('member: email alerts start only after the link in the email', async ({ page, baseURL }) => {
   const state = await account(page, baseURL!);
   await page.goto(secure + '/#/products');
-  await expect(page.getByText('You won’t get any messages yet.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Where should we message you?' })).toBeVisible();
   await page.goto(secure + '/#/settings');
   await page.getByRole('button', { name: 'Turn on email alerts' }).click();
   await expect(page.getByText('Almost done. Open the link we sent to someone@example.com.')).toBeVisible();
@@ -304,7 +305,7 @@ test('member: email alerts start only after the link in the email', async ({ pag
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Emails are on.');
   await page.getByRole('link', { name: 'Go to my products' }).click();
   await expect(page.locator('.strip')).toHaveCount(3);
-  await expect(page.getByText('You won’t get any messages yet.')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Where should we message you?' })).toHaveCount(0);
   await page.goto(secure + '/#/settings');
   await page.getByRole('button', { name: 'Turn off' }).click();
   await expect(page.getByRole('button', { name: 'Turn on email alerts' })).toBeVisible();
@@ -509,15 +510,15 @@ for (const [screen, size] of [['pc', { width: 1512, height: 777 }], ['phone', { 
     await expect(page.locator('.one-detail')).toContainText('This price is from');
     await expect(page.locator('.stage-today')).not.toContainText('today');
     await expect(page.locator('.one-status')).toContainText('Automatic checks have stopped.');
-    await expect(page.locator('.nudge')).toContainText('No message can reach you, so checks stopped after 7 days.');
+    await expect(page.locator('.nudge')).toContainText('Choose one, and the checks start again.');
     await expect(page.getByRole('button', { name: 'Check now' })).toBeEnabled(); await shot('product');
     await page.locator('.nudge').scrollIntoViewIfNeeded(); await shot('product-notice');
-    await expect(page.locator('.messages')).toContainText('So this price is no longer checked by itself.');
+    await expect(page.locator('.messages')).toHaveCount(0); // It is asked once on a page.
     await page.goto(secure + '/#/products');
     await expect(page.locator('.strip')).toHaveCount(3);
     await expect(page.locator('h1')).toHaveText('Nothing to buy today.');
     await expect(page.locator('.strip', { hasText: 'EvoFox' })).toContainText('Checks have stopped.');
-    await expect(page.locator('.nudge')).toContainText('Some prices are no longer checked.'); await shot('list');
+    await expect(page.locator('.nudge')).toContainText('Choose one, and the checks start again.'); await shot('list');
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     await page.goto(secure + '/#/settings');
     await page.getByText('Sign out everywhere').first().click();
@@ -547,7 +548,7 @@ test('member: messages that cannot arrive are not promised', async ({ page, base
   await expect(page).toHaveTitle(/ \| BuyYet$/); await expect(page).not.toHaveTitle(/^Product \|/);
   await page.getByRole('button', { name: 'Your settings' }).click();
   await expect(page.getByRole('heading', { name: 'Your settings' })).toBeFocused();
-  await expect(page.getByText('None can reach you yet.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Where should we message you?' })).toBeVisible();
   await expect(page.getByText('You get messages about this product.')).toHaveCount(0);
   state.telegram = true;
   await page.reload();
@@ -618,4 +619,45 @@ test('a page that breaks still leads on', async ({ page, baseURL }) => {
   await expect(page.locator('h1')).toHaveText('This page stopped.');
   await page.getByRole('link', { name: 'Go to the home page' }).click();
   await expect(page.locator('h1')).not.toHaveText('This page stopped.');
+});
+for (const [screen, size] of [['pc', { width: 1512, height: 777 }], ['phone', { width: 360, height: 740 }]] as const)
+  test(`a stranger signs up, adds a product and is asked where to be messaged, on a ${screen}`, async ({ page, baseURL }) => {
+    const shot = async (name: string) => { if (process.env.SHOTS) { await page.evaluate(() => document.fonts.ready); await page.waitForTimeout(1200); await page.screenshot({ path: process.env.SHOTS + `/stranger-${name}-${screen}.png`, fullPage: true }); } };
+    await page.setViewportSize(size);
+    const state = await account(page, baseURL!, { signedIn: false, empty: true });
+    await page.goto(secure + '/'); await expect(page.locator('.hero-hint')).toHaveText(/^It costs ₹[\d,]+\. Your target is ₹[\d,]+\.$/);
+    await expect(page.locator('.steps li')).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width); await shot('1-home');
+    await page.locator('.top').getByRole('link', { name: screen === 'pc' ? 'Create account' : 'Sign up' }).click();
+    await page.getByRole('textbox', { name: 'Email' }).fill('someone@example.com');
+    await page.getByRole('textbox', { name: 'Password' }).fill('ten letters'); await shot('2-register');
+    await page.locator('form button.button').click();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('What do you want to buy?'); await shot('3-first');
+    expect(state.calls.map(call => call.split(' ')[1].split('/').at(-1))).toEqual(['register', 'login']);
+    await page.getByLabel('Amazon.in or Flipkart link').fill('https://www.amazon.in/dp/B0TESTAAA0'); await page.getByLabel('Target price').fill('4099');
+    await page.getByRole('button', { name: 'Watch it' }).click();
+    await expect(page.getByRole('heading', { name: 'Where should we message you?' })).toHaveCount(1); await shot('4-product');
+    state.pressed = false;
+    await page.locator('.nudge').getByRole('button', { name: 'Telegram' }).click();
+    await expect(page.getByRole('img', { name: 'QR code' })).toBeVisible(); await shot('5-telegram');
+    await page.locator('.nudge').getByRole('button', { name: 'Email' }).click();
+    await expect(page.getByText('Almost done. Open the link we sent to someone@example.com.')).toBeVisible(); await shot('6-email');
+    await page.locator('.nudge').getByRole('button', { name: 'Telegram' }).click();
+    state.pressed = true;
+    await page.locator('.nudge').getByRole('button', { name: 'Check now' }).click();
+    await expect(page.getByRole('heading', { name: 'We can message you now.' })).toBeVisible(); await shot('7-connected');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+  });
+test('home: the hint beside the handle goes away after a drag with a finger', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }), page = await context.newPage();
+  await page.goto(baseURL + '/'); const handle = page.getByRole('slider'), hint = page.getByText('Drag it up');
+  await handle.scrollIntoViewIfNeeded(); await expect(hint).toBeVisible();
+  const box = (await hint.boundingBox())!; expect(box.x + box.width).toBeLessThanOrEqual(390);
+  const at = (await handle.boundingBox())!, touch = await context.newCDPSession(page), x = at.x + 60, y = at.y + at.height / 2, before = await page.evaluate(() => scrollY);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  for (let step = 1; step <= 12; step++) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - step * 15 }] });
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.locator('.hero .answer')).toHaveText('Buy it.'); await expect(hint).toHaveCount(0); await expect(page.locator('.hero-near')).toContainText('your target');
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+  await context.close();
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Point, Product } from '../lib/tracker';
 import { answer, day, inr, moment, ruler, outdated, when } from './answer';
 
@@ -54,7 +54,7 @@ export function Trace({ points }: { points: Point[] }) {
  * The price history with the target lying across it. Moving the target up to the price is what buying means,
  * so the graph itself is the control. Works with mouse, touch and keyboard.
  */
-export function Stage({ product, saved, points, onTarget, sample = false }: { product: Product; saved: number | null; points: Point[] | null; onTarget: (value: number) => void; sample?: boolean }) {
+export function Stage({ product, saved, points, onTarget, sample = false, hint }: { product: Product; saved: number | null; points: Point[] | null; onTarget: (value: number) => void; sample?: boolean; /** Beside the handle, until it was moved. */ hint?: string }) {
   const box = useRef<HTMLDivElement>(null), grab = useRef(0), [size, setSize] = useState<Size>(), [read, setRead] = useState<Point | null>(null), [held, setHeld] = useState(false);
   const { price, target } = product, ready = price !== null && points !== null, enough = ready && points.filter(point => point.price !== null).length > 1;
   useEffect(() => {
@@ -65,6 +65,15 @@ export function Stage({ product, saved, points, onTarget, sample = false }: { pr
     if (box.current) observer.observe(box.current);
     return () => observer.disconnect();
   }, [ready]);
+  // Beside the handle, or below it where a small screen or large letters leave no room.
+  const tip = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const handle = tip.current?.previousElementSibling, note = tip.current;
+    if (!note || !(handle instanceof HTMLElement)) return;
+    const place = () => { const end = handle.offsetLeft + handle.offsetWidth + 14, beside = end + note.offsetWidth + 8 <= note.parentElement!.offsetWidth; note.style.left = `${beside ? end : handle.offsetLeft + 17}px`; note.style.top = beside ? 'calc(50% + 5px)' : `calc(50% + ${handle.offsetHeight / 2 + 3}px)`; };
+    const observer = new ResizeObserver(place); observer.observe(handle); observer.observe(note.parentElement!); place();
+    return () => observer.disconnect();
+  }, [hint, ready]);
   const { path, busy, low, high, crest, trough, begin, span } = useMemo(() => track(points ?? [], price ?? 0, saved, size), [points, price, saved, size]);
   // One control, shown once: nothing to grab until it is known whether there is a history to draw.
   if (points === null && price !== null) return <div className="stage-wait" aria-busy="true" aria-label="Loading the price history" />;
@@ -102,26 +111,27 @@ export function Stage({ product, saved, points, onTarget, sample = false }: { pr
     setRead(points![Math.max(0, index)]);
   }
   const middle = begin + span / 2, spot = { '--today': share(price), '--goal': share(at), '--crest': share(crest), '--trough': share(trough) } as CSSProperties;
-  const now = answer(product), same = day(begin) === day(begin + span), first = !enough && points.length > 0;
+  const now = answer(product), said = sample ? `on ${day(product.checked_at!)}` : when(product), same = day(begin) === day(begin + span), first = !enough && points.length > 0;
   // Said plainly while there is little to see, so an empty graph is not taken for a broken one.
   const note = enough && span < YOUNG ? `Watching since ${day(begin)}. The line grows with every check.` : '';
   return <div className={'stage' + (held ? ' stage-held' : '') + (enough ? '' : ' stage-first')} style={spot}>
     <div ref={box} className="stage-box" onPointerMove={look} onPointerLeave={() => setRead(null)}>
-      <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" aria-label={!enough ? `The price of ${product.name ?? 'this product'} is ${inr(price)}. There is no history to show yet.` : `${sample ? 'Sample price history' : 'Price history'} of ${product.name ?? 'this product'}, from ${day(begin)} to ${day(begin + span)}. Lowest ${inr(product.lowest ?? price)}, highest ${inr(product.highest ?? price)}, ${when(product)} ${inr(price)}.`}>
+      <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" role="img" aria-label={!enough ? `The price of ${product.name ?? 'this product'} is ${inr(price)}. There is no history to show yet.` : `${sample ? 'Sample price history' : 'Price history'} of ${product.name ?? 'this product'}, from ${day(begin)} to ${day(begin + span)}. Lowest ${inr(product.lowest ?? price)}, highest ${inr(product.highest ?? price)}, ${said} ${inr(price)}.`}>
         {enough && <Line path={path} busy={busy} />}
       </svg>
       {first && <Next below={at > price} />}
       <span className="stage-gap" aria-hidden />
       <span className="stage-dot" aria-hidden />
-      <p className={'stage-today' + (at > price ? ' stage-under' : '')}><b>{inr(price)}</b> {when(product)}</p>
+      <p className={'stage-today' + (at > price ? ' stage-under' : '')}><b>{inr(price)}</b> {said}</p>
       <div className="stage-goal" onPointerDown={event => { if (event.pointerType === 'mouse') down(event); }} onPointerMove={drag} onPointerUp={() => setHeld(false)} onPointerCancel={() => setHeld(false)}>
         <div className="stage-handle" data-origin role="slider" tabIndex={0} aria-orientation="vertical" aria-label="Your target price" aria-valuemin={Math.max(1, Math.round(low))} aria-valuemax={Math.round(high)} aria-valuenow={at} aria-valuetext={target === null ? 'No target yet' : `${inr(target)}. ${now.words}`} onPointerDown={event => { event.stopPropagation(); down(event); }} onKeyDown={key}>
           <svg viewBox="0 0 14 24" width="14" height="24" aria-hidden><path d="M2 9l5-6 5 6M2 15l5 6 5-6" fill="none" stroke="currentColor" strokeWidth="2.6" /></svg>
           {target === null ? <b>Set a target</b> : <><b>{inr(target)}</b> <span>your target</span></>}
         </div>
+        {hint && <span ref={tip} className="stage-hint" aria-hidden>{hint}</span>}
       </div>
       {read && <p className="stage-read" style={{ '--end': (Date.parse(read.checked_at) - begin) / span } as CSSProperties} aria-hidden><span style={{ transform: `translateX(${-(Date.parse(read.checked_at) - begin) / span * 100}%)` }}>{read.price === null ? 'Sold out' : inr(read.price)}<small>{moment(read.checked_at)}</small></span></p>}
     </div>
-    <div className="stage-dates">{first ? <FirstDates begin={begin} /> : <><span>{note || (points.length ? day(begin) : '')}</span>{!note && !same && ![day(begin), day(begin + span)].includes(day(middle)) && <span>{day(middle)}</span>}<span>{outdated(product) ? day(product.checked_at!) : 'Today'}</span></>}</div>
+    <div className="stage-dates">{first ? <FirstDates begin={begin} /> : <><span>{note || (points.length ? day(begin) : '')}</span>{!note && !same && ![day(begin), day(begin + span)].includes(day(middle)) && <span>{day(middle)}</span>}<span>{sample || outdated(product) ? day(product.checked_at!) : 'Today'}</span></>}</div>
   </div>;
 }
