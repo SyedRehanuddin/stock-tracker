@@ -1,123 +1,154 @@
 # BuyYet
 
-BuyYet watches prices on Amazon.in and Flipkart. You name the price you want to pay, and it messages you on Telegram or by email when the product gets there.
+**A price tracker for Amazon.in and Flipkart that answers one question: should I buy it yet?**
 
-**[Open BuyYet](https://buyyet.onrender.com)** · **[Try the demo, no account needed](https://buyyet.onrender.com/#/demo)**
+Set a target price for a product. BuyYet checks it several times a day, records its price history, and alerts you on Telegram or by email when the target is reached.
+
+It is a full-stack application with a React and TypeScript frontend, a FastAPI backend and a PostgreSQL database. It runs entirely on free service tiers, and that constraint shaped much of its design.
+
+**[Live site](https://buyyet.onrender.com)** · **[Interactive demo, no account needed](https://buyyet.onrender.com/#/demo)**
 
 [![Tests](https://github.com/SyedRehanuddin/buyyet/actions/workflows/tests.yml/badge.svg)](https://github.com/SyedRehanuddin/buyyet/actions/workflows/tests.yml)
+![Python 3.12](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-20232A?logo=react)
 
 ![Home page asking whether to buy the headphones today, with the answer "Not yet"](docs/images/home.png)
 
-Every product page answers one question: should I buy it today? The answer and the colour change as the price nears your target. You set the target by dragging a line on the price graph.
+The answer and the page colour change as the price approaches the target. The target is set by dragging a line on the price graph.
 
-| At your target | All your products |
+| Target reached | Product list |
 |---|---|
 | ![Green product page with the answer "Buy it"](docs/images/buy.png) | ![Product list with the answers Buy it and Almost](docs/images/list.png) |
-| **Close to your target** | **What changed** |
+| **Close to the target** | **Recent changes** |
 | ![Orange product page with the answer "Almost" and how far the price is above the target](docs/images/product.png) | ![Updates page listing price changes and messages by day](docs/images/updates.png) |
 
 <details>
-<summary>On a phone</summary>
+<summary>Mobile view</summary>
 <img src="docs/images/phone.png" width="300" alt="The product list on a phone">
 </details>
 
-The screenshots show the demo: real products and prices from 24 December 2026, with sample targets and price history. The free server rests from 3 to 6 AM India time, so the first page can take about a minute then.
+*The screenshots show the demo: real products and prices from 24 December 2026, with sample targets and price history.*
 
-## What it does
+## Features
 
-**Track**
-- Add up to five products with a link or product code. The first price usually comes from a service that answers in seconds.
-- Each product is checked two to four times a day, or when you press **Check now**.
-- The price graph shows the lowest and highest price. After 14 days of prices, it also says whether today's price is good and suggests a target.
-- For Amazon products it shows what buyers like and dislike, and what other sellers and versions cost, when Amazon gives it.
+### Price tracking
+- Add a product by link or product code. Its first price usually appears within seconds.
+- Automatic checks two to four times a day, plus **Check now** on demand.
+- Price history with the lowest and highest price. After 14 days of data, BuyYet rates the current price and suggests a target.
+- Product details from the shop, such as features, specifications, rating and seller, where available. Amazon products can also show a summary of buyer opinions.
 
-**Get told**
-- Alerts come for a target price, a restock, or a price drop on a product without a target.
-- You can turn on more: lowest price so far, a drop of 10% or more, a new seller, a weekly summary. Quiet hours hold messages back.
-- If you give a PIN code, the price is looked up there again before a target or restock alert, while free lookups last. If that isn't possible, the message says so.
-- The Telegram bot does most of this in the chat: share a product to add it, set a target, see the graph, pause or remove it.
+### Alerts
+- Notifications for a reached target, a restock, or a price drop on a product without a target.
+- Optional alerts for a new lowest price, a drop of 10% or more, or a new seller, plus a weekly summary and quiet hours.
+- A second price check for your PIN code before a target or restock alert, while the free quota lasts. The message states whether the price was confirmed.
+- A Telegram bot to add products, set targets, view price charts, and pause or remove tracking from the chat.
 
-**Decide**
-- Compare the same product on Amazon and Flipkart in one graph, with one target for both. [The keyboard in the demo](https://buyyet.onrender.com/#/demo/keyboard) shows it.
-- Save what you bought and what you paid. BuyYet tells you if it gets clearly cheaper soon after.
-- Share one product on a public page with its price history and nothing about you.
+### Comparison and sharing
+- Amazon and Flipkart prices for the same product in one graph, with one shared target. See the [keyboard in the demo](https://buyyet.onrender.com/#/demo/keyboard).
+- A purchase record that alerts you if something you bought becomes clearly cheaper soon afterwards.
+- Public product pages that share the price history without revealing anything about the account.
 
 ## How it works
 
+The thick arrows show the path from a scheduled check to an alert.
+
 ```mermaid
-flowchart LR
-  Browser[React pages] --> API[FastAPI on Render]
-  Timer[Hourly timer, with GitHub Actions as backup] --> API
-  API --> DB[(PostgreSQL on Neon)]
-  API --> Prices[Price services]
-  API <--> Telegram
-  API --> Email[Email by Brevo]
-  Cut[Photo job on GitHub Actions] <--> API
+flowchart TD
+  timer(["Hourly scheduler"]) ==> read["Read the price<br/>from a price service"]
+  read ==> decide{"Worth<br/>an alert?"}
+  decide -- "No" --> save[("Save the price<br/>PostgreSQL")]
+  decide == "Yes" ==> pin["Check again<br/>for the PIN code"]
+  pin ==> queue[("Save price and alert<br/>in one transaction<br/>PostgreSQL")]
+  queue ==> send["Send the alert"]
+  send ==> telegram(["Telegram"])
+  send ==> email(["Email"])
+  send -. "Failed: try again<br/>in a later run" .-> queue
 ```
 
-1. **Read.** Bright Data gives the price, stock, photo and details of each product that is due. The first look at a new product comes from Scrape.do (Amazon) or SerpApi (Flipkart). Both also step in when Bright Data has no answer.
-2. **Decide.** The server compares the price with your target and with the last check, so you aren't told the same thing twice.
-3. **Confirm.** For a PIN code, Scrape.do looks again on Amazon, with Clair and Amazon Scraper API as backups. SerpApi does it for Flipkart. During an outage, a backup price alone never starts an alert.
-4. **Tell.** The alert waits in PostgreSQL until Telegram or the email service has accepted it.
+1. **Schedule.** The backend looks for due products every hour. A GitHub Actions workflow triggers the same run as a backup, and a database lock prevents two runs from overlapping.
+2. **Read.** Bright Data supplies the regular price, stock and product details. For a new product, Scrape.do (Amazon) or SerpApi (Flipkart) is asked first because it responds faster. Both also act as a fallback when Bright Data has no answer.
+3. **Decide.** The new price is compared with the target, the previous check and the last alert, so the same event isn't reported twice.
+4. **Confirm.** If the user has set a PIN code, the price is requested again for that location: from Scrape.do for Amazon, with Clair and Amazon Scraper API as fallbacks, and from SerpApi for Flipkart.
+5. **Deliver.** The alert stays in a PostgreSQL queue until Telegram or the email service accepts it. The two channels are independent, so a failure in one doesn't delay the other.
 
-Three problems shaped the design:
+## Engineering decisions
 
-- **It had to cost nothing.** The price services give a limited number of free checks, and one of them doesn't stop at zero. Every check is counted in the database before it is sent, with limits per person, day and month. A product that several people follow is checked once for all of them.
-- **Alerts must not get lost or repeat.** An alert is saved in the same step as the price that caused it, and marked as sent only after it was accepted. A failed message is tried again.
-- **The server is too small for image models.** Removing a photo's background needs about 7 GB of memory, and the free server has 512 MB. So a GitHub Actions job does it and sends the picture back. It has no stored password: GitHub signs a token, and the server checks which repository and job it came from.
+**Quotas are counted before each request.** The price services have limited free quotas, and one of them doesn't stop at zero. Each request is therefore recorded in the database before it is sent. A crash can waste a check but can't exceed the limit. Separate limits apply per user, day and month, and a product followed by several users is checked only once for all of them.
 
-## Built with
+**Alerts are stored together with the price that caused them.** Both are written in one database transaction, so a crash can't save one without the other. An alert is marked as sent only after the provider accepts it. Its row stays locked during delivery, which keeps two runs from sending it at the same time, and failed deliveries are retried up to a fixed limit.
 
-| Part | Tools | Where |
+**A fallback price can't trigger an alert by itself.** If the main price service is down, another service must agree before a target alert goes out. This reduces false alerts during an outage.
+
+**Heavy image work runs outside the web server.** Removing the background from a product photo needs about 7 GB of memory, while the server has 512 MB. A GitHub Actions job runs the models and returns the result. It stores no secret: GitHub issues a short-lived signed token (OpenID Connect), and the backend verifies the signature, repository and workflow.
+
+## Technology
+
+| Area | Stack | Source |
 |---|---|---|
-| Pages | React, TypeScript, Vite | [`frontend/src/site`](frontend/src/site) |
-| Server | Python, FastAPI, SQLAlchemy, Alembic | [`backend/app/hosted.py`](backend/app/hosted.py) |
-| Price checks and alerts | Order of the price services, limits, comparison | [`backend/app/tracker`](backend/app/tracker) |
-| Telegram bot | Telegram Bot API | [`bot.py`](backend/app/tracker/bot.py), [`cards.py`](backend/app/tracker/cards.py) |
-| Photo job | ONNX Runtime with BiRefNet and BEN2 | [`cutouts`](cutouts) |
-| Tests | pytest, Vitest, Playwright | [`backend/tests`](backend/tests), [`frontend/tests`](frontend/tests) |
+| Frontend | React, TypeScript, Vite | [`frontend/src/site`](frontend/src/site) |
+| Backend API | Python, FastAPI, SQLAlchemy | [`backend/app/hosted.py`](backend/app/hosted.py) |
+| Tracking and alerts | Provider fallbacks, quotas, alert queue | [`backend/app/tracker`](backend/app/tracker) |
+| Database | PostgreSQL on Neon, Alembic migrations | [`backend/migrations`](backend/migrations) |
+| Telegram bot | Telegram Bot API with webhooks | [`bot.py`](backend/app/tracker/bot.py), [`cards.py`](backend/app/tracker/cards.py) |
+| Image processing | ONNX Runtime, BiRefNet, BEN2 | [`cutouts`](cutouts) |
+| Testing | pytest, Vitest, Playwright | [`backend/tests`](backend/tests), [`frontend/tests`](frontend/tests) |
+| Hosting and email | Render, GitHub Actions, Brevo | [`.github/workflows`](.github/workflows) |
 
 ## Security and privacy
 
-- Passwords are hashed with Argon2. Sessions use `HttpOnly` cookies, and changes need a CSRF token.
-- Every product request checks its owner. Sign-in attempts are limited per account, and per visitor when the address is known.
-- Password links work once, for 30 minutes, and aren't stored. The answer never tells whether an email has an account.
-- **Delete my account** erases your email, password, products, targets, PIN codes, purchases, messages and Telegram connection at once. Shared product prices stay, because they name nobody. Backups and messages already delivered can still hold your data.
-- Keys are kept in the host's settings, not in this repository. The [privacy page](https://buyyet.onrender.com/#/privacy) says what is saved and which services see it.
+- **Accounts:** passwords need at least 10 characters and are hashed with Argon2id. Sessions use `HttpOnly` cookies, and state-changing requests require a CSRF token.
+- **Access control:** every product request verifies ownership. Sign-in attempts are limited per account, and per visitor when the address is known.
+- **Password reset:** links work once and expire after 30 minutes. The response doesn't reveal whether an account exists.
+- **Account deletion:** removes the email address, password, products, targets, PIN codes, purchases, messages and Telegram connection immediately. Shared product prices remain because they identify nobody. Backups and delivered messages may still contain personal data.
+- **Visitor statistics:** only daily totals are stored, without cookies or third-party analytics.
+- **Secrets:** API keys are kept in the hosting environment, not in the repository.
 
-## Run it
+The [privacy page](https://buyyet.onrender.com/#/privacy) lists the stored data and the services that process it.
 
-The home page and the demo need only Node.js 24, no keys and no database:
+## Getting started
 
-```
+### Frontend and demo
+
+Requires Node.js 24. No API keys or database are needed.
+
+```bash
 cd frontend
 npm ci
 npm run dev
 ```
 
-Page tests, in the same folder:
+### Tests
 
-```
+Frontend tests, from the `frontend` folder:
+
+```bash
 npm test
 ```
 
-Server tests that need no database or internet, with Python 3.12, from the main folder:
+Backend tests, from the project root, with Python 3.12:
 
-```
+```bash
 python -m pip install -r backend/requirements-dev.txt
 python -m pytest
 ```
 
-The full site also needs PostgreSQL and keys for the price services. [`.env.example`](.env.example) lists the database settings. The database tests run only with `--run-db-integration` and a separate test database.
+These need no database or internet connection and run on every push. The PostgreSQL integration tests are opt-in: they need a separate test database and the `--run-db-integration` option.
 
-## Limits
+### Full application
 
-- Five products per account, and 60 different products across all accounts. A product compared at both shops counts as two.
-- Without Telegram or email alerts, a product is checked for its first seven days. It goes on once you connect one.
-- Compared prices don't include delivery charges, coupons or bank offers.
-- Prices come from outside services a few times a day, so a short sale can be missed.
-- Some photos keep their background, because the job refuses results that don't look clean.
+The full application also needs PostgreSQL and API keys for the price services. [`.env.example`](.env.example) documents the database settings.
 
-BuyYet is free. If it saved you money, you can [buy me a coffee](https://buymeacoffee.com/syedrehan), as a small tip.
+## Known limitations
 
-This is a personal, non-commercial project by [Syed Rehanuddin](https://github.com/SyedRehanuddin), not connected to Amazon or Flipkart. The code is a clean copy of the private repository the site runs from, so its early history isn't here.
+- **Capacity:** five products per account and 60 different products across all accounts. A product compared in both shops counts as two.
+- **Check frequency:** prices are read a few times a day, so a short sale can be missed.
+- **Inactive tracking:** without Telegram or email alerts, a product is checked for seven days. Checks resume once a channel is connected.
+- **Price comparison:** delivery charges, coupons and bank offers are not included.
+- **Product photos:** some keep their background because the job rejects results that don't look clean.
+- **Availability:** the free server sleeps from 3 to 6 AM India time. The first page can take about a minute to load during those hours.
+
+## About the project
+
+BuyYet is a personal, non-commercial project by [Syed Rehanuddin](https://github.com/SyedRehanuddin). It is not affiliated with Amazon or Flipkart.
+
+BuyYet is free to use. If it saved you money, you can [buy me a coffee](https://buymeacoffee.com/syedrehan).
