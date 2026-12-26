@@ -65,12 +65,19 @@ export function PriceGraph({ points, lines: shops = [], target, name, sample = f
     }
     return open ? `${line}H${x(last).toFixed(1)}` : line;
   });
+  // Where both shops ask the same, one line would hide the other. There they take turns.
+  const shared = two ? shown.map((point, index) => ({ from: Date.parse(point.checked_at), to: index + 1 < shown.length ? Date.parse(shown[index + 1].checked_at) : last, prices: shops.map(shop => priceAt(shop, Date.parse(point.checked_at))) }))
+    .reduce((line, { from, to, prices: [one, other] }, index, all) => {
+      if (one == null || other == null || Math.abs(y(one) - y(other)) >= 2 || to <= from) return line;
+      const before = all[index - 1]?.prices, goes = before && before[0] === one && before[1] === other;
+      return line + (goes ? `H${x(to).toFixed(1)}` : `M${x(from).toFixed(1)} ${y(one).toFixed(1)}H${x(to).toFixed(1)}`);
+    }, '') : '';
   const lines = Array.from({ length: Math.round((max - min) / step) + 1 }, (_, index) => min + index * step);
   const dates = small || span < 4 * DAY ? [begin, last] : [0, 1, 2, 3].map(n => begin + span * n / 3);
   const now = priced.at(-1)!, word = shown.at(-1)!.price === null ? 'last' : 'now', current = picked === null ? null : shown[Math.min(picked, shown.length - 1)];
   const lowest = priced.findIndex(point => point.price === low);
   const lowEnd = priced.slice(lowest).findIndex(point => point.price !== low), lowMiddle = (Date.parse(priced[lowest].checked_at) + Date.parse(priced[lowEnd < 0 ? priced.length - 1 : lowest + lowEnd].checked_at)) / 2;
-  const labels = [...(two ? drawn.filter(({ known }) => known !== null).map(({ shop, final, known }) => ({ text: final === null ? `${shop}, sold out` : `${inr(final)} ${shop}`, at: y(known!), strong: true })) : [{ text: `${inr(now.price)} ${word}`, at: y(now.price), strong: true }]), ...(showTarget ? [{ text: `${inr(target)} target`, at: y(target), strong: false }] : [])];
+  const labels = [...(two ? drawn.filter(({ known }) => known !== null).map(({ shop, final, known }) => ({ text: final === null ? `${shop}, sold out` : `${inr(final)} ${shop}`, at: y(known!), kind: shop === drawn[1].shop ? ' graph-strong graph-text-other' : ' graph-strong' })) : [{ text: `${inr(now.price)} ${word}`, at: y(now.price), kind: ' graph-strong' }]), ...(showTarget ? [{ text: `${inr(target)} target`, at: y(target), kind: '' }] : [])];
   const places = apart(labels.map(label => label.at + 5), 22), same = two && drawn[0].final !== null && drawn[0].final === drawn[1].final;
   const said = (shop: string, price: number | null | undefined) => price === undefined ? null : price === null ? `${shop} sold out` : `${shop} ${inr(price)}`;
   const reading = current && two ? shops.map(shop => said(shopOf(shop.asin), priceAt(shop, Date.parse(current.checked_at)))).filter(text => text !== null) : [];
@@ -95,12 +102,13 @@ export function PriceGraph({ points, lines: shops = [], target, name, sample = f
       {lines.map(value => <g key={value}><line className="graph-grid" x1={left} x2={width - right} y1={y(value)} y2={y(value)} />{!small && <text className="graph-axis" x={left - 14} y={y(value) + 5} textAnchor="end">{plain(value)}</text>}</g>)}
       {dates.map((time, index) => <text key={index} className="graph-axis" x={x(time)} y={height - 8} textAnchor={index === 0 ? 'start' : index === dates.length - 1 ? 'end' : 'middle'}>{span < DAY ? moment(time) : day(time)}</text>)}
       {showTarget && <line className="graph-target" x1={left} x2={width - right} y1={y(target)} y2={y(target)} />}
-      {two && <g key={'second' + days}><path className="graph-line graph-wide" d={paths[1]} pathLength={1} /><path className="graph-line graph-hollow" d={paths[1]} pathLength={1} /></g>}
+      {two && <path key={'second' + days} className="graph-line graph-other" d={paths[1]} pathLength={1} />}
       <path key={days} className="graph-line" d={paths[0]} pathLength={1} />
+      {shared && <path key={'shared' + days} className="graph-shared" d={shared} />}
       {/* On a phone the amounts stand inside the graph, so the lines go behind them. */small && lines.map(value => <text key={value} className="graph-axis graph-inside" x={0} y={y(value) - 7}>{plain(value)}</text>)}
       {!small && high !== low && low !== now.price && <text className="graph-note" x={Math.max(left + 60, x(lowMiddle))} y={y(low) + 24} textAnchor="middle">Lowest {inr(low)}</text>}
-      {two ? <>{drawn[1].final !== null && <circle className="graph-ring" cx={x(last)} cy={y(drawn[1].final)} r={same ? 9 : 6} />}{drawn[0].final !== null && <circle className="graph-now" cx={x(last)} cy={y(drawn[0].final)} r={6} />}</> : <circle className="graph-now" cx={x(now.checked_at)} cy={y(now.price)} r={6} />}
-      {!small && labels.map(({ text, strong }, index) => <text key={text} className={'graph-note' + (strong ? ' graph-strong' : '')} x={width - right + 12} y={places[index]}>{text}</text>)}
+      {two ? <>{drawn[1].final !== null && <circle className="graph-now graph-now-other" cx={x(last)} cy={y(drawn[1].final)} r={same ? 11 : 6} />}{drawn[0].final !== null && <circle className="graph-now" cx={x(last)} cy={y(drawn[0].final)} r={6} />}</> : <circle className="graph-now" cx={x(now.checked_at)} cy={y(now.price)} r={6} />}
+      {!small && labels.map(({ text, kind }, index) => <text key={text} className={'graph-note' + kind} x={width - right + 12} y={places[index]}>{text}</text>)}
       {current && <g aria-hidden><line className="graph-cross" x1={x(current.checked_at)} x2={x(current.checked_at)} y1={top - 10} y2={bottom} />{!two && current.price !== null && <circle className="graph-now" cx={x(current.checked_at)} cy={y(current.price)} r={6} />}</g>}
     </svg>}</div>
     {two && <ul className="graph-shops">{drawn.map(({ shop, final }) => <li key={shop}><span aria-hidden /> {shop}{small && `, ${final === null ? 'sold out' : inr(final) + ' now'}`}</li>)}</ul>}

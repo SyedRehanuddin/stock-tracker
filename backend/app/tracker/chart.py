@@ -13,7 +13,7 @@ FONTS = Path(__file__).parent / 'fonts'
 # The website's two fonts: READ for what is read, POSTER for the answer and the prices. To change one, put its two files in fonts/ and its name here.
 READ, POSTER = 'public-sans-{}-wght-normal.woff2', 'big-shoulders-{}-opsz-normal.woff2'
 WIDTH, HEIGHT, SIDE, FINE = 1200, 1000, 64, 2  # Drawn twice as large, then made smaller for smooth lines.
-INK, TONES = '#17130a', {'buy': '#3ccb7b', 'near': '#ff8a3d', 'wait': '#ffc21a', 'none': '#d2ccbf'}
+INK, OTHER, TONES = '#17130a', '#1a45c4', {'buy': '#3ccb7b', 'near': '#ff8a3d', 'wait': '#ffc21a', 'none': '#d2ccbf'}
 
 
 class Pen:
@@ -36,7 +36,7 @@ class Pen:
     def length(self, words, size, weight, family):
         return sum(font.getlength(part) for part, font in self.parts(words, size, weight, family)) / FINE
 
-    def text(self, x, y, words, size, weight=500, family=READ, right=False, apart=0):
+    def text(self, x, y, words, size, weight=500, family=READ, right=False, apart=0, colour=INK):
         """y is the line the letters stand on. apart: more room between them."""
         if apart:
             for index, letter in enumerate(words):
@@ -45,12 +45,12 @@ class Pen:
         parts, length = self.parts(words, size, weight, family), self.length(words, size, weight, family)
         x -= length if right else 0
         for part, font in parts:
-            self.draw.text((x * FINE, y * FINE), part, INK, font, anchor='ls')
+            self.draw.text((x * FINE, y * FINE), part, colour, font, anchor='ls')
             x += font.getlength(part) / FINE
         return length
 
-    def line(self, points, width):
-        self.draw.line([(x * FINE, y * FINE) for x, y in points], INK, width * FINE, joint='curve')
+    def line(self, points, width, colour=INK):
+        self.draw.line([(x * FINE, y * FINE) for x, y in points], colour, width * FINE, joint='curve')
 
 
 def fitting(pen, words, size, weight, family, room):
@@ -121,7 +121,7 @@ def draw(product, points, shops=()):
 
     tone_of_page, ends = image.getpixel((0, 0)), points[-1].checked_at
 
-    def price_line(some, hollow=False):
+    def price_line(some, colour=INK):
         """Returns where it ends."""
         runs, run = [], []  # A price stays until the next check says otherwise. A gap means sold out.
         for point in some:
@@ -137,26 +137,41 @@ def draw(product, points, shops=()):
             run.append((x(ends), run[-1][1]))
         for part in (*runs, run):
             if len(part) > 1:
-                pen.line(part, 13 if hollow else 7)
-                if hollow:
-                    pen.draw.line([(px * FINE, py * FINE) for px, py in part], tone_of_page, 5 * FINE, joint='curve')
+                pen.line(part, 7, colour)
         last = next((p for p in reversed(some) if p.price is not None), None)
         return last and (run[-1][0] if run else x(last.checked_at), y(last.price))
 
-    def dot(cx, cy, hollow=False):
-        for size, colour in ((15, INK), (8, tone_of_page))[:2 if hollow else 1]:
-            pen.draw.ellipse([(cx - size) * FINE, (cy - size) * FINE, (cx + size) * FINE, (cy + size) * FINE], colour)
+    def dot(cx, cy, colour=INK, size=15):
+        pen.draw.ellipse([(cx - size) * FINE, (cy - size) * FINE, (cx + size) * FINE, (cy + size) * FINE], colour)
+
+    def take_turns(one, other):
+        """Where both shops ask the same, one line would hide the other, so the second one is dashed over the first."""
+        for start, end in zip(points, points[1:]):
+            here, there = (next((p.price for p in reversed(line.points) if p.checked_at <= start.checked_at), None) for line in (one, other))
+            if here is None or there is None or abs(y(here) - y(there)) >= 4:
+                continue
+            at, stop = x(start.checked_at), x(end.checked_at)
+            while at < stop:  # Counted from the left edge, so that the dashes go on from one check to the next.
+                step = (at - left) // 24
+                until = min(stop, left + (step + 1) * 24)
+                if step % 2:
+                    pen.line([(at, y(here)), (until, y(here))], 7, OTHER)
+                at = until + .001
 
     if shops:
-        found = [(line, price_line(line.points, hollow=index == 1), index == 1) for index, line in enumerate(shops)]
+        # The first line is drawn last, so it is on top.
+        found = [(line, price_line(line.points, colour), colour) for line, colour in reversed(list(zip(shops, (INK, OTHER))))]
+        take_turns(*shops)
         found = sorted((row for row in found if row[1]), key=lambda row: row[1][1])  # The dearer one is higher up.
-        for index, (line, (cx, cy), hollow) in enumerate(found):
-            dot(cx, cy, hollow)
+        same = len(found) == 2 and abs(found[0][1][1] - found[1][1][1]) < 4
+        for line, (cx, cy), colour in sorted(found, key=lambda row: row[2] == INK):
+            dot(cx, cy, colour, 21 if same and colour == OTHER else 13 if same else 15)
+        for index, (line, (cx, cy), colour) in enumerate(found):
             below = index == len(found) - 1 and len(found) > 1
             word, height = shop(line.asin), min(cy + 52, bottom + 30) if below else max(cy - 28, top - 6)
             start = cx + 10 - pen.length(word, 32, 700, READ)
             pen.draw.rectangle([(start - 10) * FINE, (height - 27) * FINE, (cx + 16) * FINE, (height + 9) * FINE], tone_of_page)  # Over any other line
-            pen.text(cx + 10, height, word, 32, 700, right=True)
+            pen.text(cx + 10, height, word, 32, 700, right=True, colour=colour)
     else:
         dot(*price_line(points))
     first, final = day(begin), day(points[-1].checked_at)

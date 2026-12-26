@@ -68,7 +68,7 @@ test('both prices, both lines and the PIN code of a compared product', async ({ 
   await expect(page.locator('.one-tools').getByRole('link')).toHaveAttribute('href', /flipkart\.com.*pid=ACCHHYDBRWKWFUFN/);
   await expect(section(page).locator('.at-price')).toHaveText(['₹1,000', '₹900']); await expect(section(page).locator('[data-best] h3')).toHaveText(/Flipkart/);
   await expect(page.locator('.line-form')).toContainText('The price is checked again for this PIN code'); await expect(section(page)).not.toContainText('PIN code');
-  await expect(page.locator('.graph-line')).toHaveCount(3); await expect(page.locator('.graph-shops li')).toHaveText(['Amazon', 'Flipkart']);
+  await expect(page.locator('.graph-line')).toHaveCount(2); await expect(page.locator('.graph-shops li')).toHaveText(['Amazon', 'Flipkart']);
   const graph = page.locator('.graph svg'); await graph.focus(); await graph.press('End'); await expect(page.locator('.graph-read')).toContainText('Amazon ₹1,000, Flipkart ₹900');
   await graph.press('ArrowLeft'); await graph.press('ArrowLeft'); await expect(page.locator('.graph-read')).toContainText('Flipkart sold out');
   await page.getByText('Every price change').click(); await expect(page.locator('.graph-table th')).toHaveText(['From', 'Amazon', 'Flipkart']);

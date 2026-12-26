@@ -35,7 +35,7 @@ test('a stranger sees the price and can only leave for Amazon, the site or its m
   await expect(page.getByText(/target|PIN code|Check now/i)).toHaveCount(0);
   expect(state.asked.filter(call => !/^GET \/api\/(auth\/me|browser\/auth\/csrf|tracker\/shared\/)/.test(call))).toEqual([]);
   const links = await page.locator('a').evaluateAll(all => all.map(link => link.getAttribute('href')!));
-  expect(links.filter(href => !href.startsWith('/#/') && href !== '#main' && !/^https:\/\/(github\.com\/SyedRehanuddin|www\.linkedin\.com\/in\/syedrehanuddin1)\b/.test(href) && href !== 'https://www.amazon.in/dp/B0GQTSHLLR')).toEqual([]);
+  expect(links.filter(href => !href.startsWith('/#/') && href !== '#main' && !/^https:\/\/(github\.com\/SyedRehanuddin|www\.linkedin\.com\/in\/syedrehanuddin1|buymeacoffee\.com\/syedrehan)\b/.test(href) && href !== 'https://www.amazon.in/dp/B0GQTSHLLR')).toEqual([]);
   await page.getByRole('link', { name: 'Create a free account' }).click();
   await expect(page).toHaveURL(secure + '/#/register');
   await expect(page.locator('.door-form')).toBeVisible();

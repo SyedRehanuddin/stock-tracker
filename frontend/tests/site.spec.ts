@@ -440,6 +440,7 @@ test('visitor: the footer leads to the privacy page and to the maker', async ({ 
   await page.goto('/');
   await expect(page.locator('.hero-offer .button')).toHaveText(['Try the demo', 'Create account']);
   await expect(page.locator('.foot-maker')).toContainText('Made by Syed Rehanuddin');
+  await expect(page.locator('.foot-maker').getByRole('link', { name: 'Buy me a coffee' })).toHaveAttribute('href', 'https://buymeacoffee.com/syedrehan');
   await page.locator('.foot').getByRole('link', { name: 'Privacy and terms' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Privacy and terms');
 });

@@ -1,11 +1,11 @@
 :root {
   --ink: #17130a; --bar: #17130a; --wait: #ffc21a; --near: #ff8a3d; --buy: #3ccb7b; --none: #d2ccbf;
-  --page: #fbf6ea; --text: #17130a; --soft: #5a5344; --line: #dbd1bb; --panel: #f3ecdb; --alarm: #b3201a;
+  --page: #fbf6ea; --text: #17130a; --soft: #5a5344; --line: #dbd1bb; --panel: #f3ecdb; --alarm: #b3201a; --other: #1f5fd6;
   --side: clamp(20px, 4.4vw, 72px); --ease: cubic-bezier(.3, .1, .2, 1);
   color-scheme: light; --poster: 'Big Shoulders Variable', 'Arial Narrow', sans-serif; font-family: 'Public Sans Variable', 'Arial', sans-serif; font-size: 112.5%; line-height: 1.5;
 }
 /* The header is the black of the big letters on every page. A dark page is a little lighter, so the header still stands apart. */
-:root[data-theme='dark'] { --bar: #0c0a05; --page: #1b1710; --text: #f5f1e6; --soft: #b8b09d; --line: #433d2f; --panel: #28231a; --alarm: #ff9c8f; color-scheme: dark; }
+:root[data-theme='dark'] { --bar: #0c0a05; --page: #1b1710; --text: #f5f1e6; --soft: #b8b09d; --line: #433d2f; --panel: #28231a; --alarm: #ff9c8f; --other: #6ea8ff; color-scheme: dark; }
 *, *::before, *::after { box-sizing: border-box; }
 #root { min-height: 100svh; }
 body { margin: 0; background: var(--page); color: var(--text); -webkit-font-smoothing: antialiased; }
@@ -308,11 +308,11 @@ label { font-weight: 600; }
 .graph .graph-inside { paint-order: stroke; stroke: var(--page); stroke-width: 5px; }
 .graph-line { fill: none; stroke: var(--text); stroke-width: 2.5; stroke-linejoin: round; }
 .graph-seen .graph-line { animation: draw 1.1s var(--ease); }
-/* Two shops: the first line is solid and the second hollow, so they differ without a colour. */
-.graph .graph-wide { stroke-width: 7; } .graph .graph-hollow { stroke: var(--page); stroke-width: 3; }
-.graph-ring { fill: var(--page); stroke: var(--text); stroke-width: 3; }
+/* Two shops: the second line is blue, the one colour that says nothing about buying. The names at the ends and below say the same. */
+.graph .graph-other { stroke: var(--other); } .graph .graph-now-other { fill: var(--other); } .graph .graph-text-other { fill: var(--other); }
+.graph-shared { fill: none; stroke: var(--other); stroke-width: 2.5; stroke-dasharray: 11 11; } .graph-seen .graph-shared { animation: rest .3s .9s both; } @keyframes rest { from { opacity: 0; } }
 .graph-shops { display: flex; flex-wrap: wrap; gap: 4px 28px; margin-top: 10px; font-weight: 600; } .graph-shops li { display: flex; align-items: center; gap: 10px; }
-.graph-shops span { width: 30px; height: 7px; border-block: 2px solid var(--text); } .graph-shops li:first-child span { height: 3px; border: 0; background: var(--text); }
+.graph-shops span { width: 30px; height: 3px; background: var(--other); } .graph-shops li:first-child span { background: var(--text); }
 @keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 .graph-target { stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 7 6; }
 .graph-now { fill: var(--text); stroke: var(--page); stroke-width: 2; }

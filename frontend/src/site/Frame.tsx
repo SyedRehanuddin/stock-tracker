@@ -43,7 +43,7 @@ export function Header({ demo = false, current }: { demo?: boolean; current?: 'p
   </header>;
 }
 /** The page for support by visitors. Its link shows when `ready` is true, which waits until the page can take money. */
-const coffee = { address: 'https://buymeacoffee.com/syedrehan', ready: false };
+const coffee = { address: 'https://buymeacoffee.com/syedrehan', ready: true };
 /** Full addresses, because it also stands under a public page. */
 export function Footer() {
   const member = useMember();
