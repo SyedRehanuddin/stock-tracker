@@ -118,4 +118,6 @@ The full site also needs PostgreSQL and keys for the price services. [`.env.exam
 - Prices come from outside services a few times a day, so a short sale can be missed.
 - Some photos keep their background, because the job refuses results that don't look clean.
 
+BuyYet is free. If it saved you money, you can [buy me a coffee](https://buymeacoffee.com/syedrehan), as a small tip.
+
 This is a personal, non-commercial project by [Syed Rehanuddin](https://github.com/SyedRehanuddin), not connected to Amazon or Flipkart. The code is a clean copy of the private repository the site runs from, so its early history isn't here.

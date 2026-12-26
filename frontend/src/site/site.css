@@ -1,8 +1,10 @@
+/* Stands in until our own letters are here, and is as narrow as they are, so nothing jumps when they arrive. */
+@font-face { font-family: 'Poster Waiting'; src: local('Arial Bold'), local('Arial-BoldMT'), local('Roboto Bold'), local('Roboto-Bold'), local('Helvetica-Bold'), local('Liberation Sans Bold'); font-weight: 100 900; size-adjust: 68%; ascent-override: 140%; descent-override: 34%; }
 :root {
   --ink: #17130a; --bar: #17130a; --wait: #ffc21a; --near: #ff8a3d; --buy: #3ccb7b; --none: #d2ccbf;
   --page: #fbf6ea; --text: #17130a; --soft: #5a5344; --line: #dbd1bb; --panel: #f3ecdb; --alarm: #b3201a; --other: #1f5fd6;
   --side: clamp(20px, 4.4vw, 72px); --ease: cubic-bezier(.3, .1, .2, 1);
-  color-scheme: light; --poster: 'Big Shoulders Variable', 'Arial Narrow', sans-serif; font-family: 'Public Sans Variable', 'Arial', sans-serif; font-size: 112.5%; line-height: 1.5;
+  color-scheme: light; --poster: 'Big Shoulders Variable', 'Poster Waiting', 'Arial Narrow', sans-serif; font-family: 'Public Sans Variable', 'Arial', sans-serif; font-size: 112.5%; line-height: 1.5;
 }
 /* The header is the black of the big letters on every page. A dark page is a little lighter, so the header still stands apart. */
 :root[data-theme='dark'] { --bar: #0c0a05; --page: #1b1710; --text: #f5f1e6; --soft: #b8b09d; --line: #433d2f; --panel: #28231a; --alarm: #ff9c8f; --other: #6ea8ff; color-scheme: dark; }
@@ -204,7 +206,7 @@ p { text-wrap: pretty; }
 .foot nav { display: flex; flex-wrap: wrap; gap: 0 28px; font-weight: 600; }
 .foot nav a, .foot-small a { display: inline-flex; align-items: center; min-height: 44px; }
 .foot nav a { text-decoration: none; } @media (hover: hover) { .foot nav a:hover { text-decoration: underline; } }
-.foot-small { margin-top: 14px; font-size: 0.833rem; color: #cfc8b6; } .foot-small :is(a, b) { color: #fff; } .foot-maker { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } @media (max-width: 560px) { .foot-maker b { flex-basis: 100%; } }
+.foot-small { margin-top: 14px; font-size: 0.833rem; color: #cfc8b6; } .foot-small :is(a, b) { color: #fff; } .foot-tip { margin-bottom: 8px; } .foot-small .foot-tip a { display: inline; padding-block: 12px; } .foot-maker { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; } @media (max-width: 560px) { .foot-maker b { flex-basis: 100%; } }
 
 /* Product rows */
 .strips { border-top: 1px solid var(--line); }

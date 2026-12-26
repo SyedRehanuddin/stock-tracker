@@ -440,7 +440,7 @@ test('visitor: the footer leads to the privacy page and to the maker', async ({ 
   await page.goto('/');
   await expect(page.locator('.hero-offer .button')).toHaveText(['Try the demo', 'Create account']);
   await expect(page.locator('.foot-maker')).toContainText('Made by Syed Rehanuddin');
-  await expect(page.locator('.foot-maker').getByRole('link', { name: 'Buy me a coffee' })).toHaveAttribute('href', 'https://buymeacoffee.com/syedrehan');
+  await expect(page.locator('.foot-tip').getByRole('link', { name: 'buy me a coffee' })).toHaveAttribute('href', 'https://buymeacoffee.com/syedrehan');
   await page.locator('.foot').getByRole('link', { name: 'Privacy and terms' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Privacy and terms');
 });
@@ -661,4 +661,10 @@ test('home: the hint beside the handle goes away after a drag with a finger', as
   await expect(page.locator('.hero .answer')).toHaveText('Buy it.'); await expect(hint).toHaveCount(0); await expect(page.locator('.hero-near')).toContainText('your target');
   expect(await page.evaluate(() => scrollY)).toBe(before);
   await context.close();
+});
+test('the header stays on one line on a phone', async ({ page }) => {
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const hash of ['#/home', '#/demo', '#/demo/updates', '#/demo/keyboard', '#/login']) { await page.goto('/' + hash); await expect(page.locator('h1').first()).toBeVisible(); await expect.poll(async () => (await page.locator('.top').first().boundingBox())?.height ?? 999, { message: `${width} ${hash}` }).toBeLessThan(64); }
+  }
 });
