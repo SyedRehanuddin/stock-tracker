@@ -25,7 +25,7 @@
 .shops li { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; padding-block: 12px; border-top: 1px solid var(--line); overflow-wrap: anywhere; } .shops small { display: block; color: var(--soft); } .shops b { white-space: nowrap; }
 .option-price { font-weight: 700; font-variant-numeric: tabular-nums; } .versions > .small { margin-top: 16px; }
 .worth-detail .button { justify-self: start; }
-/* The same movement as elsewhere: a good buy hops once, a wrong amount shakes its head. */
-.bought-photo[data-tone='buy'] .photo { animation: hop-small .8s .3s linear(0, .3 10%, 1 28%, .55 44%, .05 60%, .28 72%, 0 86%, .06 93%, 0); }
+/* The same movement as elsewhere: a good buy comes forward once, a wrong amount shakes its head. */
+.bought-photo[data-tone='buy'] .photo { animation: forward-small .8s .3s ease-in-out; }
 .paid-form .notice { animation: no .45s ease-in-out; }
 @media (max-width: 560px) { .bought li { align-items: start; } .bought-tools, .bought-words .paid-form { grid-column: 1 / -1; } }

@@ -90,8 +90,7 @@ p { text-wrap: pretty; }
 .hero-answer .answer { font-size: min(28cqi, 26svh); margin-left: -.02em; }
 .hero-photo { position: relative; z-index: 1; grid-column: 2; grid-row: 1 / span 2; height: clamp(200px, 33svh, 320px); align-self: center; }
 .hero-photo .photo { height: calc(100% + 6px); /* Down to the graph, so the page still fits one screen. */ perspective: 900px; animation: turn .9s linear(0, .42 14%, .82 28%, 1.05 44%, 1.07 52%, .99 70%, 1); }
-:is(.hero-photo, .one-photo) .photo-holder { transition: translate .5s var(--ease), rotate .35s var(--ease); } .hero-photo[data-answer='buy'] .photo-holder { translate: -56px -4px; } /* It steps aside for the message. */
-.hero-photo[data-answer='buy'] .photo { animation: hop .9s linear(0, .3 10%, 1 28%, .55 44%, .05 60%, .28 72%, 0 86%, .06 93%, 0); }
+:is(.hero-photo, .one-photo) .photo-holder { transition: translate .5s var(--ease), rotate .35s var(--ease); } .hero-photo[data-answer='buy'] .photo-holder { translate: max(-56px, (100% - 100cqw) / 2) -4px; } /* It steps aside for the message, as far as its place allows. */
 .hero-stage { grid-column: 1 / -1; margin-inline: calc(var(--side) * -1); min-height: 230px; display: grid; }
 .hero-hint { grid-column: 1 / -1; padding-bottom: 36px; font-weight: 600; }
 .hero-offer { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 16px 36px; }
@@ -103,7 +102,6 @@ p { text-wrap: pretty; }
 /* It turns in from the side. A full circle would show the thin edge and the mirrored back of a flat photo. */
 @keyframes turn { from { opacity: 0; transform: perspective(900px) translateX(60px) rotateY(-80deg); } 25% { opacity: 1; } to { transform: perspective(900px); } }
 /* The photo tilts and jumps, but stays below the bar at the top. */
-@keyframes hop { from { transform: none; } to { transform: translateY(-12px) rotate(-6deg) scale(.93); } }
 .ping { position: absolute; right: 0; bottom: -46px; width: max-content; max-width: 100%; padding: 14px 20px 15px; border-radius: 20px 20px 4px 20px; background: #fff; color: var(--ink); font-size: 0.889rem; line-height: 1.4; box-shadow: 0 12px 32px rgb(23 19 10 / .22); transform-origin: 100% 100%; animation: ping .7s .42s linear(0, .5 14%, 1.08 32%, 1.12 38%, .98 58%, 1) both; }
 .ping > * { display: block; }
 @keyframes ping { from { opacity: 0; transform: translateY(40px) scale(.5); } 30% { opacity: 1; } }
@@ -425,7 +423,7 @@ label { font-weight: 600; }
   .hero h1 { font-size: 1.278rem; padding-right: 10%; }
   .hero-answer { width: 100%; padding-block: 20px 0; }
   .hero-answer .answer, .one-answer .answer { font-size: min(34cqi, 21svh); }
-  .hero-photo .photo { height: 100%; } .hero-photo { height: clamp(125px, 19svh, 215px); margin-block: 26px 8px; align-self: stretch; order: 1; }
+  .hero-photo .photo { height: 100%; } .hero-photo .photo-holder { width: min(88cqw, 100cqh * var(--ratio), var(--pixels) * 3); /* Room to come forward. */ } .hero-photo { height: clamp(125px, 19svh, 215px); margin-block: 26px 8px; align-self: stretch; order: 1; }
   .ping { bottom: 0; padding: 11px 16px; font-size: 0.833rem; }
   .hero-stage { order: 3; height: 240px; margin-block: 0 20px; }
   .hero-hint { order: 0; margin-top: 24px; padding: 0; } .hero-near { display: block; order: 3; min-height: 1.5em; margin-top: 24px; font-weight: 600; }

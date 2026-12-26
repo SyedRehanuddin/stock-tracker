@@ -1,11 +1,13 @@
-/* Movement says the same as the colour. Green hops, orange reaches up and does not get there, yellow shakes its head, silver sinks.
+/* Movement says the same as the colour. Green comes forward and stays a bit larger (`lift` in answer.ts), orange reaches up and does not
+   get there, yellow shakes its head, silver sinks. A product's own page says it once when it opens, and again with every new answer.
    Only transform, opacity and clip-path move, so it stays smooth on a phone. */
-:is(.hero-photo, .one-photo) { transition: transform .25s var(--ease); }
-.moved :is(.hero-photo[data-answer='wait'] .photo, .one-photo[data-answer='wait'] :is(.photo-paper, .photo-free .photo-holder)) { animation: no .6s ease-in-out; }
-.moved :is(.hero-photo[data-answer='near'] .photo, .one-photo[data-answer='near'] :is(.photo-paper, .photo-free .photo-holder)) { animation: reach .85s ease-in-out; }
-.moved :is(.hero-photo[data-answer='none'] .photo, .one-photo[data-answer='none'] :is(.photo-paper, .photo-free .photo-holder)) { animation: sink .7s ease-in-out; }
-.one-photo[data-answer='buy'] :is(.photo-paper, .photo-free .photo-holder) { animation: hop .9s linear(0, .3 10%, 1 28%, .55 44%, .05 60%, .28 72%, 0 86%, .06 93%, 0); }
+:is(.hero-photo, .one-photo) { transition: transform .3s var(--ease); }
+.hero-photo[data-answer='buy'] .photo, .one-photo[data-answer='buy'] :is(.photo-paper, .photo-free .photo-holder) { animation: forward .9s ease-in-out; }
+.moved .hero-photo[data-answer='near'] .photo, .one-photo[data-answer='near'] :is(.photo-paper, .photo-free .photo-holder) { animation: reach .85s ease-in-out; }
+.moved .hero-photo[data-answer='wait'] .photo, .one-photo[data-answer='wait'] :is(.photo-paper, .photo-free .photo-holder) { animation: no .6s ease-in-out; }
+.moved .hero-photo[data-answer='none'] .photo, .one-photo[data-answer='none'] :is(.photo-paper, .photo-free .photo-holder) { animation: sink .7s ease-in-out; }
 .one:not(.moved) .one-photo :is(.photo-paper, .photo-free .photo-holder) { animation-delay: .35s; }
+@keyframes forward { 34% { transform: translateY(2%) scale(1.13) rotate(-3deg); } 60% { transform: scale(.98) rotate(1deg); } 80% { transform: scale(1.025); } }
 @keyframes no { 20% { transform: translateX(-13px) rotate(-2deg); } 45% { transform: translateX(11px) rotate(1.6deg); } 68% { transform: translateX(-6px) rotate(-.8deg); } 86% { transform: translateX(3px); } }
 @keyframes reach { 24% { transform: translateY(-9px); } 44% { transform: none; } 66% { transform: translateY(-14px) rotate(-2.5deg) scale(.97); } 88% { transform: none; } 94% { transform: translateY(-3px); } }
 @keyframes sink { 45% { transform: translateY(14px) rotate(1.5deg) scale(.97); } }
@@ -29,8 +31,8 @@
 /* The list is opened often, so it is quick. */
 .spark-box svg { animation: reveal .5s var(--ease); }
 .spark-now { animation: pop .3s .35s var(--ease) backwards; }
-.strip-answer[data-tone='buy'] .photo-holder { animation: hop-small .8s .3s linear(0, .3 10%, 1 28%, .55 44%, .05 60%, .28 72%, 0 86%, .06 93%, 0); }
-@keyframes hop-small { from { transform: none; } to { transform: translateY(-13px) rotate(-6deg); } }
+.strip-answer[data-tone='buy'] .photo-holder { animation: forward-small .8s .3s ease-in-out; }
+@keyframes forward-small { 34% { transform: translateY(-5px) scale(1.13) rotate(-4deg); } 62% { transform: scale(.98); } }
 
 /* Pages with one message */
 .door-photos .photo { animation: rise .5s var(--ease) backwards; }

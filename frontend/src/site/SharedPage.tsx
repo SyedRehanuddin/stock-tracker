@@ -47,7 +47,7 @@ function Open({ found: { product, points, details, lines } }: { found: Shared })
       <main id="main" className="one-main">
         <div className="one-title"><h1 tabIndex={-1}>{name}</h1></div>
         <p className="one-answer"><span className="answer" style={{ '--letters': big.length } as CSSProperties}>{big}</span></p>
-        <div className="one-photo" {...lean}><Photo product={product} morph={false} whole cut={product.cutout} /></div>
+        <div className="one-photo" data-answer={tone} style={{ transform: tone === 'buy' ? 'scale(1.08)' : undefined }} {...lean}><Photo product={product} morph={false} whole cut={product.cutout} /></div>
         <p className="one-detail">{words}{product.shops.length > 0 && ' ' + compared(product.shops).short}</p>
         <div className="one-stage"><Trace points={points} /></div>
         <div className="one-tools"><p>{product.checked_at === null ? 'Not checked yet.' : `Read from ${shopOf(product.asin) === 'Amazon' ? 'Amazon.in' : 'Flipkart'} ${ago(product.checked_at)}.`}</p><a className="button" href={product.url} target="_blank" rel="noreferrer">Open on {shopOf(product.asin)}</a></div>

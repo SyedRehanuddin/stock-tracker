@@ -306,3 +306,29 @@ for (const [width, height] of [[390, 844], [1512, 777]] as const) test(`a photo 
     await page.waitForTimeout(1000);
   }
 });
+/** Starts the movement of the photo again and stops it where the photo is largest. */
+const largest = (page: Page) => page.evaluate(() => {
+  const photo = [...document.querySelectorAll<HTMLElement>('.hero-photo .photo, .one-photo :is(.photo-paper, .photo-free .photo-holder)')].find(one => getComputedStyle(one).animationName === 'forward');
+  if (!photo) return false;
+  photo.style.animation = 'none'; photo.getBoundingClientRect(); photo.style.animation = '';
+  for (const one of document.getAnimations()) if ((one as CSSAnimation).animationName === 'forward') { one.pause(); one.currentTime = Number(one.effect!.getTiming().delay) + 306; } else if (one.effect!.getComputedTiming().endTime !== Infinity) one.finish();
+  return true;
+});
+for (const [width, height] of [[1512, 777], [1920, 970], [1024, 600], [768, 1024], [390, 844], [320, 568], [844, 390]]) test(`a good price comes forward without covering anything on a ${width} by ${height} screen`, async ({ page, baseURL }) => {
+  await page.setViewportSize({ width, height });
+  const wrong: Record<string, string[]> = {}, look = async (name: string) => {
+    await expect(page.locator('.photo-waiting')).toHaveCount(0);
+    await expect.poll(() => largest(page)).toBe(true);
+    const found = (await faults(page)).filter(fault => /photo/.test(fault) && !fault.includes('spills out of its place'));
+    // The dark bar at the top would cut it off.
+    const under = await page.evaluate(() => document.querySelector('.top')!.getBoundingClientRect().bottom - document.querySelector(':is(.hero-photo, .one-photo) .photo-holder')!.getBoundingClientRect().top);
+    if (under > 0) found.push(`${Math.round(under)}px of the photo are under the top bar`);
+    if (found.length) wrong[name] = found;
+  };
+  await page.goto('/');
+  for (const pick of await page.locator('.hero-pick button').all()) { await pick.click(); await page.getByRole('slider').press('End'); await look('home ' + await pick.getAttribute('aria-label')); }
+  await serve(page, baseURL!, cases);
+  await page.route(secure + '/api/tracker/products', route => route.fulfill({ json: { items: cases.map((item, n) => ({ ...row(item, n + 1), target: item.price })), capacity: 10, telegram_linked: true } }));
+  for (const [n, item] of cases.entries()) if (item.price) { await page.goto('about:blank'); await page.goto(`${secure}/#/products/${uuid(n + 1)}`); await look(String(item.name)); }
+  expect(wrong).toEqual({});
+});

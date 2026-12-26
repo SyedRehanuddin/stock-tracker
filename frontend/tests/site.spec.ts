@@ -59,13 +59,25 @@ test('home: each answer has its own movement, and none for people who turned mot
   await handle.press('Home');
   await expect(photo).toHaveAttribute('data-answer', 'wait'); expect(await moves()).toBe('no');
   await handle.press('End');
-  await expect(photo).toHaveAttribute('data-answer', 'buy'); expect(await moves()).toBe('hop');
+  await expect(photo).toHaveAttribute('data-answer', 'buy'); expect(await moves()).toBe('forward');
   for (let step = 0; step < 40 && await photo.getAttribute('data-answer') === 'buy'; step++) await handle.press('ArrowDown');
   await expect(photo).toHaveAttribute('data-answer', 'near'); expect(await moves()).toBe('reach');
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.reload();
   await expect(page.locator('.stage-today')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation => animation.playState === 'running').length)).toBe(0);
+});
+test('a product\'s own page says its answer with a movement, in an account too', async ({ page, baseURL }) => {
+  const state = await account(page, baseURL!), moves = async (item: object) => {
+    Object.assign(state.items[0], item);
+    await page.goto('about:blank'); await page.goto(`${secure}/#/products/${ids[0]}`);
+    return page.locator('.one-photo :is(.photo-paper, .photo-free .photo-holder)').evaluate(photo => getComputedStyle(photo).animationName);
+  };
+  expect(await moves({ price: '1000.00', target: '1000.00' })).toBe('forward');
+  expect(await moves({ target: '990.00' })).toBe('reach');
+  expect(await moves({ target: '500.00' })).toBe('no');
+  expect(await moves({ target: null })).toBe('sink');
+  expect(await moves({ target: '1000.00', available: false })).toBe('sink');
 });
 test('demo: open a product, change the target, undo, remove', async ({ page }) => {
   await page.goto('/#/demo');

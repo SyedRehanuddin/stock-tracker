@@ -86,8 +86,10 @@ export function summary(products: Priced[]): { tone: Tone; words: string } {
   return { tone: 'none', words: products.some(p => !p.stopped) ? 'Waiting for prices.' : 'Checks have stopped.' };
 }
 
-/** The photo rises and grows a little as the target comes closer to today's price. */
-export function lift({ price, target }: Pick<Product, 'price' | 'target'>) {
+/** The photo rises and grows as the target comes closer to today's price, and stands clearly forward when it is time to buy. */
+export function lift(product: Priced) {
+  if (answer(product).tone === 'buy') return 'scale(1.08)';
+  const { price, target } = product;
   const near = price === null || target === null ? 1 : Math.max(0, Math.min(1, 1 - (1 - target / price) / FAR));
   return near === 1 ? undefined : `translateY(${((1 - near) * 12).toFixed(1)}px) scale(${(0.92 + 0.08 * near).toFixed(3)})`;
 }

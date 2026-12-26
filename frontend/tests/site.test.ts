@@ -9,10 +9,12 @@ import { needsAccount, siteRoute } from '../src/site/route';
 const seen = { price: 4599, target: 4099, available: true, checked_at: '2026-12-23T16:00:00Z' };
 describe('the answer', () => {
   it('lifts the photo as the target comes closer', () => {
-    expect(lift({ price: 1000, target: 700 })).toBe('translateY(12.0px) scale(0.920)');
-    expect(lift({ price: 1000, target: 400 })).toBe('translateY(12.0px) scale(0.920)');
-    expect(lift({ price: 1000, target: 850 })).toBe('translateY(6.0px) scale(0.960)');
-    for (const whole of [{ price: 1000, target: 1000 }, { price: 1000, target: 1200 }, { price: null, target: 900 }, { price: 1000, target: null }]) expect(lift(whole)).toBeUndefined();
+    const at = (target: number | null, more = {}) => lift({ price: 1000, target, available: true, checked_at: seen.checked_at, ...more });
+    expect([at(700), at(400)]).toEqual(Array(2).fill('translateY(12.0px) scale(0.920)'));
+    expect(at(850)).toBe('translateY(6.0px) scale(0.960)');
+    // Only what can be bought now stands forward.
+    expect([at(1000), at(1200)]).toEqual(Array(2).fill('scale(1.08)'));
+    expect([at(1200, { available: false }), at(900, { price: null }), at(null)]).toEqual([undefined, undefined, undefined]);
   });
   it('follows price, target and stock', () => {
     expect(answer(seen)).toMatchObject({ tone: 'wait', words: 'Not yet.', detail: 'It is ₹500 above your target.' });
