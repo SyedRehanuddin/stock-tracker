@@ -147,6 +147,12 @@ The full application also needs PostgreSQL and API keys for the price services. 
 - **Product photos:** some keep their background because the job rejects results that don't look clean.
 - **Availability:** the free server sleeps from 3 to 6 AM India time. The first page can take about a minute to load during those hours.
 
+## License
+
+The code is available under the [MIT License](LICENSE).
+
+The license doesn't cover product names, logos and photos, which belong to their owners. The Big Shoulders and Public Sans fonts are under the [SIL Open Font License](backend/app/tracker/fonts/LICENSE). The image models are downloaded separately and keep their own licenses.
+
 ## About the project
 
 BuyYet is a personal, non-commercial project by [Syed Rehanuddin](https://github.com/SyedRehanuddin). It is not affiliated with Amazon or Flipkart.
