@@ -385,7 +385,7 @@ test('forgot password: ask for a link, then choose a new password', async ({ pag
   await page.goto(secure + '/#/reset/one-time_code');
   const field = page.getByRole('textbox', { name: 'New password' }), save = page.getByRole('button', { name: 'Save new password' });
   await field.fill('short'); await save.click();
-  await expect(page.getByRole('alert')).toContainText('15');
+  await expect(page.getByRole('alert')).toContainText('10 to 128');
   expect(sent).toHaveLength(2);
   await field.fill('a long private passphrase'); await shot('4-new-password');
   await save.click();

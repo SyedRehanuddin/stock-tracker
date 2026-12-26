@@ -31,7 +31,7 @@ export interface ShopPrice { name: string; price: number; rating: number | null;
 /** Read every few days only, so it has its own time. */
 export interface More { at: string; topics: Topic[]; shops: ShopPrice[]; versions: { asin: string; price: number }[]; /** Amazon warns that buyers often send it back. */ returned: boolean }
 export interface Details {
-  checked_at: string | null; photos: string[]; features: string[]; specs: [string, string][]; /** People who gave 1, 2, 3, 4 and 5 stars. */ stars: number[] | null;
+  checked_at: string | null; photos: string[]; features: string[]; /** Flipkart's text about it. */ about: string | null; specs: [string, string][]; /** People who gave 1, 2, 3, 4 and 5 stars. */ stars: number[] | null;
   bought: number | null; rank: { place: number; name: string } | null; seller: string | null; sellers: number | null; delivery: string[];
   options: { asin: string; name: string }[]; more: More | null; good_price: GoodPrice;
   /** The colour or size of a Flipkart product, when it names it. */ chosen: [string, string][]; /** Clothes and shoes: Flipkart does not say which size this is. */ size_unknown: boolean; /** The product all of this is from. Only the good price is about both shops. */ source: string;
@@ -168,7 +168,7 @@ function details(value: unknown): Details {
   if (stars && stars.length !== 5 || rank !== null && !record(rank) || good.list_price_seen !== null && typeof good.list_price_seen !== 'boolean') throw unexpected();
   return {
     checked_at: value.checked_at === null ? null : time(value.checked_at), photos: listOf(value.photos, photo => photoUrl(line(photo))).filter(photo => photo !== null),
-    features: listOf(value.features, line), specs: listOf(value.specs, row => { const pair = listOf(row, line); if (pair.length !== 2) throw unexpected(); return [pair[0], pair[1]]; }),
+    features: listOf(value.features, line), about: words(value.about ?? null), specs: listOf(value.specs, row => { const pair = listOf(row, line); if (pair.length !== 2) throw unexpected(); return [pair[0], pair[1]]; }),
     stars, bought: number(value.bought), rank: rank && { place: amount(rank.place), name: line(rank.name) }, seller: words(value.seller), sellers: number(value.sellers),
     delivery: listOf(value.delivery, line), options: listOf(value.options, row => { if (!record(row) || !/^[A-Z0-9]{10}$/.test(line(row.asin))) throw unexpected(); return { asin: line(row.asin), name: line(row.name) }; }),
     chosen: chosen(value.chosen), size_unknown: value.size_unknown === true, source: words(value.source ?? '') ?? '',

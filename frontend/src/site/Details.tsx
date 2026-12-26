@@ -101,18 +101,18 @@ function Options({ product, source, options, more }: { product: Product; /** The
 }
 /** Everything the shop's own page says about the product. Parts without an answer are left out. */
 export function FullDetails({ product, found, whole = true }: { product: Product; found: Found; whole?: boolean }) {
-  const { photos, features, stars, bought, rank, seller, sellers, delivery, options, more } = found;
+  const { photos, features, about, stars, bought, rank, seller, sellers, delivery, options, more } = found;
   // Some sellers fill in the shop's own product number as a model name.
   const specs = found.specs.filter(([, value]) => !/^b0[a-z0-9]{8}$/i.test(value));
   if (!found.checked_at) return <section className="full wrap"><h2>Photos and details</h2><p className="full-wait">They will be here after the next check.</p>{extras(product, found).length > 0 && <dl className="facts"><Rows rows={extras(product, found)} /></dl>}</section>;
   // Beside the photos there is room for a short text and the specifications. A long text fills that place alone.
-  const beside = photos.length > 0 && specs.length > 0 && features.join('').length < 380;
+  const beside = photos.length > 0 && specs.length > 0 && features.join('').length + (about?.length ?? 0) / 2 < 380;
   const buyers = product.rating !== null || stars || bought !== null || rank, shop = seller || sellers !== null && sellers > 1 || delivery.length > 0 || (more?.shops.length ?? 0) > 1 || extras(product, found).length > 0;
-  // A shop can send pictures alone. What else is known then stands beside them, so they never face an empty half of the page.
-  const alone = photos.length > 0 && !features.length && !beside, first = !alone ? null : buyers ? 'buyers' : shop ? 'shop' : 'name';
+  // A shop can send pictures alone. All that is known then stands beside smaller photos, so they never face an empty half of the page.
+  const text = features.length > 0 || about !== null, alone = photos.length > 0 && !text && !beside;
   return <>
-    {(photos.length > 0 || features.length > 0) && <section className="full wrap"><Gallery whole={whole} photos={photos} name={shortName(product)} />{first && <div className="full-words">{first === 'buyers' ? <Buyers product={product} found={found} /> : first === 'shop' ? <Shop product={product} found={found} /> : <><h2>Photos</h2><p className="full-name">{product.name ? tidy(product.name) : shortName(product)}</p></>}</div>}{(features.length > 0 || beside) && <div className="full-words">{features.length > 0 && <><h2>About this product</h2><Whole product={product} /><ul>{features.map(text => <li key={text}>{text}</li>)}</ul></>}{beside && <Specs specs={specs} />}</div>}</section>}
-    {(buyers && first !== 'buyers' || shop && first !== 'shop') && <section className="pair wrap">{buyers && first !== 'buyers' && <Buyers product={product} found={found} />}{shop && first !== 'shop' && <Shop product={product} found={found} />}</section>}
+    {(photos.length > 0 || text) && <section className={alone ? 'full full-alone wrap' : 'full wrap'}><Gallery whole={whole} photos={photos} name={shortName(product)} />{alone && <div className="full-words">{!buyers && !shop && <div><h2>Photos</h2><p className="full-name">{product.name ? tidy(product.name) : shortName(product)}</p></div>}{buyers && <Buyers product={product} found={found} />}{shop && <Shop product={product} found={found} />}</div>}{(text || beside) && <div className="full-words">{text && <><h2>About this product</h2><Whole product={product} />{about && <p className="full-about">{about}</p>}{features.length > 0 && <ul>{features.map(text => <li key={text}>{text}</li>)}</ul>}</>}{beside && <Specs specs={specs} />}</div>}</section>}
+    {!alone && (buyers || shop) && <section className="pair wrap">{buyers && <Buyers product={product} found={found} />}{shop && <Shop product={product} found={found} />}</section>}
     {more && (more.topics.length > 0 || more.returned) && <Topics more={more} />}
     {specs.length > 0 && !beside && <section className="wrap specs-wide"><Specs specs={specs} /></section>}
     {options.length > 1 && <Options product={product} source={found.source || product.asin} options={options} more={more} />}

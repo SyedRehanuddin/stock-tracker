@@ -409,6 +409,7 @@ class Bot:
         if p.checked_at is None:
             return self.check(p.id, None)
         self.say(self.card(p.id, 'Added.'))
+        routes.cut_out(self.service)
 
     def check(self, id, old):
         p = self.product(id)

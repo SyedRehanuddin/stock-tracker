@@ -28,7 +28,9 @@
 .gallery-small img { display: block; width: 100%; height: 100%; border-radius: 8px; object-fit: contain; }
 @media (max-width: 560px) { .gallery-small { display: grid; grid-template-columns: repeat(5, minmax(0, 68px)); gap: 10px; } .gallery-small li { width: auto; } }
 .full-name { margin-top: 10px; color: var(--soft); } .full-words ul { display: grid; gap: 14px; margin-top: 22px; }
-.full-words .specs { padding-bottom: 0; } .full-words ul + .specs { margin-top: 40px; } .full-words .facts { margin-top: 20px; }
+.full-about { margin-top: 18px; overflow-wrap: anywhere; }
+.full-alone .full-words { display: grid; gap: 44px; } .full-alone .gallery-stand { max-height: max(320px, 56svh); }
+.full-words .specs { padding-bottom: 0; } .full-words :is(ul, .full-about) + .specs { margin-top: 40px; } .full-words .facts { margin-top: 20px; }
 @media (min-width: 761px) { .specs-wide .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 90px; } }
 .full-words li { padding-top: 16px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .buyers > p { margin-top: 18px; }

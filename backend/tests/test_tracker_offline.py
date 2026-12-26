@@ -247,10 +247,24 @@ def test_flipkart_for_everybody_is_not_about_one_place():
     assert seen.details['chosen'] == [['Colour', 'Blue'], ['Size', 'M']]
 
 
+def test_what_flipkart_says_about_a_product_is_kept():
+    text = 'Functioning silently, this mouse helps you to work without disturbing anyone.'
+    assert details.read_flipkart({'attributes': [{'key': text, 'value': 'Brand'}, {'key': 'Model Name', 'value': 'Type'}]}) == {'about': text}
+    for wrong in (None, 'odd', [], ['odd'], [{'key': 'Brand'}], [{'key': None}], [{'key': 'Warranty of the product is limited to manufacturing defects only, for one year'}]):
+        assert details.read_flipkart({'attributes': wrong}) == {}
+    groups = [{'title': 'General', 'items': [{'name': 'Brand', 'value': 'Logitech'}, {'name': 'Color', 'value': 'Black'}, 'odd', {'name': None}]}, 'odd', {'items': None}]
+    assert details.read_serpapi({'description': text, 'specifications': groups}) == {'about': text, 'specs': [['Brand', 'Logitech'], ['Color', 'Black']]}
+    long = details.about('A sentence that is not short at all. ' * 100)
+    assert len(long) <= details.ABOUT and long.endswith('at all.')
+    assert details.about('word ' * 1000).endswith('word…') and len(details.about('word ' * 1000)) <= details.ABOUT + 1
+    # Bright Data has no specifications for Flipkart, so the ones that are known stay.
+    assert details.merge({'specs': [['Brand', 'Logitech']], 'about': text}, {'seller': 'S'}) == {'specs': [['Brand', 'Logitech']], 'about': text, 'seller': 'S'}
+
+
 def test_odd_extras_never_stop_a_quick_answer():
     for odd in (None, 5, 'x', [None], [5], {'a': None}):
         assert details.read_scrapedo({name: odd for name in ('images', 'about_item', 'technical_details', 'sold_by', 'brand', 'category_path')}) in ({}, {'seller': 'x', 'brand': 'x'})
-        assert details.read_serpapi({name: odd for name in ('thumbnails', 'highlights', 'seller', 'brand', 'categories', 'variants')}) in ({}, {'brand': 'x'})
+        assert details.read_serpapi({name: odd for name in ('thumbnails', 'highlights', 'description', 'specifications', 'seller', 'brand', 'categories', 'variants')}) in ({}, {'brand': 'x', 'about': 'x'})
 
 
 def test_errors_and_logs_never_show_the_key(caplog):

@@ -1,6 +1,6 @@
 import { createTracker, type TrackerSend } from './tracker';
 import { trackerPathAllowed } from './tracker-paths';
-import { accountSecurityPathAllowed, accountSecurityRequest, accountSessionsPath, boundedAccountSecurityJson, sessionPageResponse, type AccountSecurityAction } from './account-security';
+import { accountSecurityPathAllowed, accountSecurityRequest, accountSessionsPath, boundedAccountSecurityJson, LEAST, sessionPageResponse, type AccountSecurityAction } from './account-security';
 
 export type AuthErrorKind = 'https-required' | 'blocked' | 'invalid-credentials' | 'session-expired' | 'csrf' | 'rate-limited' | 'duplicate' | 'validation' | 'unavailable' | 'uncertain' | 'invalid-response' | 'canceled' | 'not-found' | 'conflict' | 'reauthentication';
 export class AuthError extends Error {
@@ -10,6 +10,14 @@ export class AuthError extends Error {
 }
 export interface Credentials { email: string; password: string }
 export interface AccountResponse { id: string; email: string; role: 'MEMBER' | 'ADMIN'; status: 'ACTIVE' | 'DISABLED'; created_at: string }
+export const NEEDS = `A new password needs ${LEAST} to 128 characters.`;
+/** The line under the field for a new password. */
+export const passwordHelp = (length: number) => length === 0 ? `At least ${LEAST} characters.` : length < LEAST ? `${LEAST - length} more ${length === LEAST - 1 ? 'character' : 'characters'} to go.` : 'Long enough.';
+/** The server knows which passwords are too common, and says so in words. */
+export async function refusal(response: Response, otherwise: string): Promise<AuthError> {
+  const body = await boundedAccountSecurityJson(response, 256).catch(() => null) as { detail?: unknown } | null;
+  return new AuthError('validation', typeof body?.detail === 'string' && body.detail.startsWith('Many people use this password') ? body.detail : otherwise);
+}
 export function validateCredentials(input: Credentials, register: boolean): Credentials {
   const email = input.email.trim().toLowerCase();
   const [local, domain, extra] = email.split('@');
@@ -17,8 +25,8 @@ export function validateCredentials(input: Credentials, register: boolean): Cred
     throw new AuthError('validation', 'Enter a valid email address.');
   }
   const count = Array.from(input.password).length;
-  if (count < (register ? 15 : 1) || count > 128 || Array.from(input.password).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) || /[\uD800-\uDFFF]/u.test(input.password) || (register && !input.password.trim())) {
-    throw new AuthError('validation', register ? 'Use a password of 15 to 128 characters. Spaces count.' : 'Enter your password.');
+  if (count < (register ? LEAST : 1) || count > 128 || Array.from(input.password).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) || /[\uD800-\uDFFF]/u.test(input.password) || (register && !input.password.trim())) {
+    throw new AuthError('validation', register ? `Use a password of ${LEAST} to 128 characters.` : 'Enter your password.');
   }
   return { email, password: input.password };
 }
@@ -99,9 +107,9 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
         }
         if (securityOperation && response.status === 404) throw new AuthError('not-found', 'That browser is already signed out. Reload the page.');
         if (securityOperation && response.status === 409) throw new AuthError('conflict', 'Choose a new password that is different from the old one.');
-        if (securityOperation && [413, 422].includes(response.status)) throw new AuthError('validation', 'Check what you typed. A new password needs 15 to 128 characters.');
+        if (securityOperation && [413, 422].includes(response.status)) throw await refusal(response, `Check what you typed. ${NEEDS}`);
         if (response.status === 409) throw new AuthError('duplicate', 'An account with that email already exists. Try signing in.');
-        if (response.status === 422) throw new AuthError('validation', 'Check your email and password. A new password needs 15 to 128 characters.');
+        if (response.status === 422) throw await refusal(response, `Check your email and password. ${NEEDS}`);
         if (response.status === 429) {
           const raw = response.headers.get('Retry-After');
           // A limit for the whole day has no countdown. The server says in words what to do instead.
@@ -210,7 +218,7 @@ export function createBrowserAuthClient({ transport = fetch, origin = () => glob
     },
     securityAction: async (action: AccountSecurityAction, expectedOwnerId: string) => {
       let request: ReturnType<typeof accountSecurityRequest>;
-      try { request = accountSecurityRequest(action); } catch { throw new AuthError('validation', 'Check what you typed. A new password needs 15 to 128 characters.'); }
+      try { request = accountSecurityRequest(action); } catch { throw new AuthError('validation', `Check what you typed. ${NEEDS}`); }
       try {
         // The fresh proof binds the write to the cookie used here. A cookie
         // switch before /me is detected below; a later switch fails server CSRF.

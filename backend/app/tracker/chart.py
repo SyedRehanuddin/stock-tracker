@@ -36,8 +36,12 @@ class Pen:
     def length(self, words, size, weight, family):
         return sum(font.getlength(part) for part, font in self.parts(words, size, weight, family)) / FINE
 
-    def text(self, x, y, words, size, weight=500, family=READ, right=False):
-        """y is the line the letters stand on."""
+    def text(self, x, y, words, size, weight=500, family=READ, right=False, apart=0):
+        """y is the line the letters stand on. apart: more room between them."""
+        if apart:
+            for index, letter in enumerate(words):
+                self.text(x + self.length(words[:index], size, weight, family) + index * apart, y, letter, size, weight, family)
+            return
         parts, length = self.parts(words, size, weight, family), self.length(words, size, weight, family)
         x -= length if right else 0
         for part, font in parts:

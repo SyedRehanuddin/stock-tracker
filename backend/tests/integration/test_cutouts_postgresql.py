@@ -156,5 +156,9 @@ def test_a_new_product_starts_the_machine_at_once(world, machine, monkeypatch): 
     assert asked.headers['authorization'] == 'Bearer start-only' and asked.content == b'{"ref":"main"}'
     machine.send(machine.ask()[0], picture=webp())
     assert check(mine) == 200 and len(github()) == 1  # Nothing new, so nothing is started.
-    monkeypatch.setattr(limits, 'CUTOUT_STARTS_PER_DAY', 1)
-    assert check(world.add(product=OTHER).json()) == 200 and len(github()) == 1
+    # Somebody adds a product whose photo is known already, so no first price check follows.
+    assert world.call('DELETE', f"/products/{mine['id']}").status_code == 204
+    machine.change(delete(TrackerCutout))
+    assert world.add().status_code == 201 and len(github()) == 2
+    monkeypatch.setattr(limits, 'CUTOUT_STARTS_PER_DAY', 2)
+    assert check(world.add(product=OTHER).json()) == 200 and len(github()) == 2

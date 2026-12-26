@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAuth } from '../app/auth';
-import { AuthError, validateCredentials } from '../lib/browser-auth';
+import { AuthError, passwordHelp, validateCredentials } from '../lib/browser-auth';
 import { homeProducts } from './demo-data';
 import { Scene } from './Frame';
 import { Notice, Photo } from './parts';
@@ -32,7 +32,7 @@ export function SignIn({ register }: { register: boolean }) {
         {insecure ? <Notice>Accounts need the secure address, which starts with https. The demo works here.</Notice> : auth.notice ? <Notice>{auth.notice}</Notice> : null}
         <label>Email<input type="email" required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label>
         <label>Password<span className="secret"><input aria-label="Password" type={shown ? 'text' : 'password'} required autoComplete={register ? 'new-password' : 'current-password'} maxLength={256} value={password} onChange={event => setPassword(event.target.value)} aria-describedby={register ? 'password-help' : undefined} /><button type="button" className="text-button" aria-pressed={shown} onClick={() => setShown(old => !old)}>{shown ? 'Hide' : 'Show'}</button></span></label>
-        {register && <p id="password-help" className="small">{length === 0 ? 'At least 15 characters. A short sentence is easy to remember.' : length < 15 ? `${15 - length} more ${length === 14 ? 'character' : 'characters'} to go.` : 'Long enough.'}</p>}
+        {register && <p id="password-help" className="small">{passwordHelp(length)}</p>}
         {!register && <p className="forgot"><a href="#/forgot">Forgot password?</a></p>}
         <button className="button" disabled={locked}>{auth.busy ? 'One moment…' : register ? 'Create account' : 'Sign in'}</button>
         {wait > 0 ? <Notice tone="error">Too many tries. Try again in {wait > 90 ? `${Math.ceil(wait / 60)} minutes` : `${wait} seconds`}.</Notice> : error && <Notice tone="error">{error}</Notice>}

@@ -3,7 +3,7 @@
 No database transaction stays open while a price service is answering.
 """
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -144,9 +144,10 @@ class Checker:
             session.rollback()
             return False
 
-    def quick(self, asin, *, first=False):
+    def quick(self, asin, *, first=False, specs=False):
         """The price from Scrape.do or SerpApi, or None. Both answer in seconds, but have few free checks.
-        "Sold out" does not count: it can mean only that place, or a page that did not load well."""
+        "Sold out" does not count: it can mean only that place, or a page that did not load well.
+        specs: only what the page says about a Flipkart product is wanted, so sold out is fine too."""
         month, today = providers.month(), f'{utc_now():%Y-%m-%d}'
         if shops.is_flipkart(asin):
             name, key, ask, everyone = 'serpapi', self.keys.get('SERPAPI_API_KEY'), providers.serpapi, limits.SERPAPI_PER_MONTH
@@ -157,14 +158,27 @@ class Checker:
             name, key, ask, everyone = 'scrapedo', self.keys.get('SCRAPEDO_API_KEY'), providers.scrapedo, limits.SCRAPEDO_PER_MONTH
             own = limits.SCRAPEDO_FIRST_PER_MONTH, limits.SCRAPEDO_BACKUP_PER_MONTH, limits.SCRAPEDO_BACKUP_PER_DAY
         uses = [(f'{name}:first:{month}', own[0])] if first else [(f'{name}:backup:{month}', own[1]), (f'{name}:backup:{today}', own[2])]
+        if specs:
+            uses.append((f'{name}:specs:{asin}:{month}', limits.SPECS_ASKS_PER_MONTH))
         if key is None or not self._take((f'{name}:{month}', everyone), *uses):
             return None
         try:
             seen = ask(self.client, key, asin)
         except CheckFailed as error:
-            self.out(f'{asin}: no {"first look" if first else "backup price"}, {error}.')
+            self.out(f'{asin}: no {"first look" if first else "specifications" if specs else "backup price"}, {error}.')
             return None
-        return seen if seen.available else None
+        return seen if seen.available or specs else None
+
+    def with_specs(self, item_id, asin, seen):
+        """Bright Data mixes up Flipkart's specifications, and SerpApi has them in order. They hardly change, so it is
+        asked only while a product has none: when its first look failed, or was before they were kept."""
+        with self._scope() as session:
+            saved = session.get(TrackerDetail, item_id)
+            if saved is not None and saved.data.get('specs'):
+                return seen
+        more = self.quick(seen.code or asin, specs=True)
+        found = {name: more.details[name] for name in ('about', 'specs') if name in more.details} if more else {}
+        return replace(seen, details=found | seen.details)
 
     def read(self, asin, *, limit, fuller, waiting, first, last):
         """One reading, and whether it is Bright Data's. The order is at the top of providers.py.
@@ -324,6 +338,8 @@ class Checker:
                 session.execute(update(TrackerItem).where(TrackerItem.id == item_id).values(
                     failures=TrackerItem.failures + 1, next_check_at=NEVER if first and isinstance(error, WrongLink) else self._next(session)))
             raise
+        if scheduled and main and not amazon:
+            seen = self.with_specs(item_id, asin, seen)
         # Ask about PIN codes before saving, using the same people and prices the decision is based on.
         with self._scope() as session:
             item = session.get(TrackerItem, item_id)

@@ -39,7 +39,7 @@ class Internet:
         self.left, self.telegram_works, self.clair_works, self.asa_works, self.scrapedo_works = 5000, True, True, True, True
         self.variant = 'ACCFIRSTONESHOWN'  # What Flipkart shows when a link names no colour or size.
         self.requests, self.messages, self.updates, self.more = [], [], [], {}
-        self.flipkart_more = {}
+        self.flipkart_more, self.flipkart_page = {}, {}
         self.delivered = True  # By Flipkart, to the PIN code that is asked about.
         self.prices, self.names = {}, {}  # For one product code. A price of None is sold out.
         self.fuller, self.fuller_works, self.fuller_asked = {}, True, 0
@@ -90,7 +90,7 @@ class Internet:
             local = self.quick_price or local
             return httpx2.Response(200 if self.serpapi_works else 429, json={'search_information': {'delivery_zip': query.get('delivery_zip')}, 'product_results': {
                 'product_id': query['product_id'], 'title': next((name for code, name in self.names.items() if code.startswith('itm')), 'Flipkart product'), 'price': f'₹{local}', 'extracted_price': local,
-                'stock': 'In stock' if local else 'Out of stock', 'deliverable': self.delivered,
+                'stock': 'In stock' if local else 'Out of stock', 'deliverable': self.delivered, **self.flipkart_page,
                 'variants': [{'title': 'Color', 'items': [{'name': 'Pink', 'selected': True}]}]}})
         if host == 'api.scrape.do':
             query = request.url.params
@@ -156,6 +156,7 @@ def wipe(databases, users):
 
 @pytest.fixture
 def world(databases, monkeypatch):
+    monkeypatch.setattr(limits, 'SPECS_ASKS_PER_MONTH', 0)  # It has a test of its own.
     monkeypatch.setattr(showcase, 'PRODUCTS', ())  # Otherwise every run here would check the demo too.
     users, tokens = [uuid4() for _ in range(3)], [secrets.token_urlsafe(32) for _ in range(3)]
     now = datetime.now(UTC)
@@ -452,6 +453,7 @@ def test_checks_stop_after_a_week_for_somebody_no_message_can_reach(world, monke
     monkeypatch.setattr(limits, 'PRODUCTS_IN_TOTAL', 60)
     monkeypatch.setattr(showcase, 'PRODUCTS', (ASIN,))
     assert stopped() == [False]  # The demo is always checked.
+    monkeypatch.setattr(limits, 'SPECS_ASKS_PER_MONTH', 0)  # It has a test of its own.
     monkeypatch.setattr(showcase, 'PRODUCTS', ())
     world.link(0)
     assert stopped() == [False] and world.run()['checked'] == 3
@@ -688,6 +690,28 @@ def test_the_backup_steps_in_after_two_missed_checks_and_stops_at_its_limit(quic
     assert quick.run()['failed'] == 2 and asked(quick)[:2] == (1, 1)
     quick.internet.bright_works = True
     assert quick.run()['checked'] == 2 and asked(quick)[:2] == (1, 1)
+
+
+def test_flipkart_specifications_are_asked_for_until_they_are_known(quick, monkeypatch):
+    monkeypatch.setattr(limits, 'SPECS_ASKS_PER_MONTH', 3)
+    text = 'Functioning silently, this mouse helps you to work without disturbing anyone.'
+    mine, details = quick.add(product=FLIPKART).json(), lambda: quick.call('GET', f"/products/{mine['id']}/details").json()
+    quick.internet.flipkart_more = {'attributes': [{'key': text, 'value': 'Brand'}]}
+    assert quick.run()['checked'] == 1 and asked(quick) == (0, 1, 1)
+    assert (details()['about'], details()['specs']) == (text, [])
+    quick.internet.flipkart_page = {'specifications': [{'title': 'General', 'items': [{'name': 'Color', 'value': 'Black'}]}]}
+    quick.run(); quick.run()
+    assert asked(quick) == (0, 2, 3) and (details()['about'], details()['specs']) == (text, [['Color', 'Black']])
+    assert quick.scalar(select(func.count(TrackerPrice.id))) == 3  # Only Bright Data's prices are saved.
+
+
+def test_a_flipkart_product_without_specifications_is_asked_a_few_times_only(quick, monkeypatch):
+    monkeypatch.setattr(limits, 'SPECS_ASKS_PER_MONTH', 2)
+    quick.add(product=FLIPKART)
+    quick.internet.serpapi_works = False
+    for _ in range(4):
+        assert quick.run()['checked'] == 1
+    assert asked(quick) == (0, 2, 4)
 
 
 def test_the_backup_also_works_when_bright_data_has_no_credit_left(quick):

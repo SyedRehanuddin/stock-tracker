@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from .auth.forgotten import router as forgotten_router
 from .auth.routes import router
+from .auth.schemas import TOO_COMMON
 from .auth.service import AuthFailure
 from .browser.routes import router as browser_router
 from .browser.middleware import browser_security
@@ -53,7 +54,8 @@ def create_app(*, database_settings=None, auth_settings=None, browser_settings=N
     @application.exception_handler(RequestValidationError)
     async def invalid_request(request, error):
         # FastAPI's default response includes input values, including passwords.
-        return JSONResponse(status_code=422,content={'detail':'Invalid request.'})
+        common = any(one['type'] == 'common_password' for one in error.errors())
+        return JSONResponse(status_code=422,content={'detail':TOO_COMMON if common else 'Invalid request.'})
 
     @application.get('/health',status_code=200)
     async def health() -> dict[str,str]:

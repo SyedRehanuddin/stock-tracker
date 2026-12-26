@@ -7,7 +7,7 @@ import re
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 import httpx2
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, or_, select, text
@@ -154,6 +154,7 @@ class Details(BaseModel):
     checked_at: datetime | None = None
     photos: list[str] = []
     features: list[str] = []
+    about: str | None = None  # Flipkart's text about the product
     specs: list[tuple[str, str]] = []
     stars: list[int] | None = None  # How many people gave 1, 2, 3, 4 and 5 stars.
     bought: int | None = None
@@ -390,8 +391,21 @@ def new_item(session, asin, user_id):
     return item
 
 
+def cut_out(tracker):
+    """For a product that was known already. A new one gets a price check first, which starts this too."""
+    with tracker.client() as client:
+        cutouts.start(tracker.scope, client, tracker.keys())
+
+
 @router.post('/products', response_model=ProductView, status_code=201)
-def add(data: NewProduct, token: str = Depends(require_token), tracker: Service = Depends(service)):
+def add_one(data: NewProduct, later: BackgroundTasks, token: str = Depends(require_token), tracker: Service = Depends(service)):
+    added = add(data, token, tracker)
+    if added.checked_at is not None:
+        later.add_task(cut_out, tracker)
+    return added
+
+
+def add(data, token, tracker):
     target = target_price(data.target)
     with tracker.scope() as session:  # Sign-in first: only members can make the server open a short link.
         tracker.user(session, token)

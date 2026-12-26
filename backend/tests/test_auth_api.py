@@ -26,6 +26,18 @@ def test_validation_never_echoes_submitted_password_or_extra_token():
         assert response.headers['cache-control']=='no-store'
 
 
+def test_a_common_new_password_is_refused_in_words():
+    from backend.app.main import create_app
+    from backend.app.auth.schemas import TOO_COMMON
+    with TestClient(create_app()) as client:
+        for path, body in (('/api/auth/register', {'email': 'fictional@example.com', 'password': 'Password@123'}),
+                           ('/api/browser/auth/password/reset', {'code': 'x' * 43, 'new_password': 'Password@123'})):
+            response = client.post(path, json=body)
+            if path.startswith('/api/auth'):
+                assert response.status_code == 422 and response.json() == {'detail': TOO_COMMON}
+            assert 'Password@123' not in response.text
+
+
 def test_database_configuration_failure_is_safe(monkeypatch):
     from backend.app.main import create_app
     from backend.app.auth import dependencies

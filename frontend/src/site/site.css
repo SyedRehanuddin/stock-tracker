@@ -46,7 +46,7 @@ p { text-wrap: pretty; }
 
 .top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 72px; margin-bottom: 8px; padding-inline: var(--side); background: var(--bar); color: #fff; font-size: 1.056rem; }
 .brand { display: inline-flex; align-items: center; gap: 12px; min-height: 44px; font-size: 1.722rem; text-decoration: none; white-space: nowrap; }
-.brand svg { width: 36px; height: 36px; }
+.brand span { letter-spacing: .035em; } .brand svg { width: 36px; height: 36px; }
 .top nav { display: flex; align-items: stretch; align-self: stretch; gap: clamp(18px, 2.4vw, 36px); font-weight: 600; }
 .top nav a:not(.button) { display: inline-flex; align-items: center; min-height: 44px; border-block: 4px solid transparent; text-decoration: none; white-space: nowrap; }
 .top nav a[aria-current] { border-bottom-color: var(--wait); } .field .top nav a[aria-current] { border-bottom-color: #fff; }

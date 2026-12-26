@@ -4,7 +4,12 @@ from uuid import UUID
 from typing import Literal
 from email_validator import validate_email, EmailNotValidError
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
+from pydantic_core import PydanticCustomError
 from ..database.models import AccountRole, AccountStatus
+from .common import is_common
+
+LEAST = 10  # Characters in a new password. The website says the same number (frontend/src/lib/account-security.ts).
+TOO_COMMON = 'Many people use this password, so it is easy to guess. Choose another one.'
 
 
 class LoginInput(BaseModel):
@@ -39,8 +44,10 @@ class RegisterInput(LoginInput):
     @classmethod
     def password_strength(cls, value):
         raw = value.get_secret_value()
-        if len(raw) < 15 or not raw.strip():
-            raise ValueError('Use a password of 15 to 128 characters; spaces are preserved.')
+        if len(raw) < LEAST or not raw.strip():
+            raise ValueError(f'Use a password of {LEAST} to 128 characters; spaces are preserved.')
+        if is_common(raw):
+            raise PydanticCustomError('common_password', TOO_COMMON)
         return value
 
 

@@ -41,6 +41,7 @@ SERPAPI_PER_MONTH, SERPAPI_PER_USER = 240, 40
 # At least 450 and 120 are always left for the PIN codes before alerts.
 SCRAPEDO_FIRST_PER_MONTH, SCRAPEDO_BACKUP_PER_MONTH, SCRAPEDO_BACKUP_PER_DAY = 300, 200, 25
 SERPAPI_FIRST_PER_MONTH, SERPAPI_BACKUP_PER_MONTH, SERPAPI_BACKUP_PER_DAY = 70, 50, 6
+SPECS_ASKS_PER_MONTH = 3  # SerpApi, for one product whose specifications Bright Data mixed up. They count as backup checks.
 BACKUP_AFTER_HOURS = 10  # One missed check is no reason to use it. Two in a row are, or somebody who is waiting.
 # One-time credit, shared by everyone: Clair about 380 PIN checks, ASA about 995.
 CLAIR_IN_TOTAL, CLAIR_PER_USER = 350, 30

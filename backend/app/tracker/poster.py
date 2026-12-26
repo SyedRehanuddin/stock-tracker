@@ -21,7 +21,7 @@ def draw(name, headline, tone, words, checked_at, points, shop='Amazon.in', pric
     pen.text(SIDE - 4, 282, headline, fitting(pen, headline, 194, 900, POSTER, room), 900, POSTER)
     pen.text(SIDE, 370, words, fitting(pen, words, 38, 600, READ, room), 600)
     line(pen, points)
-    pen.text(SIDE, HEIGHT - 40, 'BuyYet', 38, 900, POSTER)
+    pen.text(SIDE, HEIGHT - 40, 'BuyYet', 38, 900, POSTER, apart=1.3)  # As on the website
     if checked_at:
         pen.text(WIDTH - SIDE, HEIGHT - 40, f'{shop} price on {day(checked_at)}' if priced else f'Read from {shop} on {day(checked_at)}', 30, right=True)
     out = BytesIO()

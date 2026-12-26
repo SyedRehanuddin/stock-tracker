@@ -1,4 +1,4 @@
-import { AuthError, validateCredentials } from './browser-auth';
+import { AuthError, NEEDS, refusal, validateCredentials } from './browser-auth';
 
 /** What the site can use to send a link. It says nothing about the account. */
 export interface Sent { email: boolean; telegram: boolean; minutes: number; /** Many links were asked for from this internet connection today, so one may not come. */ crowded: boolean }
@@ -24,7 +24,7 @@ export function createForgottenPassword(transport: typeof fetch = (...request) =
       throw new AuthError('rate-limited', `Too many tries. Wait ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}, then try again.`);
     }
     if (response.status === 400) throw new AuthError('not-found', 'This link has expired or was already used.');
-    if (response.status === 422) throw new AuthError('validation', 'Check what you typed and try again.');
+    if (response.status === 422) throw await refusal(response, 'Check what you typed and try again.');
     if (response.status === 503 && path.endsWith('forgot')) throw new AuthError('unavailable', 'The site can’t send links right now. Try again later.');
     throw offline();
   }
@@ -36,7 +36,7 @@ export function createForgottenPassword(transport: typeof fetch = (...request) =
     },
     /** Answers whether Telegram was disconnected too. */
     async choose(code: string, password: string): Promise<boolean> {
-      try { validateCredentials({ email: 'someone@example.com', password }, true); } catch { throw new AuthError('validation', 'The new password needs 15 to 128 characters.'); }
+      try { validateCredentials({ email: 'someone@example.com', password }, true); } catch { throw new AuthError('validation', NEEDS); }
       const response = await post('password/reset', { code, new_password: password });
       return (await response.json().catch(() => null) as { telegram_disconnected?: unknown } | null)?.telegram_disconnected === true;
     },

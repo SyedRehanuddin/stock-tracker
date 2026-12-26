@@ -32,7 +32,7 @@ def test_signup_normalizes_email_and_hides_password_repr():
 
 
 @pytest.mark.parametrize('change',[{'email':'not-email'},{'email':'x@localhost'},{'password':'short'},
-    {'password':'x'*129},{'password':' '*15},{'role':'ADMIN'},{'status':'ACTIVE'}, {'password':123},
+    {'password':'x'*129},{'password':' '*15},{'password':'kettle-42'},{'password':'Password@123'},{'role':'ADMIN'},{'status':'ACTIVE'}, {'password':123},
     {'email':123},{'password':'x'*15+'\x00'}])
 def test_signup_rejects_invalid_and_extra_input(change):
     from backend.app.auth.schemas import RegisterInput

@@ -24,12 +24,12 @@ describe('browser credential validation', () => {
   it.each(['', 'a@', 'missing-at.example.com', 'a b@example.com', 'a..b@example.com', 'a@example', 'a@-example.com'])('rejects invalid email %s before transport', email => {
     expect(() => validateCredentials({ ...credentials, email }, true)).toThrow(AuthError);
   });
-  it.each(['short', ' '.repeat(15), 'x'.repeat(129), 'valid but\ncontrolled', '\ud800'.repeat(15)])('rejects invalid registration passwords without reflecting them', password => {
+  it.each(['short', 'x'.repeat(9), ' '.repeat(15), 'x'.repeat(129), 'valid but\ncontrolled', '\ud800'.repeat(15)])('rejects invalid registration passwords without reflecting them', password => {
     try { validateCredentials({ ...credentials, password }, true); throw new Error('accepted'); }
     catch (error) { expect(error).toBeInstanceOf(AuthError); expect(String(error)).not.toContain(password); }
   });
   it('accepts the backend 15 and 128 code point boundaries and the bounded login contract', () => {
-    expect(validateCredentials({ ...credentials, password: 'x'.repeat(15) }, true).password).toHaveLength(15);
+    expect(validateCredentials({ ...credentials, password: 'x'.repeat(10) }, true).password).toHaveLength(10);
     expect(validateCredentials({ ...credentials, password: '😀'.repeat(128) }, true).password).toBe('😀'.repeat(128));
     expect(validateCredentials({ ...credentials, password: 'x' }, false).password).toBe('x');
   });
@@ -94,6 +94,11 @@ describe('same-origin cookie transport', () => {
     expect(String(error)).not.toContain('private-server-secret');
     if (status === 429) expect(error).toMatchObject({ retryAfterSeconds: 120 });
     expect(seen).toHaveLength(2);
+  });
+  it('says when a new password is too common', async () => {
+    const detail = 'Many people use this password, so it is easy to guess. Choose another one.';
+    const { client } = fixture([csrf(), json({ detail }, 422)]);
+    await expect(client.register({ ...credentials, password: 'Password@123' })).rejects.toMatchObject({ kind: 'validation', message: detail });
   });
   it('distinguishes an expired identity from invalid login credentials', async () => {
     const { client } = fixture([json({}, 401)]);

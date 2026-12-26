@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../app/auth';
-import { AuthError } from '../lib/browser-auth';
+import { AuthError, passwordHelp } from '../lib/browser-auth';
 import { createForgottenPassword, type Sent } from '../lib/forgotten-password';
 import { inr } from './answer';
 import { demoProducts } from './demo-data';
@@ -63,7 +63,7 @@ export function ChoosePassword({ code }: { code: string }) {
   return <Scene title="Choose a new password." words="Saving it signs you out in every browser. Then sign in with the new one." beside={<form className="door-form" onSubmit={event => void submit(event)} aria-busy={busy} aria-label="New password">
       <Insecure />
       <label>New password<span className="secret"><input aria-label="New password" type={shown ? 'text' : 'password'} required autoComplete="new-password" maxLength={256} value={password} onChange={event => { setPassword(event.target.value); setProblem(''); }} aria-describedby="password-help" /><button type="button" className="text-button" aria-pressed={shown} onClick={() => setShown(old => !old)}>{shown ? 'Hide' : 'Show'}</button></span></label>
-      <p id="password-help" className="small">{length === 0 ? 'At least 15 characters. A short sentence is easy to remember.' : length < 15 ? `${15 - length} more ${length === 14 ? 'character' : 'characters'} to go.` : 'Long enough.'}</p>
+      <p id="password-help" className="small">{passwordHelp(length)}</p>
       <button className="button" disabled={busy || insecure}>{busy ? 'One moment…' : 'Save new password'}</button>
       {problem && <Notice tone="error">{problem}</Notice>}
     </form>} />;

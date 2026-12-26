@@ -30,7 +30,7 @@ def page(content, origin=''):
             f'<body style="margin:0;padding:0;background:#fbf6ea"><table {TABLE} bgcolor="#fbf6ea"><tr><td align="center" style="padding:20px 12px 32px">'
             f'<table {TABLE} style="max-width:560px;font-family:Arial,sans-serif;font-size:16px;line-height:1.5;color:{INK};text-align:left">'
             f'<tr><td bgcolor="{INK}" style="padding:14px 28px;border-radius:14px 14px 0 0;color:#ffffff;font-size:18px;font-weight:700">{logo}'
-            f'<span style="vertical-align:middle">BuyYet</span></td></tr>{content}</table></td></tr></table></body></html>')
+            f'<span style="vertical-align:middle;letter-spacing:.035em">BuyYet</span></td></tr>{content}</table></td></tr></table></body></html>')
 
 
 def card(tone, headline, words, parts, small=''):

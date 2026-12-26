@@ -3,7 +3,7 @@ import { demoHistory, demoProducts } from './demo-data';
 
 /** Read from Amazon.in on 24 December 2026 and shortened. The price answers and the changes come from the sample history. */
 const photos = (names: string) => names.split(' ').map(name => photoUrl(`https://m.media-amazon.com/images/I/${name}._SL1500_.jpg`)!);
-type Facts = Omit<Details, 'checked_at' | 'good_price' | 'more' | 'chosen' | 'size_unknown' | 'source'>;
+type Facts = Omit<Details, 'checked_at' | 'good_price' | 'more' | 'about' | 'chosen' | 'size_unknown' | 'source'>;
 const facts: Record<string, Facts> = {
   headphones: {
     photos: photos('61O3iMlnJIL 51A17cIdhKL 81+4fB1ehJL 61VUD9Zh9sL 81kCCjRFZTL 81q1SrpG1PL 81zk7HFkz7L'),
@@ -49,7 +49,7 @@ function judge(id: string): GoodPrice {
   const lowest = Math.min(...points), highest = Math.max(...points);
   return { kind: price < usual * 0.97 ? price <= lowest ? 'lowest' : 'low' : price > usual * 1.03 ? 'high' : 'usual', days: daily.length, days_needed: 14, usual, lowest, highest, list_price_seen: highest >= product.list_price!, target: fair, target_days: fair === null ? null : daily.filter(value => value <= fair).length };
 }
-export const demoDetails = (id: string): Details => ({ ...facts[id], more: null, chosen: [], size_unknown: false, source: demoProducts.find(item => item.id === id)!.asin, checked_at: demoProducts[0].checked_at, good_price: judge(id) });
+export const demoDetails = (id: string): Details => ({ ...facts[id], more: null, about: null, chosen: [], size_unknown: false, source: demoProducts.find(item => item.id === id)!.asin, checked_at: demoProducts[0].checked_at, good_price: judge(id) });
 /** What changed in the saved prices. The alerts are examples, so they are only shown with the sample history. */
 export function demoUpdates(watched: Product[], history: (id: string) => Point[] = demoHistory, alerts = true): Update[] {
   const empty = { seller_before: null, seller: null, text: null, shop: null, status: null, before: null, after: null, by: [] };

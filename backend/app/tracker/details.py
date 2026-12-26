@@ -11,6 +11,7 @@ PHOTO_HOSTS = {'m.media-amazon.com', 'images-eu.ssl-images-amazon.com', 'rukmini
 SKIP_SPEC = re.compile(r'contact|best sellers rank|customer reviews|^asin$|unit of measure|^date first'
                        r'|^manufacturer$|^number of (items|packs)$|^item type name$|^global trade|^unit count$', re.I)
 LARGEST = 2**31 - 1
+ABOUT = 1500  # Letters. Some sellers write pages.
 FANCY = re.compile('[\U0001d400-\U0001d7ff]+')  # Maths letters some sellers use as bold text. Screen readers spell them out.
 
 
@@ -96,6 +97,21 @@ def read(item):
     return {name: value for name, value in found.items() if value}
 
 
+def about(value):
+    """The shop's own text about a product, up to the end of a sentence."""
+    text = words(value, 5000)
+    if text is None or len(text) <= ABOUT:
+        return text
+    end = max(text.rfind(mark, 0, ABOUT) for mark in ('. ', '! ', '? '))
+    return text[:end + 1] if end > ABOUT // 3 else text[:ABOUT].rsplit(' ', 1)[0] + '…'
+
+
+def first_text(pairs):
+    """Bright Data shifts Flipkart's table by one, so its first name is the text about the product, when there is one."""
+    first = pairs[0].get('key') if type(pairs) is list and pairs and type(pairs[0]) is dict else None
+    return about(first) if isinstance(first, str) and len(first) >= 60 and not first.casefold().startswith('warranty') else None
+
+
 def chosen(item):
     """Which colour or size this is, in the shop's words. Flipkart lists them for all versions, in the same order as their codes."""
     versions, names = item.get('variants'), item.get('variants_attributes')
@@ -111,12 +127,13 @@ def chosen(item):
 
 
 def read_flipkart(item):
-    """Its specifications arrive with names and values mixed up, so they are left out."""
+    """Its specifications arrive with names and values mixed up, so they are left out. Checker.with_specs() gets them once."""
     path = [entry.get('category') for entry in item['breadcrumbs'] if type(entry) is dict] if type(item.get('breadcrumbs')) is list else []
     highlights = words(item.get('features'), 1200)
     found = {
         'photos': [link for link in lines(item.get('image_urls'), 12, 500) if photo(link)],
         'features': lines(highlights.split(', '), 12, 200) if highlights else [],
+        'about': first_text(item.get('attributes')),
         'seller': words(item.get('seller_name'), 200),
         'brand': words(item.get('brand'), 120),
         'path': lines(path, 9, 120)[1:],  # The first one is "Home".
@@ -152,10 +169,14 @@ def picked(value):
 
 def read_serpapi(item):
     """The same for Flipkart. It sends small photos, and the shop has each of them in full size."""
+    groups = item.get('specifications')
+    rows = [row for group in groups if type(group) is dict and type(group.get('items')) is list for row in group['items'] if type(row) is dict] if type(groups) is list else []
     found = {
         'photos': [link for link in (re.sub(r'/image/\d+/\d+/(.+?)(?:\?q=\d+)?$', r'/image/1000/1000/\1?q=90', small)
                                      for small in lines(item.get('thumbnails'), 12, 500)) if photo(link)],
         'features': lines(item.get('highlights'), 12, 200),
+        'about': about(item.get('description')),
+        'specs': specs([{'type': row.get('name'), 'value': row.get('value')} for row in rows]),
         'seller': words(item['seller'].get('name'), 200) if type(item.get('seller')) is dict else None,
         'brand': words(item.get('brand'), 120),
         'path': named(item.get('categories')),
@@ -218,7 +239,7 @@ def read_fuller(item):
 
 def merge(old, new):
     """Things that stay true are kept when a reply leaves them out; things that change are not."""
-    kept = {name: old[name] for name in ('photos', 'features', 'specs', 'stars', 'options', 'brand', 'path', 'more', 'chosen') if name in old}
+    kept = {name: old[name] for name in ('photos', 'features', 'about', 'specs', 'stars', 'options', 'brand', 'path', 'more', 'chosen') if name in old}
     result = kept | new
     if len(old.get('specs', ())) > len(new.get('specs', ())):
         result['specs'] = old['specs']  # Some replies hold only the first few rows.

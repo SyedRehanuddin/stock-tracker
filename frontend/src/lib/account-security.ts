@@ -26,7 +26,9 @@ export function accountSessionsPath(cursor?: string | null): string {
   if (cursor !== undefined && cursor !== null && !validId(cursor)) throw invalid();
   return '/api/auth/sessions?limit=20' + (cursor ? '&cursor=' + cursor : '');
 }
-const password = (value: unknown, strong = false): value is string => typeof value === 'string' && Array.from(value).length >= (strong ? 15 : 1) && Array.from(value).length <= 128 && !Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) && !/[\uD800-\uDFFF]/u.test(value) && (!strong || !!value.trim());
+/** Characters in a new password. The server says the same number (backend/app/auth/schemas.py). */
+export const LEAST = 10;
+const password = (value: unknown, strong = false): value is string => typeof value === 'string' && Array.from(value).length >= (strong ? LEAST : 1) && Array.from(value).length <= 128 && !Array.from(value).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127) && !/[\uD800-\uDFFF]/u.test(value) && (!strong || !!value.trim());
 export function accountSecurityRequest(action: AccountSecurityAction): { method: 'POST' | 'DELETE'; path: string; body: Record<string, string> } {
   if (!record(action)) throw invalid();
   const keys = Object.keys(action).sort().join(',');
