@@ -6,6 +6,10 @@ on:
     # Every two hours, but not between 2 and 6 at night in India, when the free site sleeps.
     - cron: '41 0-20/2 * * *'
   workflow_dispatch:
+    inputs:
+      again:
+        description: Second try after a crash
+        type: boolean
 permissions:
   contents: read
   id-token: write
@@ -70,6 +74,23 @@ jobs:
           [ -f models/model.onnx ] || curl -fsSL --retry 3 -o models/model.onnx "$BIREFNET"
           (cd models && sha256sum -c ../cutouts/models.sha256)
           [ "$COUNT" != 0 ] || exit 0
+          # The large model needs 7.6 GB and only 6.5 are free. The rest goes to the disk, so there must be plenty of room there,
+          # and nothing may stop the whole machine only because memory is short for a moment.
+          sudo systemctl stop systemd-oomd docker.socket docker containerd 2>/dev/null || true
+          (sudo fallocate -l 8G /more && sudo chmod 600 /more && sudo mkswap /more && sudo swapon /more) > /dev/null || true
+          free -m
           until [ -f "$RUNNER_TEMP/first" ]; do sleep .5; done
           cat "$RUNNER_TEMP/first.log"; [ "$(cat "$RUNNER_TEMP/first")" = 0 ]
           python cutouts/run.py rest models "$RUNNER_TEMP/new.json" "$RUNNER_TEMP/work"
+  again:
+    # A crash of the machine starts everything once more on a new one. Only once; after that the schedule goes on.
+    needs: cut
+    if: failure() && !inputs.again
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run cut-outs.yml --repo "$GITHUB_REPOSITORY" --ref main -f again=true
+        env:
+          GH_TOKEN: ${{ github.token }}

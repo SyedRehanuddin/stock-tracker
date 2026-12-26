@@ -25,7 +25,7 @@ from .models import TrackerCutout, TrackerItem, TrackerWatch
 
 REPOSITORY, FILE = 'SyedRehanuddin/StockTracker-V2', 'cut-outs.yml'  # Both change here when the repository gets another name.
 TRIES = 3
-AGAIN_AFTER = timedelta(hours=1)  # A machine that is still working is not disturbed by the next one.
+AGAIN_AFTER = timedelta(minutes=1)  # After a crash. GitHub never runs two at once, so nobody works on it any more.
 MUCH_LATER = timedelta(days=7)    # After three tries without any answer.
 LARGEST, LARGEST_SIDE = 260 * 1024, 1000
 AMAZON = re.compile(r'https://(?:m\.media-amazon\.com|images-eu\.ssl-images-amazon\.com)/images/I/([A-Za-z0-9+%-]{8,20})\.(?:[^/]*\.)?(?:jpg|jpeg|png|webp)', re.I)

@@ -21,7 +21,9 @@ from check import numbers, refused
 from cut import cut, together
 
 HOSTS = {'m.media-amazon.com', 'rukminim2.flixcart.com'}
-LARGE_PAGES = {'GLIBC_TUNABLES': 'glibc.malloc.hugetlb=1'}  # Linux hands out memory in larger pieces, which saves the models a quarter of their time.
+# How Linux hands out memory. In larger pieces, which saves the models a quarter of their time, and what is no longer needed goes
+# back at once: the large model then takes 6.6 GB instead of 7.7, and GitHub's machine has 6.5 GB free and some room on its disk.
+MEMORY = {'GLIBC_TUNABLES': ':'.join('glibc.malloc.' + rule for rule in ('hugetlb=1', 'mmap_threshold=1048576', 'trim_threshold=1048576', 'arena_max=1'))}
 LARGEST_PHOTO, LARGEST = 20 * 1024 * 1024, 250 * 1024
 Image.MAX_IMAGE_PIXELS = 40_000_000
 
@@ -67,7 +69,7 @@ def small_enough(picture):
 
 def shapes(model, folder):
     subprocess.run([sys.executable, Path(__file__).with_name('shapes.py'), model, folder / 'photos', folder / model.stem],
-                   check=True, env=os.environ | LARGE_PAGES)
+                   check=True, env=os.environ | MEMORY)
 
 
 def first(models, work, folder):
