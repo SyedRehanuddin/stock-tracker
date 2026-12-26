@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answer, byCloseness, inr, lift, readAmount, ruler, shortName, tidy, summary } from '../src/site/answer';
+import { answer, byCloseness, inr, lift, readAmount, ruler, shortName, tidy, summary, when } from '../src/site/answer';
 import { demoHistory, demoProducts, enoughForDemo, liveDemo, sampleTarget } from '../src/site/demo-data';
 import { readDemo } from '../src/site/source';
 import { distance, movement, sorted } from '../src/site/list';
@@ -25,6 +25,7 @@ describe('the answer', () => {
     expect(answer({ ...seen, target: 4599, stopped: false, checked_at: hours(50) }).words).toBe('Buy it.');
     expect(answer({ ...seen, price: null, available: false, target: 4599, stopped: true, checked_at: hours(50) }).detail).toMatch(/^It was sold out on /);
     expect(summary([{ ...seen, target: 4599, stopped: true, checked_at: hours(50) }]).words).toBe('Checks have stopped.');
+    expect([when({ ...seen, available: true }), when({ ...seen, available: false })]).toEqual(['today', 'last price']);
     expect(answer({ ...seen, target: null }).words).toBe('Your call.');
     expect(answer({ ...seen, price: null, available: null, checked_at: null }).words).toBe('Checking.');
     expect(answer({ ...seen, price: null, available: null, checked_at: null, failed_checks: 1 })).toMatchObject({ tone: 'none', words: 'No price.' });

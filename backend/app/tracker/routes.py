@@ -508,8 +508,11 @@ def look(checker, item_id):
 def check_now(watch_id: UUID, token: str = Depends(require_token), tracker: Service = Depends(service)):
     with tracker.scope() as session:
         user_id = tracker.user(session, token)
-        ids = [item.id for item in both(session, *owned(session, user_id, watch_id))]
-        if not limits.take(session, f'check-now:{user_id}:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY):
+        items = both(session, *owned(session, user_id, watch_id))
+        ids = [item.id for item in items]
+        # The first price of a new product comes by itself, so it is not one of the person's own checks. Once for each product.
+        first = all(item.checked_at is None and not item.failures for item in items) and limits.take(session, f'first-price:{watch_id}:{utc_now():%Y-%m-%d}', 1)
+        if not first and not limits.take(session, f'check-now:{user_id}:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY):
             raise AuthFailure(429, f'You can use "Check now" {limits.CHECK_NOW_PER_DAY} times a day, and today’s are used up. The automatic checks go on.')
         if not all([limits.take(session, f'check-now:all:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY_ALL) for _ in ids]):
             raise AuthFailure(429, 'Everyone together has used up today\'s "Check now". The next automatic check still comes.')

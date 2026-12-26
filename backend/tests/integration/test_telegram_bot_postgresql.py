@@ -205,10 +205,10 @@ def test_a_shared_link_is_added_read_and_shown_with_its_photo(chat):
 def test_the_limits_of_the_website_hold_in_the_chat(chat, monkeypatch):
     connect(chat)
     chat.write(ASIN)
-    for _ in range(limits.CHECK_NOW_PER_DAY - 1):
+    for _ in range(limits.CHECK_NOW_PER_DAY):  # The first price came by itself and is not counted.
         chat.write('/check')
     used = chat.phone.count('api.brightdata.com')
-    assert 'times a day' in chat.write('/check')['text'] and chat.phone.count('api.brightdata.com') == used == limits.CHECK_NOW_PER_DAY
+    assert 'times a day' in chat.write('/check')['text'] and chat.phone.count('api.brightdata.com') == used == limits.CHECK_NOW_PER_DAY + 1
     monkeypatch.setattr(limits, 'PRODUCTS_PER_USER', 1)
     assert 'All 1 places are used.' in chat.write('/add ' + OTHER)['text']
     assert 'All 1 places are used' in chat.write('/add')['text'] and 'All 1 places are used' in chat.write('/list')['text']

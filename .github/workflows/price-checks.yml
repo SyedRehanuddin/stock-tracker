@@ -24,8 +24,8 @@ jobs:
           for _ in $(seq 60); do
             answer=$(curl -fsS --retry 3 --max-time 60 "$RUN")
             case "$answer" in
-              *'"running"'*) sleep 8 ;;
-              *'"failed"'*) echo "$answer"; exit 1 ;;
+              *'"status":"running"'*) sleep 8 ;;
+              *'"status":"failed"'*) echo "$answer"; exit 1 ;;
               *) echo "$answer"; exit 0 ;;
             esac
           done

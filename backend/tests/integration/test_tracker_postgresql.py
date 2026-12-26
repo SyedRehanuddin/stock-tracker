@@ -383,11 +383,19 @@ def test_check_now_history_and_daily_limit(world):
         assert answer.status_code == 200
     assert (answer.json()['lowest'], answer.json()['highest'], answer.json()['price']) == ('800.00', '1000.00', '900.00')
     assert [p['price'] for p in world.call('GET', f'/products/{watch}/history').json()] == ['1000.00', '800.00', '900.00']
-    for _ in range(limits.CHECK_NOW_PER_DAY - 3):
+    for _ in range(limits.CHECK_NOW_PER_DAY - 2):  # The first price was no "Check now".
         world.call('POST', f'/products/{watch}/check')
     before = world.internet.count('api.brightdata.com')
     assert world.call('POST', f'/products/{watch}/check').status_code == 429
     assert world.internet.count('api.brightdata.com') == before
+
+
+def test_the_first_price_of_a_new_product_is_free_once(world, monkeypatch):
+    monkeypatch.setattr(limits, 'CHECK_NOW_PER_DAY', 1)
+    first, second = world.add().json()['id'], world.add(product=OTHER).json()['id']
+    assert world.call('POST', f'/products/{first}/check').status_code == 200
+    world.internet.price = None
+    assert [world.call('POST', f'/products/{second}/check').status_code for _ in range(3)] == [502, 502, 429]
 
 
 def test_several_accounts_together_cannot_use_up_the_free_checks(world, monkeypatch):

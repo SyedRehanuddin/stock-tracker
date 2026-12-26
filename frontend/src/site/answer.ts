@@ -12,8 +12,8 @@ export const plain = (value: number) => value.toLocaleString('en-IN', { maximumF
 const NEAR = 0.05, FAR = 0.3, OLD = 36 * 3_600_000;
 /** Checks have stopped and the last one was a while ago, so its price is no reason to buy or to wait. */
 export const outdated = ({ stopped, checked_at }: Pick<Priced, 'stopped' | 'checked_at'>) => stopped === true && checked_at !== null && Date.now() - Date.parse(checked_at) > OLD;
-/** What the last price is called: today's, unless it is too old for that. */
-export const when = (product: Pick<Priced, 'stopped' | 'checked_at'>) => outdated(product) ? 'on ' + day(product.checked_at!) : 'today';
+/** What the last price is called: today's, unless it is too old for that or nobody can pay it now. */
+export const when = (product: Pick<Priced, 'stopped' | 'checked_at' | 'available'>) => outdated(product) ? 'on ' + day(product.checked_at!) : product.available === false ? 'last price' : 'today';
 export function answer(product: Priced): Answer {
   const { price, target, available, checked_at } = product;
   if (checked_at !== null && outdated(product)) return price === null || available === false ? { tone: 'none', words: 'Sold out.', detail: `It was sold out on ${day(checked_at)}.` } : { tone: 'none', words: 'Old price.', detail: `This price is from ${day(checked_at)}.` };
