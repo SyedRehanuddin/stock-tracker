@@ -9,7 +9,7 @@ const details = { checked_at: product.checked_at, photos: [], features: ['Loud']
   good_price: { kind: 'usual', days: 40, days_needed: 14, usual: '4599.00', lowest: '4299.00', highest: '4999.00', list_price_seen: null, target: '4399.00', target_days: 6 } };
 const purchase = { id: other, asin: 'B0GQTSHLLR', url: '', name: product.name, image_url: null, paid: '4399.00', bought_at: '2026-12-24T16:20:00Z', usual: '4599.00', lowest: '4299.00', highest: '4999.00', days: 40, price: '4199.00', available: true, checked_at: '2026-12-24T16:14:44Z', follow_until: '2099-01-03T10:00:00Z' };
 
-async function member(page: Page, baseURL: string, { items = [product] as object[], found = details as object, bought = [] as object[] } = {}) {
+async function member(page: Page, baseURL: string, { items = [product] as object[], found = details as object, bought = [] as object[], capacity = 60 } = {}) {
   const asked: [string, string, unknown][] = [], list = [...items], owned = [...bought];
   await page.route(secure + '/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname, method = request.method(), reply = (json: unknown, code = 200) => route.fulfill({ status: code, json: json as object });
@@ -28,7 +28,7 @@ async function member(page: Page, baseURL: string, { items = [product] as object
     if (method === 'PATCH') { Object.assign(list[0], request.postDataJSON()); return reply(list[0]); }
     if (method === 'POST' && path.endsWith('/products')) { list.push({ ...product, id: other, asin: 'itm0123456789abc', name: null, target: null }); return reply(list.at(-1), 201); }
     if (method === 'POST') return reply(list.at(-1));
-    return reply({ items: list, capacity: 60, telegram_linked: true });
+    return reply({ items: list, capacity, telegram_linked: true });
   });
   return asked;
 }
@@ -111,6 +111,14 @@ test('a link shared from another app waits in the box, ready for a price', async
   await expect(page).toHaveURL(secure + '/#/products');
   await expect(page.getByLabel('Amazon.in or Flipkart link')).toHaveValue('https://www.amazon.in/dp/B0GQTSHLLR');
   await expect(page.getByLabel('Target price')).toBeFocused();
+});
+test('a link shared while the list is full is answered, and waits for a free place', async ({ page, baseURL }) => {
+  await member(page, baseURL!, { capacity: 1 });
+  await page.goto(`${secure}/?text=${encodeURIComponent('https://www.flipkart.com/product/p/itm0123456789abc')}`);
+  await expect(page.getByRole('heading', { name: 'Your list is full.' })).toBeInViewport();
+  await expect(page.getByText('So the product you shared wasn’t added.')).toBeInViewport();
+  await page.goto(secure + '/#/settings'); await page.goto(secure + '/#/products');
+  await expect(page.getByRole('heading', { level: 1 })).toBeInViewport();
 });
 test('deleting an account asks for the password and a word, and ends on the sign-in page', async ({ page, baseURL }) => {
   await member(page, baseURL!);

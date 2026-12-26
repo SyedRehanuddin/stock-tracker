@@ -15,7 +15,7 @@ ul, ol { list-style: none; }
 a { color: inherit; text-underline-offset: .2em; text-decoration-thickness: 1.5px; }
 button, input { font: inherit; color: inherit; }
 button { cursor: pointer; }
-h1:focus { outline: none; }
+h1:focus, .after h2:focus { outline: none; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; border-radius: 4px; }
 /* Two fonts, two jobs. The tall poster letters say what to do and what it costs. Everything that is read stands in the quiet one. */
 h2, .answer, .headline, .brand, .worth-words, .stays dt, .stage-today b, .stage-handle b, .stage-start b, .stage-read span, .worth-at b, .bought-paid b, .buyers-rating b, .strip-price strong, .versus-row strong, .day strong, .day li > span, .pin-try input, .amount-box, .at-price, .match-price { font-family: var(--poster); font-weight: 900; letter-spacing: 0; }

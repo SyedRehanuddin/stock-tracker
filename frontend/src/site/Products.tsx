@@ -7,7 +7,7 @@ import { orders, savedOrder, saveOrder, type Order } from './list';
 import { BoughtLink } from './Bought';
 import { calm, Notice, Photo } from './parts';
 import { message, useStore } from './source';
-import { doneSharing, takeShared } from './share-in';
+import { doneSharing, firstLook, takeShared } from './share-in';
 import { Strips } from './Strips';
 
 function AddProduct({ first }: { first: boolean }) {
@@ -35,6 +35,13 @@ function AddProduct({ first }: { first: boolean }) {
     <label>Target price<input ref={price} inputMode="decimal" value={target} onChange={event => setTarget(event.target.value)} autoComplete="off" maxLength={16} placeholder="₹" /></label>
     <label>PIN code (optional)<input inputMode="numeric" value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, ''))} autoComplete="postal-code" maxLength={6} /></label>
     <button className="button" disabled={busy}>{busy ? 'Adding…' : 'Watch it'}</button>{error && <Notice tone="error">{error}</Notice>}</form>;
+}
+/** Stands where the form would be. A product shared from another app is answered here, and its link waits for a free place. */
+function FullList({ capacity }: { capacity: number }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (firstLook()) { title.current?.scrollIntoView({ block: 'center' }); title.current?.focus({ preventScroll: true }); } }, []);
+  return <div><h2 ref={title} tabIndex={-1}>Your list is full.</h2>{takeShared() ? <p>So the product you shared wasn’t added. Remove one of your {capacity} products, or say that you bought it. The link will be waiting here.</p>
+    : <p>You can watch {capacity} products. Remove one to make room, or say that you bought it.</p>}</div>;
 }
 /** The form stands under the list. This leads to it, with the cursor in the first field. */
 function toForm() {
@@ -68,7 +75,7 @@ export function Products() {
     {items.length > 1 && <div className="sort wrap"><span id="sort-by">Sort by</span><div className="choices" role="group" aria-labelledby="sort-by">{orders.map(({ id, name }) => <button key={id} type="button" aria-pressed={order === id} onClick={() => arrange(id)}>{name}</button>)}</div></div>}
     <Strips products={items} order={order} sample={sample} whole={!demo} history={history} href={item => `${base}/${item.id}`} />
     {demo ? <section className="after wrap"><div><h2>This is a demo.</h2><p>{sample ? `The names, photos and prices are from Amazon.in and Flipkart on ${demoDate}. The targets, PIN codes and price history are samples.` : 'The prices and their history are real, from the same tracker you would use. The targets are samples.'} Nothing you change here is saved.</p></div><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <a className="button" href="#/register">Create a free account</a>}<button className="button button-line" onClick={reload}>Reset the demo</button></div></section>
-      : <><section className="after wrap">{items.length < capacity ? <AddProduct first={false} /> : <div><h2>Your list is full.</h2><p>You can watch {capacity} products. Remove one to make room, or say that you bought it.</p></div>}</section></>}
+      : <><section className="after wrap">{items.length < capacity ? <AddProduct first={false} /> : <FullList capacity={capacity} />}</section></>}
     <Footer />
   </>;
 }
