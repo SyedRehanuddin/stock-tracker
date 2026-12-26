@@ -8,11 +8,10 @@ from sqlalchemy.exc import IntegrityError,ProgrammingError
 
 from backend.app.database import migrations as m
 from backend.app.database.models import (
-    User,Product,UserSubscription,UserSettings,StockCheckAttempt,NotificationOutbox,
+    Availability,ErrorCode,User,Product,UserSubscription,UserSettings,StockCheckAttempt,NotificationOutbox,
     DeliveryState,NotificationMode,
 )
 from backend.app.database.session import build_session_factory,session_scope
-from backend.app.providers import Availability,ErrorCode
 
 pytestmark=pytest.mark.db_integration
 NOW=datetime(2026,10,17,12,tzinfo=UTC)
@@ -203,7 +202,7 @@ def test_app_role_cannot_create_tables_or_modify_migration_history(databases):
 def test_repeat_upgrade_is_safe_and_schema_has_no_drift(databases):
     first=m.execute('upgrade',databases.migration_target)
     second=m.execute('upgrade',databases.migration_target)
-    assert first['revision']==second['revision']=='20261225_0036'
+    assert first['revision']==second['revision']=='20261226_0037'
     assert first['tables']==second['tables']
     assert second['drift'] is False
 
@@ -218,6 +217,32 @@ def test_check_expression_drift_is_detected_without_repair(databases):
             with pytest.raises(m.MigrationSafetyError):m.verify_schema(connection)
             savepoint.rollback()
         assert m.verify_schema(connection)['drift'] is False
+
+
+def test_new_label_constraint_drift_is_detected_and_rolled_back(databases):
+    with databases.migration.connect() as c:
+        transaction=c.begin()
+        try:
+            m.assert_identity(c,databases.migration_target)
+            c.execute(text('ALTER TABLE stocktracker.user_subscriptions DROP CONSTRAINT ck_user_subscriptions_label'))
+            with pytest.raises(m.MigrationSafetyError):m.verify_schema(c)
+        finally:transaction.rollback()
+    with databases.application.connect() as c:
+        m.assert_identity(c,databases.app_target)
+        assert m.verify_schema(c)['revision']=='20261226_0037'
+
+
+@pytest.mark.parametrize('privilege',['INSERT','UPDATE','REFERENCES'])
+def test_column_level_entitlement_write_drift_is_detected_and_rolled_back(databases,privilege):
+    with databases.migration.connect() as connection:
+        transaction=connection.begin()
+        try:
+            m.assert_permissions(connection,databases.migration_target)
+            connection.execute(text('GRANT '+privilege+' (cap) ON stocktracker.provider_quota_windows TO stocktracker_app'))
+            with pytest.raises(m.MigrationSafetyError,match='column-level quota entitlement'):
+                m.verify_schema(connection)
+        finally:transaction.rollback()
+    with databases.application.connect() as connection:assert m.verify_schema(connection)['drift'] is False
 
 
 def test_connections_return_to_pool_after_session_scope(databases):

@@ -199,5 +199,5 @@ def test_the_summary_in_the_chat_has_buttons_that_work(chat, sunday):  # noqa: F
     assert shown['text'].startswith('<b>Your week: 1 product</b>\n\n<b>Test product</b>\n₹1,000')
     chat.press('My products', number)
     assert 'Test product' in chat.newest()['text']
-    chat.press('Choose your messages', number)
-    assert 'What should I tell you about?' in chat.newest()['text'] and chat.phone.chat[number] == shown
+    chat.press('Messages', number)
+    assert 'Which messages do you want?' in chat.newest()['text'] and chat.phone.chat[number] == shown

@@ -8,7 +8,7 @@ from backend.app.auth.routes import peer
 
 OPERATIONS = [('GET', '/api/auth/sessions'), ('DELETE', '/api/auth/sessions/' + str(uuid4())),
               ('POST', '/api/auth/logout-all'), ('POST', '/api/auth/change-password'),
-              ('POST', '/api/auth/deactivate'), ('POST', '/api/auth/delete-account')]
+              ('POST', '/api/auth/delete-account')]
 
 
 @pytest.mark.parametrize('method,path', OPERATIONS)
@@ -33,9 +33,8 @@ def test_new_routes_require_real_bearer_and_never_reflect_input(method, path, he
     ('change-password', {'current_password': 'x', 'new_password': 'A fictional password 42!', 'role': 'ADMIN'}),
     ('delete-account', {'current_password': 'x'}), ('delete-account', {'current_password': 'x', 'confirmation': 'delete'}),
     ('delete-account', {'current_password': 'x', 'confirmation': 'DEACTIVATE'}),
-    ('deactivate', {'current_password': 'x'}), ('deactivate', {'current_password': 'x', 'confirmation': True}),
-    ('deactivate', {'current_password': 'x', 'confirmation': 'deactivate'}),
-    ('deactivate', {'current_password': 'x', 'confirmation': 'DEACTIVATE', 'status': 'ACTIVE'}),
+    ('delete-account', {'current_password': 'x', 'confirmation': True}),
+    ('delete-account', {'current_password': 'x', 'confirmation': 'DELETE', 'status': 'ACTIVE'}),
 ])
 def test_strict_security_bodies_are_redacted(path, body):
     with TestClient(create_app()) as client:
@@ -69,7 +68,6 @@ def test_database_failures_on_each_new_endpoint_are_static_no_store(method, path
     monkeypatch.setattr(dependencies, 'load_database_settings', failed)
     body = {'current_password': 'Fictional current password 42!'}
     if path.endswith('change-password'): body['new_password'] = 'Fictional replacement password 77!'
-    if path.endswith('deactivate'): body['confirmation'] = 'DEACTIVATE'
     if path.endswith('delete-account'): body['confirmation'] = 'DELETE'
     with TestClient(create_app()) as client:
         result = client.request(method, path, json=body, headers={'Authorization': 'Bearer ' + 'A'*43})

@@ -1,11 +1,7 @@
 """Owner account security. Credentials and session invalidation commit together."""
 from uuid import UUID
 from sqlalchemy import delete, func, select, tuple_, update
-from ..database.models import (AccountStatus, User, TelegramBinding, TelegramLinkChallenge,
-                               Product, NotificationOutbox)
 from ..database.session import build_session_factory, session_scope
-from ..notifications.coordination import coordinate
-from ..notification_delivery.storage import cancel_work
 from ..tracker.models import TrackerTelegram
 from .models import AuthSession, PasswordCredential
 from .schemas import SessionPage, SessionResponse
@@ -86,29 +82,3 @@ class AccountSecurityService:
                 raise AuthFailure(409, 'New password must differ from current password.')
             credential.password_hash = encoded
             self._revoke_all(session, owner)
-
-    def deactivate(self, token, data, peer):
-        self._reserve(token, peer)
-        with self._scope() as session:
-            # Same first lock as scheduler, event-time fan-out and test delivery.
-            coordinate(session)
-            owner = self.auth.authenticate_in_session(session, token, lock=True).account.id
-            self._verify(session, owner, data.current_password)
-            # Related rows follow the Day 16 graph. The owner lock serializes
-            # consent, binding, subscription and other account mutations.
-            list(session.scalars(select(TelegramBinding).where(TelegramBinding.user_id == owner)
-                                 .order_by(TelegramBinding.id).with_for_update()))
-            product_ids = select(NotificationOutbox.product_id).where(NotificationOutbox.recipient_id == owner,
-                NotificationOutbox.channel.in_(['EMAIL', 'TELEGRAM']), NotificationOutbox.state.in_(['PENDING', 'RETRY']))
-            list(session.scalars(select(Product).where(Product.id.in_(product_ids)).order_by(Product.id).with_for_update()))
-            jobs = session.scalars(select(NotificationOutbox).where(NotificationOutbox.recipient_id == owner,
-                NotificationOutbox.channel.in_(['EMAIL', 'TELEGRAM']), NotificationOutbox.state.in_(['PENDING', 'RETRY']))
-                .order_by(NotificationOutbox.id).with_for_update().execution_options(populate_existing=True)).all()
-            now = session.scalar(select(func.clock_timestamp()))
-            session.get(User, owner).status = AccountStatus.DISABLED
-            self._revoke_all(session, owner)
-            for job in jobs:
-                cancel_work(session, job, now)
-            challenge = session.get(TelegramLinkChallenge, owner)
-            if challenge is not None and challenge.state == 'PENDING':
-                challenge.state = 'CANCELED'

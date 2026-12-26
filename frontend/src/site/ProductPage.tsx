@@ -56,7 +56,7 @@ function Remove({ product }: { product: Product }) {
 /** Products whose first check was started from this page, so that coming back does not start another. */
 const started = new Set<string>();
 function Open({ product: saved }: { product: Product }) {
-  const { demo, sample, base, change, check, history, lines: read } = useStore();
+  const { demo, sample, base, change, check, history, lines: read, reload } = useStore();
   const [draft, setDraft] = useState<number | null>(null), [undo, setUndo] = useState<{ value: number | null } | null>(null), [points, setPoints] = useState<Point[] | null>(null), [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState(''), [graphError, setGraphError] = useState(''), [checking, setChecking] = useState(false), [moved, setMoved] = useState(false), [status, setStatus] = useState('');
   const more = useDetails(saved);
@@ -87,10 +87,12 @@ function Open({ product: saved }: { product: Product }) {
   }
   function back() { const value = undo!.value; setUndo(null); aim(value, value); }
   async function look() {
-    setChecking(true); setError(''); setStatus(`Checking the price on ${places}. This can take a minute.`);
+    setChecking(true); setError(''); setStatus(unread ? 'Getting its photo, name and price. This usually takes a few seconds.' : `Checking the price on ${places}. This can take a minute.`);
+    const longer = window.setTimeout(() => { if (unread) setStatus(`${places} needs longer than usual. This can take a minute.`); }, 12_000);
+    const slow = window.setTimeout(() => setStatus('The shop is slow to answer. This can take a few more minutes. You can leave this page, and the price is saved when it comes.'), 60_000);
     try { const next = await check(saved.id); setStatus(next.price !== null && next.available ? `Checked. It is ${inr(next.price)}${atShop(next)}.` : `Checked. It is sold out${paired ? ' at both shops' : ''}.`); }
     catch (failure) { setStatus(''); setError(message(failure)); }
-    finally { setChecking(false); }
+    finally { window.clearTimeout(longer); window.clearTimeout(slow); setChecking(false); }
   }
   // A product nobody has checked yet gets its first price straight away, not at the next round.
   const unread = !demo && saved.checked_at === null && saved.failed_checks === 0;
@@ -100,28 +102,36 @@ function Open({ product: saved }: { product: Product }) {
     void look();
     // Only the arrival on an unread product matters here.
   }, [unread, saved.id]);
+  // Its photo without the background is ready a few minutes after that first check. The page asks for it, and stops when it does not come.
+  const cutting = started.has(saved.id) && saved.image_url !== null && saved.cutout === null;
+  useEffect(() => {
+    if (!cutting) return;
+    let left = 100;
+    const timer = window.setInterval(() => { if (left-- > 0) { if (document.visibilityState === 'visible') reload(); } else window.clearInterval(timer); }, 6_000);
+    return () => window.clearInterval(timer);
+  }, [cutting, reload]);
   const bare = product.price === null, traced = bare && points?.some(point => point.price !== null);
   return <><Field tone={now.tone} as="div" className={'one' + (bare && !traced ? ' one-bare' : '') + (moved ? ' moved' : '') + (checking ? ' one-checking' : '')}>
       <Header demo={demo} current="products" />
       <main id="main" className="one-main">
         <div className="one-title"><div className="one-ways"><a className="back" href={base}>All products</a><button className="back text-button" onClick={() => { own.current?.scrollIntoView({ behavior: calm() ? 'instant' : 'smooth', block: 'start' }); own.current?.querySelector('h2')?.focus({ preventScroll: true }); }}>Your settings</button></div><h1 tabIndex={-1}>{shortName(product)}</h1></div>
         <p className="one-answer" aria-live="polite"><AnswerWords product={product} /></p>
-        <div className="one-photo" data-answer={now.tone} style={{ transform: lift(product) }} {...lean}><Photo product={product} /></div>
+        <div className="one-photo" data-answer={now.tone} style={{ transform: lift(product) }} {...lean}><Photo product={product} whole={!demo} cut={product.cutout} /></div>
         <p className="one-detail">{now.detail}{paired && ' ' + verdict(product.shops).short}</p>
         <div className="one-stage">{traced ? <Trace points={points!} /> : <Stage product={product} saved={saved.target} points={points ?? (graphError ? [] : null)} onTarget={value => aim(value)} sample={sample} />}</div>
         <div className="one-tools"><TargetAmount target={product.target} onTarget={value => aim(value)} />
           <div className="actions"><a className="button" href={product.url} target="_blank" rel="noreferrer">Open on {shopOf(product.asin)}</a>{!demo && <button className="button button-line" disabled={checking} onClick={() => void look()}>{checking ? 'Checking…' : 'Check now'}</button>}</div>
-          <div className="one-status">{error ? <Notice tone="error">{error}</Notice> : <p role="status">{status || (product.checked_at === null ? 'Not checked yet.' : sample ? `Price read on ${demoDate}.` : `Checked ${ago(product.checked_at)}.${product.failed_checks ? ' The last try didn’t work, so this may be a little old.' : ''}${saved.stopped ? ' Automatic checks have stopped.' : ''}`)}{!status && graphError && points === null && ' The price history didn’t load. Reload the page to try again.'}{undo && !error && <> <button className="text-button" onClick={back}>Undo</button></>}</p>}</div></div>
+          <div className="one-status">{error ? <Notice tone="error">{error}</Notice> : <p role="status">{status || (product.checked_at === null ? product.wrong_link ? 'Open it, choose the product you want, and add the link of that page. This one is no longer checked by itself.' : product.failed_checks ? 'The last try didn’t work.' : 'Not checked yet.' : sample ? `Price read on ${demoDate}.` : `Checked ${ago(product.checked_at)}.${product.failed_checks ? ' The last try didn’t work, so this may be a little old.' : ''}${saved.stopped ? ' Automatic checks have stopped.' : ''}`)}{!status && graphError && points === null && ' The price history didn’t load. Reload the page to try again.'}{undo && !error && <> <button className="text-button" onClick={back}>Undo</button></>}</p>}</div></div>
       </main>
       {bare && !traced && <Ground line={product.checked_at === null ? 'draw' : 'cut'} />}
     </Field>
-    {saved.stopped && <section className="nudge"><p><strong>This price is no longer checked by itself.</strong> No message can reach you, so checks stopped after 7 days. Connect Telegram or turn on email, and they start again.</p><a className="button" href="#/settings">Open Settings</a></section>}
+    {saved.stopped && !saved.wrong_link && <section className="nudge"><p><strong>This price is no longer checked by itself.</strong> No message can reach you, so checks stopped after 7 days. Connect Telegram or turn on email, and they start again.</p><a className="button" href="#/settings">Open Settings</a></section>}
     {(paired || !demo && saved.checked_at !== null) && <Compare product={saved} lines={lines} fixed={demo} sample={sample} />}
     {more?.found && <GoodPriceSection product={product} found={more.found} onTarget={value => aim(value)} />}
-    {(points === null || points.length > 1) && <section className="past wrap"><h2>Every price so far.</h2>{points ? <PriceGraph points={points} lines={paired ? lines : []} target={product.target} name={shortName(product)} sample={sample} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{sample && <p className="small">This history is a sample.</p>}</section>}
+    {(points === null || points.length > 1) && <section className="past wrap"><h2>Price history</h2>{points ? <PriceGraph points={points} lines={paired ? lines : []} target={product.target} name={shortName(product)} sample={sample} /> : graphError ? <Notice tone="error">{graphError}</Notice> : <p role="status">Loading the history…</p>}{sample && <p className="small">This history is a sample.</p>}</section>}
     <section className="own wrap" ref={own}><h2 tabIndex={-1}>Your settings</h2><div className="own-parts">{!demo && product.price !== null && <Buy product={product} />}<Pin key={codesOf(product).join()} product={product} /><Messages product={product} />{!demo && <Share product={product} />}</div>
       <div className="own-end">{product.target !== null && <button className="text-button" onClick={() => aim(null)}>Remove the target</button>}<Remove product={product} /></div></section>
-    {more?.found ? <FullDetails product={product} found={more.found} /> : more?.error && <section className="full wrap"><Notice tone="error">{more.error}</Notice></section>}
+    {more?.found ? <FullDetails whole={!demo} product={product} found={more.found} /> : more?.error && <section className="full wrap"><Notice tone="error">{more.error}</Notice></section>}
     <Footer />
   </>;
 }
@@ -129,7 +139,7 @@ export function ProductPage({ id }: { id: string }) {
   const { list, error, demo, base, reload } = useStore();
   const product = list?.items.find(item => item.id === id), title = product ? shortName(product) : 'Product';
   // Two open tabs can be told apart.
-  useEffect(() => { document.title = title + ' | Stock Tracker'; }, [title]);
+  useEffect(() => { document.title = title + ' | BuyYet'; }, [title]);
   if (product) return <Open key={id} product={product} />;
   const head = <Header current="products" demo={demo} />;
   if (!list && !error) return <Waiting words="Loading the product." head={head} />;

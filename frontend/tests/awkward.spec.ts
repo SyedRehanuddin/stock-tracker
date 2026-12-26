@@ -24,6 +24,9 @@ const pictures: Record<string, Buffer | null> = {
   usual: block(300, 300, 200, 200), wide: block(600, 120, 580, 60), tall: block(120, 600, 60, 580), tiny: block(40, 40, 24, 24), coloured: block(300, 300, 150, 150, () => WHITE, [20, 90, 160, 255]),
   transparent: block(300, 300, 200, 200, () => DARK, [0, 0, 0, 0]), pale: block(300, 300, 220, 220, x => { const v = Math.round(250 - Math.abs(x - 150) / 4); return [v, v, v, 255]; }), missing: null,
 };
+/** The same photo without its background, as the server makes it. The last one is gone from the server. */
+const cutouts: Record<string, Buffer | null> = { tall: block(60, 580, 60, 580, () => DARK, [0, 0, 0, 0]), pale: block(220, 220, 180, 220, () => [250, 250, 250, 255], [0, 0, 0, 0]), coloured: null };
+const cutout = (image: string | null) => image && image in cutouts ? `/api/tracker/cutouts/${String(Object.keys(cutouts).indexOf(image)).padStart(22, '0')}.webp` : null;
 interface Case { name: string | null; price: string | null; target: string | null; image: string | null; history: number; available?: boolean | null; list?: string; lowest?: string; highest?: string; checked?: boolean }
 const cases: Case[] = [
   { name: 'Patriot Memory Viper Venom DDR5 RAM 32GB (2 x 16GB) 6000MHz CL30', price: '51599.00', target: '50999.00', image: 'wide', history: 1 },
@@ -35,12 +38,13 @@ const cases: Case[] = [
   { name: 'Phone', price: '100000.00', target: '99999.00', image: 'coloured', history: 3 },
   { name: 'Wall Clock', price: '450.00', target: '899999.00', image: 'transparent', history: 2 },
   { name: 'Desk Lamp', price: null, target: '700.00', image: 'usual', history: 0, available: null, checked: false },
-  { name: 'Steel Water Bottle', price: '1000.00', target: '1000.00', image: 'usual', history: 30, lowest: '100.00', highest: '1000.00' },
+  // This photo has a cut-out for the demo. In an account it must look like every other product.
+  { name: 'Steel Water Bottle', price: '1000.00', target: '1000.00', image: '61wdrz1rzKL', history: 30, lowest: '100.00', highest: '1000.00' },
 ];
 const now = Date.parse('2026-12-23T10:00:00Z');
 /** The code in the address of a public page. */
 const link = (n: number) => String(n).padStart(22, 'aB3');
-const row = (item: Case, n: number) => ({ id: uuid(n), asin: 'B0TEST' + String(n).padStart(4, '0'), url: '', name: item.name, image_url: item.image && `${photos}${item.image}.png`, price: item.price, list_price: item.list ?? null, available: item.available === undefined ? true : item.available,
+const row = (item: Case, n: number) => ({ id: uuid(n), asin: 'B0TEST' + String(n).padStart(4, '0'), url: '', name: item.name, image_url: item.image && `${photos}${item.image}.png`, cutout: cutout(item.image), price: item.price, list_price: item.list ?? null, available: item.available === undefined ? true : item.available,
   rating: 4.3, ratings_count: 1234567, checked_at: item.checked === false ? null : new Date(now).toISOString(), failed_checks: n % 2, lowest: item.lowest ?? item.price, highest: item.highest ?? item.price, pin: null, target: item.target, share: n % 2 ? link(n) : null });
 const past = (item: Case) => Array.from({ length: item.history }, (_, k) => ({ checked_at: new Date(now - (item.history - 1 - k) * 6 * 3600_000).toISOString(), price: item.price === null ? null : k === item.history - 1 ? item.price : Math.floor(k / Math.max(1, item.history / 20)) % 3 ? item.highest ?? item.price : item.lowest ?? item.price, available: item.price !== null }));
 
@@ -65,6 +69,7 @@ async function serve(page: Page, baseURL: string, shown: Case[], linked = true) 
     const url = new URL(route.request().url()), path = url.pathname, reply = (json: unknown, status = 200) => route.fulfill({ status, json });
     if (!path.startsWith('/api/')) { const file = await fetch(baseURL + path + url.search); return route.fulfill({ status: file.status, contentType: file.headers.get('content-type') ?? undefined, body: Buffer.from(await file.arrayBuffer()) }); }
     if (path.startsWith('/api/tracker/shared/')) { const n = cases.findIndex((_, k) => path.endsWith(link(k + 1))) + 1; return n ? reply({ product: row(cases[n - 1], n), points: past(cases[n - 1]), details: { ...more(n, cases[n - 1]), delivery: [], options: [] } }) : reply({ detail: 'x' }, 404); }
+    if (path.startsWith('/api/tracker/cutouts/')) { const body = Object.values(cutouts)[Number(path.slice(-6, -5))]; return body ? route.fulfill({ contentType: 'image/png', body }) : reply({}, 404); }
     if (path.endsWith('/csrf')) return reply({ csrf_token: 'x' });
     if (path === '/api/auth/me') return reply({ id: uuid(99), email: 'a.very.long.address.that.somebody.really.uses.every.day@mail.department.example.com', role: 'MEMBER', status: 'ACTIVE', created_at: '2026-10-19T10:00:00Z' });
     if (path === '/api/auth/sessions') return reply({ items: [1, 2].map(n => ({ id: uuid(n), created_at: '2026-12-20T10:00:00Z', expires_at: '2027-01-20T10:00:00Z', revoked_at: null, current: n === 1, status: 'ACTIVE' })), next_cursor: null });
@@ -92,9 +97,17 @@ async function faults(page: Page): Promise<string[]> {
     const put = (name: string, element: Element, l: number, t: number, r: number, b: number) => { if (r - l > 1 && b - t > 1) boxes.push({ name, element, l, r, t: t + scrollY, b: b + scrollY }); };
     document.querySelectorAll(solid).forEach(element => { if (seen(element)) { const box = element.getBoundingClientRect(); put(element.className || element.tagName, element, box.left, box.top, box.right, box.bottom); } });
     document.querySelectorAll('.photo').forEach(element => {
-      const outer = element.getBoundingClientRect(), art = element.querySelector('canvas'), box = (art ?? element).getBoundingClientRect(), ratio = art ? art.width / art.height : box.width / box.height;
-      const w = Math.min(box.width, box.height * ratio), h = w / ratio, x = box.left + box.width / 2, y = box.top + box.height / 2;
-      if (seen(element)) { if (outer.width < 30 || outer.height < 30) found.push(`a photo has only ${Math.round(outer.width)} by ${Math.round(outer.height)}`); if (w > outer.width + 1 || h > outer.height + 1) found.push(`a photo of ${Math.round(w)} by ${Math.round(h)} spills out of its place of ${Math.round(outer.width)} by ${Math.round(outer.height)}`); put('photo', element, x - w / 2, y - h / 2, x + w / 2, y + h / 2); }
+      // The whole photo stands in its place, in its own shape. In a list it stands on the colour, or is a small card there while it still has its background.
+      const place = element.getBoundingClientRect(), holder = element.querySelector('.photo-holder') as HTMLElement, inside = holder.firstElementChild as HTMLImageElement, box = holder.getBoundingClientRect(), size = `${Math.round(box.width)} by ${Math.round(box.height)}`;
+      if (!seen(element)) return;
+      if (Math.max(holder.offsetWidth, holder.offsetHeight) < 28) found.push(`a photo has only ${size}`);
+      if (box.width > place.width + 1 || box.height > place.height + 1) found.push(`a photo of ${size} spills out of its place of ${Math.round(place.width)} by ${Math.round(place.height)}`);
+      if (inside.naturalWidth && Math.abs(holder.offsetWidth - holder.offsetHeight * inside.naturalWidth / inside.naturalHeight) > 2 + inside.naturalWidth / inside.naturalHeight) found.push(`a photo of ${inside.naturalWidth} by ${inside.naturalHeight} is shown as ${size}`);
+      const side = element.matches('.photo-paper');
+      if ((side ? [holder, inside] : [element, holder, inside]).some(part => getComputedStyle(part).backgroundColor !== 'rgba(0, 0, 0, 0)' || getComputedStyle(part).borderWidth !== '0px' || getComputedStyle(part).padding !== '0px')) found.push('something was added around a photo');
+      const colourful = element.closest('.strip-answer, .news-photo, .bought-photo')?.getBoundingClientRect();
+      if (colourful && Math.min(place.top - colourful.top, colourful.bottom - place.bottom, place.left - colourful.left, colourful.right - place.right) < 7) found.push('a photo touches the end of its colour');
+      put('photo', element, box.left, box.top, box.right, box.bottom);
     });
     const colour = (text: string) => { const values = (text.match(/[\d.]+/g) ?? []).map(Number); return values.length < 4 ? [...values, 1] : values; };
     const bright = (c: number[]) => c.slice(0, 3).map(v => v / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
@@ -153,13 +166,16 @@ async function everyPage(page: Page, baseURL: string, label: string) {
     await expect(page.locator('.stage-wait')).toHaveCount(0);
     await expect(page.locator('.worth-words')).toBeVisible();
     await page.evaluate(() => document.querySelectorAll('.full details').forEach(part => { (part as HTMLDetailsElement).open = true; }));
-    // A photo on a coloured background stays whole on a white card. Only a missing photo gets a drawing.
-    await expect(page.locator('.one-photo .photo')).toHaveClass(new RegExp('photo-' + ({ missing: 'failed', pale: 'clean', coloured: 'plain', transparent: 'plain' }[item.image ?? 'missing'] ?? 'clean')));
+    // Only a missing photo gets a drawing.
+    await expect(page.locator('.one-photo .photo')).toHaveClass((item.image ?? 'missing') === 'missing' ? /photo-failed/ : /photo-ready/);
+    // Without its background where there is a cut-out that loads, and otherwise the whole photo on its card.
+    await expect(page.locator('.one-photo .photo')).toHaveClass(item.image && cutouts[item.image] ? /photo-free/ : /photo-paper/);
     await look(page, `${label} product ${n + 1} ${item.name?.slice(0, 12) ?? 'no name'}`, wrong);
   }
   for (const [n, item] of cases.entries()) {
     await page.goto(`${secure}/p/${link(n + 1)}`);
     await expect(page.locator('.shared h1')).toBeVisible();
+    await expect(page.locator('.one-photo .photo')).toHaveClass(item.image && cutouts[item.image] ? /photo-free/ : /photo-paper/);
     // Before the first price there is nothing to judge.
     await expect(page.locator('.worth-words')).toHaveCount(row(item, n + 1).checked_at === null ? 0 : 1);
     await page.evaluate(() => document.querySelectorAll('details').forEach(part => { part.open = true; }));
@@ -183,7 +199,7 @@ async function everyPage(page: Page, baseURL: string, label: string) {
     if (hash.includes('login')) { await page.unrouteAll({ behavior: 'ignoreErrors' }); await serve(page, baseURL, []); await page.route('**/api/auth/me', route => route.fulfill({ status: 401, json: { detail: 'no' } })); }
     await page.goto('about:blank'); await page.goto(secure + hash);
     await expect(page.locator('h1')).toBeVisible();
-    if (hash === '/' || hash === '/#/home') { await expect(page.locator('.last')).toBeVisible(); await expect(page.locator('.photo:not(.photo-clean)')).toHaveCount(0); }
+    if (hash === '/' || hash === '/#/home') { await expect(page.locator('.last')).toBeVisible(); await expect(page.locator('.photo:not(.photo-ready)')).toHaveCount(0); }
     await look(page, `${label} ${hash}`, wrong);
     if (hash.includes('forgot')) {
       await page.getByLabel('Your account’s email').fill('a.very.long.address.that.somebody.really.uses.every.day@mail.department.example.com');
@@ -253,4 +269,40 @@ for (const [width, height] of [[390, 844], [1366, 768]] as const) test(`large te
   await page.setViewportSize({ width, height });
   await (await page.context().newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: 24, fixed: 20 } });
   await everyPage(page, baseURL!, `large ${width}`);
+});
+
+for (const [width, height] of [[390, 844], [1512, 777]] as const) test(`a photo stays on its place while it moves, ${width} by ${height}`, async ({ page, baseURL }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width, height });
+  await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' });
+  await serve(page, baseURL!, cases);
+  const settle = () => page.evaluate(() => document.getAnimations().forEach(move => { try { move.finish(); } catch { move.cancel(); } }));
+  const hold = (at: number) => page.evaluate(time => { const moves = document.getAnimations(); moves.forEach(move => { move.pause(); move.currentTime = time; }); return moves.length; }, at);
+  await page.goto(secure + '/#/products');
+  await expect(page.locator('.strip')).toHaveCount(cases.length);
+  // Directly on the colour where there is a cut-out, and otherwise the whole photo on a small card.
+  await expect(page.locator('.strip-answer .photo-free')).toHaveCount(cases.filter(item => item.image && cutouts[item.image]).length);
+  for (const strip of await page.locator('.strip').all()) {
+    await strip.scrollIntoViewIfNeeded(); await page.mouse.move(1, 1);
+    await expect(strip.locator('.photo-waiting')).toHaveCount(0);
+    await page.waitForTimeout(500); await settle();
+    // The words on the colour must be the same picture before and during the movement.
+    const card = (await strip.locator('.strip-answer').boundingBox())!, side = (await strip.locator('.photo').boundingBox())!, left = side.x < card.x + card.width / 2;
+    // Without the round corners at its end, where the row behind the card changes its colour.
+    const clip = left ? { x: side.x + side.width + 14, y: card.y + 1, width: card.x + card.width - side.x - side.width - 30, height: card.height - 2 } : { x: card.x + 16, y: card.y + 1, width: side.x - card.x - 24, height: card.height - 2 };
+    const before = await page.screenshot({ clip });
+    await strip.hover();
+    expect(await hold(190)).toBeGreaterThan(0);
+    expect((await page.screenshot({ clip })).equals(before), await strip.innerText()).toBe(true);
+    await settle();
+  }
+  // On the page of one product the place moves with its photo, never the photo alone.
+  await page.goto(secure + '/#/products/' + uuid(10));
+  await expect(page.locator('.one-photo .photo-ready')).toBeVisible();
+  for (const target of ['1100', '960', '400']) {
+    await page.locator('.amount-box input').fill(target); await page.locator('.amount-box input').press('Enter');
+    await expect.poll(() => page.evaluate(() => document.getAnimations().map(move => (move.effect as KeyframeEffect).target).filter(part => part?.closest('.one-photo')).map(part => part!.classList.contains('photo-holder') || part!.tagName === 'IMG' ? 'inside' : 'place'))).toContain('place');
+    expect(await page.evaluate(() => document.getAnimations().some(move => (move.effect as KeyframeEffect).target?.matches('.one-photo .photo-holder')))).toBe(false);
+    await page.waitForTimeout(1000);
+  }
 });

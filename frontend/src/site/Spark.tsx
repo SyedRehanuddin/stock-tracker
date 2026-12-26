@@ -19,14 +19,14 @@ export function sparkLine(points: Point[], target: number | null) {
   const x = (point: Point) => span ? (Date.parse(point.checked_at) - begin) / span * 100 : 100;
   const y = (amount: number) => top === floor ? HEIGHT / 2 : PAD + (top - amount) / (top - floor) * (HEIGHT - 2 * PAD);
   // A price stays until the next check says otherwise. While it is sold out there is no line.
-  let path = '', open = false;
+  let path = '', open = false, height = 0, end: [number, number] = [0, 0];
   for (const point of points) {
     const at = x(point).toFixed(2);
-    if (point.price === null) { if (open) path += `H${at}`; open = false; continue; }
+    if (point.price === null) { if (open) { path += `H${at}`; end = [x(point), height]; } open = false; continue; }
     path += open ? `H${at}V${y(point.price).toFixed(1)}` : `M${at} ${y(point.price).toFixed(1)}`;
-    open = true;
+    height = y(point.price); open = true;
   }
-  return { path, goal: near ? y(target) : null, now: open ? y(points.at(-1)!.price!) : null, busy: known.filter((amount, index) => index > 0 && amount !== known[index - 1]).length > 60 };
+  return { path, goal: near ? y(target) : null, now: open ? height : null, /** Where the line stopped, when it is sold out now. */ stopped: open ? null : end, busy: known.filter((amount, index) => index > 0 && amount !== known[index - 1]).length > 60 };
 }
 /** A small price history for lists. The words under it say what it shows, so the drawing itself is hidden from screen readers. */
 export function Spark({ product, load, sample = false }: { product: Product; load: (id: string, signal: AbortSignal) => Promise<Point[]>; sample?: boolean }) {
@@ -46,6 +46,7 @@ export function Spark({ product, load, sample = false }: { product: Product; loa
         <path className={line.busy ? 'spark-busy' : undefined} d={line.path} />
       </svg>
       {line.now !== null && <span className="spark-now" style={{ top: line.now }} />}
+      {line.stopped && <span className="spark-now spark-stopped" style={{ left: `calc(${line.stopped[0]}% - 5px)`, top: line.stopped[1] }} />}
     </span>
     <span className="spark-words"><span>{sample ? 'Sample prices' : `Since ${day(points[0].checked_at)}`}</span> <span>{product.price === null && last !== undefined ? `Last price ${inr(last)}` : movement(product)}</span></span>
   </span>;

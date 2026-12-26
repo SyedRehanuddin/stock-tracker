@@ -231,18 +231,17 @@ def test_private_configuration_is_lazy_and_errors_are_redacted(monkeypatch):
 
 
 @pytest.mark.parametrize('path', ['/api/auth/logout', '/api/auth/logout-all',
-                                  '/api/auth/change-password', '/api/auth/deactivate', '/api/auth/delete-account'])
+                                  '/api/auth/change-password', '/api/auth/delete-account'])
 def test_successful_security_invalidation_clears_cookie(browser, monkeypatch, path):
     from backend.app.auth.account import AccountSecurityService
     client, _ = browser
     client.cookies.set(SESSION, TOKEN, domain='localhost.local', path='/')
     csrf = bootstrap(client)
-    for name in ('logout_all', 'change_password', 'deactivate'):
+    for name in ('logout_all', 'change_password'):
         monkeypatch.setattr(AccountSecurityService, name, lambda *args: None)
     monkeypatch.setattr('backend.app.auth.routes.erase', lambda *args: None)
     payload = {'current_password': 'fictional-password'}
     if path.endswith('change-password'): payload['new_password'] = 'fictional-new-password'
-    if path.endswith('deactivate'): payload['confirmation'] = 'DEACTIVATE'
     if path.endswith('delete-account'): payload['confirmation'] = 'DELETE'
     response = client.post(path, json=payload if not path.endswith('/logout') else None,
                            headers=headers(csrf))

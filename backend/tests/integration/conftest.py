@@ -1,6 +1,5 @@
 """Guarded connections; outer transactions keep fictional data isolated."""
 from dataclasses import dataclass,field
-from datetime import UTC,datetime
 from uuid import uuid4
 
 import pytest

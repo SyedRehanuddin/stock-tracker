@@ -109,11 +109,13 @@ async def browser_security(request, call_next):
         response = await call_next(request)
     except AuthFailure as error:
         response = JSONResponse(status_code=error.status, content={'detail': error.detail}, headers=error.headers)
-    if request.url.path.startswith('/api/'):
+    # A cut-out is the one public thing here, and its address changes with its content.
+    kept = request.url.path.startswith('/api/tracker/cutouts/') and request.method == 'GET' and response.status_code == 200
+    if request.url.path.startswith('/api/') and not kept:
         response.headers['Cache-Control'] = 'no-store'
         response.headers['Pragma'] = 'no-cache'
     invalidation = request.url.path in {'/api/auth/logout', '/api/auth/logout-all',
-        '/api/auth/change-password', '/api/auth/deactivate', '/api/auth/delete-account'} and 200 <= response.status_code < 300
+        '/api/auth/change-password', '/api/auth/delete-account'} and 200 <= response.status_code < 300
     if SESSION_COOKIE in request.cookies and (response.status_code == 401 or invalidation):
         clear_cookies(response)
     return response

@@ -5,11 +5,12 @@ from io import BytesIO
 from types import SimpleNamespace
 from uuid import uuid4
 
+import httpx2
 from PIL import Image
 import pytest
 
 from backend.app.auth.service import AuthFailure
-from backend.app.tracker import cards, chart, checker
+from backend.app.tracker import cards, chart, checker, telegram
 from backend.app.tracker.bot import amount
 from backend.app.tracker.routes import product_code
 
@@ -19,7 +20,7 @@ NOW = datetime(2026, 12, 24, 0, 5, tzinfo=UTC)
 def product(**more):
     return SimpleNamespace(**{'id': uuid4(), 'shops': [], 'asin': 'B0TESTAAA1', 'url': 'https://www.amazon.in/dp/B0TESTAAA1', 'name': 'Buds 4 Pro | 55dB',
         'image_url': None, 'price': D('4599'), 'list_price': None, 'available': True, 'rating': None, 'checked_at': NOW, 'failed_checks': 0,
-        'lowest': D('4599'), 'highest': D('4599'), 'pin': None, 'target': D('4099'), 'paused': False} | more)
+        'lowest': D('4599'), 'highest': D('4599'), 'pin': None, 'target': D('4099'), 'paused': False, 'wrong_link': False} | more)
 
 
 def test_amounts_are_written_the_indian_way():
@@ -53,7 +54,7 @@ def test_other_addresses_are_not_products(text):
     ({'available': False}, 'Sold out.'), ({'checked_at': None, 'price': None, 'lowest': None, 'highest': None}, 'Checking.')])
 def test_every_state_has_the_websites_answer_and_a_card(more, words):
     p = product(**more)
-    assert f'<b>{words}</b>' in cards.product(p).text and words in cards.products([p], 5, 'https://x').text
+    assert f'<b>{words}</b>' in cards.product(p).text and words in cards.products([p], 5).text
     cards.target(p), cards.pin(p), cards.remove(p)
 
 
@@ -72,6 +73,14 @@ def test_a_chart_needs_two_checks_and_one_price():
     for prices in ((4999, 4599), (None, 5, None, 5), ('0.01', 99999999), (500,) * 1500):
         image = Image.open(BytesIO(chart.draw(product(name='बड्स Buds'), points(*prices))))
         assert image.size == (1200, 1000) and image.format == 'PNG'
+
+
+@pytest.mark.parametrize('family', [chart.READ, chart.POSTER])
+def test_the_fonts_have_every_sign_the_pictures_need(family):
+    pen = chart.Pen(Image.new('RGB', (9, 9)))
+    for file, signs in (('latin', 'Az09,.:%–—’‘“”é'), ('latin-ext', '₹')):
+        font = pen.font(file, 40, 900, family)
+        assert all(bytes(font.getmask(c)) != bytes(font.getmask('\uffff')) for c in signs)
 
 
 def pressed(card):
@@ -101,10 +110,12 @@ def test_targets_far_below_every_price_are_not_offered():
     assert '20% less' not in str(pressed(cards.target(product(), good()))) and '20% less' in str(pressed(cards.target(product())))
 
 
-def test_two_colours_keep_different_names_on_short_buttons():
-    names = [f'Apple iPhone 17 256GB Storage Smartphone | 5G ({colour})' for colour in ('Black', 'Mist Blue')]
-    first, second = [pressed(cards.products([product(name=name)], 5, 'https://x'))[0] for name in names]
-    assert first.endswith('…, Black') and second.endswith('…, Mist Blue') and max(len(first), len(second)) <= cards.BUTTON + 3
+def test_a_list_names_each_product_once_with_its_number():
+    items = [product(name=f'Apple iPhone 17 256GB Storage Smartphone | 5G ({colour})', price=price) for colour, price in (('Black', D('4000')), ('Mist Blue', D('4599')))]
+    card = cards.products(items, 5)
+    assert '<b>1. Apple iPhone 17 256GB Storage Smartphone, Black</b>' in card.text and '<b>2. Apple iPhone 17 256GB Storage Smartphone, Mist Blue</b>' in card.text
+    assert [(b['text'], b['style']) for b in card.buttons[0]] == [('1', 'success'), ('2', 'primary')]  # Green: buy it today.
+    assert pressed(cards.products(items[:1], 5))[0] == 'Open it' and [len(row) for row in cards.products(items * 6, 20).buttons[:3]] == [5, 5, 2]
     assert cards.short_name('Buds (Pack of 2, Black)', 'B0TESTAAA1') == 'Buds'
 
 
@@ -113,6 +124,7 @@ def test_what_just_happened_is_said_first_and_leaves_no_gap():
     for more in ({}, {'checked_at': None, 'price': None, 'failed_checks': 1}, {'available': False, 'paused': True}):
         assert '\n\n\n' not in cards.product(product(**more), None, 'x').text
     assert 'No price yet.' in cards.product(product(checked_at=None, price=None, failed_checks=1)).text
+    assert 'Wrong link.' in cards.product(product(checked_at=None, price=None, failed_checks=1, wrong_link=True)).text
     assert 'You get a message' not in cards.product(product(available=False, paused=True)).text
 
 
@@ -138,11 +150,11 @@ def test_the_weekly_summary_starts_with_what_there_is_to_buy():
 def test_the_list_starts_with_what_is_closest_to_buying():
     kinds = [product(available=False), product(target=None), product(), product(price=D('4000'))]
     assert sorted(kinds, key=cards.closeness) == kinds[::-1]
-    assert 'All 5 places are used' in cards.products(kinds + kinds[:1], 5, 'https://x').text
+    assert 'All 5 places are used' in cards.products(kinds + kinds[:1], 5).text
 
 
 @pytest.mark.parametrize('before, after, words', [({}, {}, 'still the same'), ({'price': D('4799')}, {}, '₹200 less than at the last check.'),
-    ({'available': False}, {}, 'back in stock'), ({}, {'available': False}, 'It sold out'), ({'checked_at': None, 'price': None}, {}, 'From now on')])
+    ({'available': False}, {}, 'back in stock'), ({}, {'available': False}, 'It sold out'), ({'checked_at': None, 'price': None}, {}, 'two to four times a day')])
 def test_a_check_says_what_it_found(before, after, words):
     assert words in cards.checked(product(**before), product(**after))
 
@@ -165,7 +177,7 @@ def test_an_alert_about_something_bought_has_its_photo_and_no_dead_buttons():
     message = 'Cheaper than you paid\nBuds 4 Pro | 55dB\nPrice: ₹4,099.00\nYou paid: ₹4,599.00\nIf you can still return it.\nhttps://www.amazon.in/dp/B0TESTAAA1'
     card = cards.alert(message, None, product(image_url='https://m.media-amazon.com/images/I/a.jpg'), D('4099'), None)
     assert card.text.startswith('<b>Cheaper than you paid: ₹4,099</b>\nBuds 4 Pro\n') and card.photo
-    assert pressed(card) == ['Open on Amazon', 'What you bought']
+    assert pressed(card) == ['Open on Amazon', 'Bought']
 
 
 @pytest.mark.parametrize('reason, headline', [('At or below your target price', 'Buy it'), ('Back in stock', 'Back in stock'),
@@ -177,3 +189,17 @@ def test_the_price_joins_the_headline_only_in_the_chat(reason, headline):
     assert saved.split('\n')[:3] == [reason, 'Buds 4 Pro', 'Price: ₹4,099.00']
     first = cards.alert(saved, SimpleNamespace(id=uuid4()), product(), None, None).text.split('\n')[0]
     assert f'<b>{headline}: ₹4,099</b>' in first
+
+
+def test_a_flipkart_photo_gets_a_wide_white_page():
+    def served(content):
+        return httpx2.Client(transport=httpx2.MockTransport(lambda _: httpx2.Response(200, content=content)))
+    out = BytesIO()
+    Image.new('RGB', (416, 416), 'red').save(out, 'JPEG')
+    address = 'https://rukminim2.flixcart.com/image/a.jpeg'
+    with served(out.getvalue()) as client, served(b'no picture') as broken:
+        page = Image.open(BytesIO(telegram.wide(client, address)))
+        assert page.size == (800, 360) and page.getpixel((10, 180)) == (255, 255, 255) and page.getpixel((400, 180))[0] > 240 > page.getpixel((400, 180))[1]
+        assert telegram.wide(broken, address) == address
+        for same in (None, b'png', 'https://m.media-amazon.com/images/I/a.jpg'):
+            assert telegram.wide(client, same) is same

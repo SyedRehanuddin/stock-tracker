@@ -14,5 +14,8 @@ email-validator==2.3.0
 # R4C-1 quarantined HTTPS foundation; same version already used by tests.
 httpx2==2.13.1
 
+# Checks the token GitHub signs for the cut-out workflow.
+PyJWT[crypto]==2.15.1
+
 # Draws the price chart the Telegram bot sends.
 pillow==13.0.0

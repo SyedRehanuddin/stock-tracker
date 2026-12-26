@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
 from ..database.models import User, AccountRole, AccountStatus

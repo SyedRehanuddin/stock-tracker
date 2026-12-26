@@ -1,14 +1,23 @@
 """Reject inherited libpq routing before engine construction or credential use."""
-import importlib
-
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.engine import URL
 
 from backend.app.database import session as database_session
 from backend.app.database.config import DatabaseConfigError, DatabaseSettings
-from backend.tests.test_operations import fictional_environment
 
 ROUTING = ('PGHOSTADDR', 'PGHOST', 'PGPORT', 'PGSERVICE', 'PGSERVICEFILE', 'PGSYSCONFDIR')
+
+
+def fictional_environment():
+    result={}
+    for key,database,role in [('DATABASE_URL','stocktracker_v2','stocktracker_app'),
+        ('TEST_DATABASE_URL','stocktracker_v2_test','stocktracker_app'),
+        ('MIGRATION_DATABASE_URL','stocktracker_v2','stocktracker_migrator'),
+        ('TEST_MIGRATION_DATABASE_URL','stocktracker_v2_test','stocktracker_migrator')]:
+        result[key]=URL.create('postgresql+psycopg',username=role,password='FICTIONAL_OPERATIONS_ONLY_42!',
+            host='127.0.0.1',port=5432,database=database).render_as_string(hide_password=False)
+    return result
 
 
 @pytest.fixture
@@ -44,29 +53,19 @@ def test_engine_rejects_routing_environment_before_construction(isolated_environ
 
 
 @pytest.mark.parametrize('key', ROUTING)
-@pytest.mark.parametrize('entry', ['scheduler', 'observation', 'email', 'delivery', 'migration', 'diagnostic', 'http'])
+@pytest.mark.parametrize('entry', ['migration', 'http'])
 def test_existing_entry_points_fail_before_engine_or_network(isolated_environment, monkeypatch, capsys, key, entry):
     reached = intercept_engine(monkeypatch)
     monkeypatch.setenv(key, 'FICTIONAL_ROUTING_OVERRIDE_DO_NOT_PRINT')
-    calls = {
-        'scheduler': ('backend.app.scheduler.worker', ['--target', 'test', '--once']),
-        'observation': ('backend.app.observations.check', ['--target', 'test', '--product-id', 'SIM-COMET-BEACON']),
-        'email': ('backend.app.email_delivery.cli', ['--target', 'test', '--mode', 'local-sink', '--confirm-fictional-test-data']),
-        'delivery': ('backend.app.notification_delivery.cli', ['inspect', '--target', 'test', '--mode', 'local-sink', '--confirm-fictional-test-data']),
-        'migration': ('backend.app.database.migrations', ['status', '--target', 'test']),
-    }
     if entry == 'http':
         from backend.app.main import create_app
         with TestClient(create_app()) as client:
-            response = client.get('/api/settings', headers={'Authorization': 'Bearer ' + 'A' * 43})
+            response = client.get('/api/auth/me', headers={'Authorization': 'Bearer ' + 'A' * 43})
         assert response.status_code == 503 and response.json() == {'detail': 'Authentication service unavailable.'}
         assert 'FICTIONAL_ROUTING_OVERRIDE' not in response.text
-    elif entry == 'diagnostic':
-        from backend.app.database.check import main
-        assert main() == 1
     else:
-        module, args = calls[entry]
-        assert importlib.import_module(module).main(args) == 1
+        from backend.app.database.migrations import main
+        assert main(['status', '--target', 'test']) == 1
     assert not reached, 'An existing entry point reached engine construction with unapproved routing.'
     output = capsys.readouterr()
     assert 'FICTIONAL_ROUTING_OVERRIDE' not in output.out + output.err

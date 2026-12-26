@@ -1,9 +1,10 @@
 /* A public page. The price takes the place of the answer, and gets smaller when it has more digits. */
-.shared .one-answer .answer { font-size: min(22cqi, 25svh, calc(150cqi / var(--letters))); }
+.shared .one-answer .answer { font-size: min(28cqi, 27svh, calc(210cqi / var(--letters))); }
+@media (min-width: 62.5em) { .shared .one-answer .answer { font-size: min(28svh, 14vw, calc(88vw / var(--letters))); } }
 .shared .one-main { padding-top: 10px; }
-.shared .one-tools { font-weight: 500; }
+.shared .one-tools { font-weight: 400; }
 .shared-worth > .worth { padding-top: 0; padding-bottom: clamp(72px, 9vw, 140px); }
-.last > p { max-width: 34em; font-size: 1.111rem; font-weight: 500; }
+.last > p { max-width: 34em; font-size: 1.111rem; font-weight: 400; }
 .top-shared .button { white-space: nowrap; }
 @media (max-width: 760px) { .top-shared { flex-wrap: wrap; gap: 6px; padding-block: 8px; } .top-shared .brand { gap: 9px; font-size: 1.056rem; } .top-shared .button { min-height: 44px; padding-inline: 13px; font-size: .944rem; } .shared .one-tools { align-items: flex-start; } .shared .one-tools .button { padding-inline: 26px; } }
 @media (max-width: 389px) { .top-shared .brand span { display: none; } }

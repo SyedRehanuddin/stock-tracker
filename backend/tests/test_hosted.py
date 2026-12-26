@@ -41,6 +41,13 @@ def test_pages_have_safe_headers_and_only_the_known_inline_script(pages):
     assert 'immutable' not in web.get('/assets/missing.js').headers['cache-control']
 
 
+def test_a_product_picture_is_sent_as_a_picture(pages, monkeypatch):
+    monkeypatch.setattr(hosted.mimetypes, '_db', hosted.mimetypes.MimeTypes(filenames=()))  # As on the server, without the list of this computer.
+    (pages / 'assets' / 'lego-1.webp').write_bytes(b'x')
+    _, web = client(pages)
+    assert web.get('/assets/lego-1.webp').headers['content-type'] == 'image/webp'
+
+
 def test_a_shared_link_to_the_site_has_a_picture_and_the_icons_are_served(pages):
     (pages / 'index.html').write_text('<head><title>x</title></head>')
     for name in ('cover.png', 'touch-icon.png', 'icon-192.png', 'favicon.svg'):
@@ -264,17 +271,36 @@ def test_the_bot_introduces_itself_once():
             about.update(json.loads(request.content))
         return httpx2.Response(200, json={'ok': True, 'result': dict(about) if method == 'getMyShortDescription' else True})
     with httpx2.Client(transport=httpx2.MockTransport(answer)) as web:
-        assert telegram.introduce(web, 't') and not telegram.introduce(web, 't')
+        assert telegram.introduce(web, 't', lambda: [7]) and not telegram.introduce(web, 't', lambda: 1 / 0)
+    cleared = [json.loads(content) for name, content in asked if name == 'deleteMyCommands']
+    assert {'scope': {'type': 'chat', 'chat_id': 7}, 'language_code': ''} in cleared and len(cleared) == 6
+    asked = [one for one in asked if one[0] != 'deleteMyCommands']
     names = [name for name, _ in asked]
-    assert names == ['getMyShortDescription', 'setMyDescription', 'setMyProfilePhoto', 'setMyShortDescription', 'getMyShortDescription']
-    assert b'\xff\xd8\xff' in asked[2][1] and b'attach://picture' in asked[2][1] and b'image/jpeg' in asked[2][1]
+    assert names == ['getMyShortDescription', 'setMyName', 'setMyDescription', 'setMyProfilePhoto', 'setMyShortDescription', 'getMyShortDescription']
+    assert json.loads(asked[1][1]) == {'name': 'BuyYet'}
+    assert b'\xff\xd8\xff' in asked[3][1] and b'attach://picture' in asked[3][1] and b'image/jpeg' in asked[3][1]
     assert len(telegram.DESCRIPTION) <= 512 and len(telegram.ABOUT) <= 120
     assert all(len(name) <= 32 and 3 <= len(words) <= 256 for name, words in telegram.COMMANDS)
 
 
+def test_the_old_address_only_sends_people_to_the_new_one(pages, monkeypatch):
+    for name in ('Runs', 'StayAwake', 'switch_bot', 'SharedEngine'):
+        monkeypatch.setattr(hosted, name, None)
+    app = hosted.create({'DATABASE_URL': DATABASE, 'BROWSER_CSRF_KEY': 'k' * 40, 'TRACKER_RUNS': 'on', 'STAY_AWAKE': 'on',
+                         'TELEGRAM_BOT': 'on', 'TELEGRAM_BOT_TOKEN': 't', 'MOVED_TO': 'https://new.example.com/'}, pages)
+    with TestClient(app, base_url=SITE, follow_redirects=False) as web:
+        assert web.get('/health').json() == {'status': 'moved'}
+        for path in ('/', '/p/abc', '/?a=1&b=%20x', '//evil.example', '/%0d%0aSet-Cookie:%20a=b'):
+            answer = web.get(SITE + path)
+            assert answer.status_code == 308 and answer.headers['cache-control'] == 'no-store'
+            assert answer.headers['location'].lower() == 'https://new.example.com' + path.lower() and 'set-cookie' not in answer.headers
+    with pytest.raises(ValueError):
+        hosted.create({'MOVED_TO': 'http://new.example.com'}, pages)
+
+
 def test_a_copy_without_the_setting_leaves_the_bot_alone(pages, monkeypatch):
     switched = []
-    monkeypatch.setattr(hosted, 'switch_bot', lambda *a: switched.append(a[0]['TELEGRAM_BOT']))
+    monkeypatch.setattr(hosted, 'switch_bot', lambda *a, chats: switched.append(a[0]['TELEGRAM_BOT']))
     client(pages, TELEGRAM_BOT_TOKEN='t')
     client(pages, TELEGRAM_BOT='on')
     sleep(.1)

@@ -8,10 +8,11 @@ from sqlalchemy.engine import Engine
 from backend.app.auth.account import AccountSecurityService
 from backend.app.auth.models import AuthSession
 from backend.app.database.models import User
-from backend.tests.integration.test_account_security_postgresql import account, watch, sensitive, PASSWORD, NEW_PASSWORD
-from backend.tests.integration.test_notification_races import wait_for_lock, observe_competing_statement
+from backend.tests.integration.accounts import NEW_PASSWORD, PASSWORD, account, wait_for_lock  # noqa: F401
 
 pytestmark = pytest.mark.db_integration
+PRODUCT = 'post', '/api/tracker/products', {'product': 'B0TESTAAA1'}
+PURCHASE = 'post', '/api/tracker/products/00000000-0000-4000-8000-000000000000/bought', {'paid': '950'}
 
 
 @contextmanager
@@ -39,11 +40,6 @@ def block_reauthentication(monkeypatch):
     return reached, release
 
 
-def login(w, password=PASSWORD):
-    return w.clients[0].post('/api/auth/login', json={
-        'email': f'fictional-watch-{w.users[0].hex}@example.com', 'password': password})
-
-
 @pytest.mark.parametrize('action', ['change-password', 'logout-all'])
 @pytest.mark.parametrize('login_first', [False, True])
 def test_login_and_bulk_invalidation_have_real_transaction_order(account, monkeypatch, action, login_first):
@@ -59,13 +55,13 @@ def test_login_and_bulk_invalidation_have_real_transaction_order(account, monkey
         monkeypatch.setattr(service, 'verify_password', held)
     else:
         reached, release = block_reauthentication(monkeypatch)
-    change = lambda: sensitive(w, action, **({'new_password': NEW_PASSWORD} if action == 'change-password' else {}))
+    change = lambda: w.sensitive(action, **({'new_password': NEW_PASSWORD} if action == 'change-password' else {}))
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(login if login_first else change, w) if login_first else pool.submit(change)
+        first = pool.submit(w.sign_in if login_first else change)
         try:
             assert reached.wait(8)
             with user_wait(w) as waiting:
-                second = pool.submit(change) if login_first else pool.submit(login, w)
+                second = pool.submit(change if login_first else w.sign_in)
                 waiting()
         finally: release.set()
         a, b = first.result(15), second.result(15)
@@ -82,28 +78,26 @@ def test_login_and_bulk_invalidation_have_real_transaction_order(account, monkey
 def test_two_concurrent_password_changes_cannot_keep_old_authorization(account, monkeypatch):
     w = account; reached, release = block_reauthentication(monkeypatch)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(sensitive, w, 'change-password', new_password=NEW_PASSWORD)
+        first = pool.submit(w.sensitive, 'change-password', new_password=NEW_PASSWORD)
         try:
             assert reached.wait(8)
             with user_wait(w) as waiting:
-                second = pool.submit(sensitive, w, 'change-password', new_password='Another fictional password 55!')
+                second = pool.submit(w.sensitive, 'change-password', new_password='Another fictional password 55!')
                 waiting()
         finally: release.set()
         assert first.result(15).status_code == 204
         assert second.result(15).status_code == 401
-    assert login(w, NEW_PASSWORD).status_code == 200
-    assert login(w, PASSWORD).status_code == 401
+    assert w.sign_in(NEW_PASSWORD).status_code == 200
+    assert w.sign_in().status_code == 401
 
 
-@pytest.mark.parametrize('operation', ['settings', 'tracking', 'telegram', 'revoke', 'logout'])
+@pytest.mark.parametrize('operation', ['product', 'purchase', 'revoke', 'logout'])
 def test_revocation_is_rechecked_after_user_lock_wait(account, operation):
     w = account
-    sid = w.add().json()['subscription_id']
     own = w.call('get', '/api/auth/sessions').json()['items'][0]['id']
     calls = {
-        'settings': lambda: w.call('patch', '/api/settings', json={'paused': True}),
-        'tracking': lambda: w.call('patch', '/api/watchlist/'+sid+'/tracking', json={'paused': True}),
-        'telegram': lambda: w.call('post', '/api/telegram/link/start', json={}),
+        'product': lambda: w.call(*PRODUCT[:2], json=PRODUCT[2]),
+        'purchase': lambda: w.call(*PURCHASE[:2], json=PURCHASE[2]),
         'revoke': lambda: w.call('delete', '/api/auth/sessions/'+own),
         'logout': lambda: w.call('post', '/api/auth/logout'),
     }
@@ -116,12 +110,9 @@ def test_revocation_is_rechecked_after_user_lock_wait(account, operation):
         assert pending.result(15).status_code == 401
 
 
-@pytest.mark.parametrize('operation', ['settings', 'tracking', 'telegram'])
-def test_account_disable_blocks_waiting_personal_mutations(account, operation):
-    w = account; sid = w.add().json()['subscription_id']
-    method, path, body = ('patch', '/api/settings', {'paused': True}) if operation == 'settings' else (
-        ('patch', '/api/watchlist/'+sid+'/tracking', {'paused': True}) if operation == 'tracking' else
-        ('post', '/api/telegram/link/start', {}))
+@pytest.mark.parametrize('method, path, body', [PRODUCT, PURCHASE])
+def test_account_disable_blocks_waiting_personal_mutations(account, method, path, body):
+    w = account
     with ThreadPoolExecutor(max_workers=1) as pool:
         with w.databases.application.begin() as c:
             c.execute(select(User.id).where(User.id == w.users[0]).with_for_update())

@@ -15,42 +15,60 @@ from sqlalchemy import CheckConstraint, MetaData, String, inspect, text
 from .base import Base
 from . import models  # Register declarations only.
 from ..auth import models as auth_models, recovery_models
-from ..quotas import controls as provider_controls
-from ..real_checks import one_shot_models,recurring_models
+from .old_tables import monitoring, one_shot
 from ..tracker import models as tracker_models
 from .config import DatabaseSettings
 from .session import build_engine
-from .schema_history import subscription_before_labels, attempts_before_progression, users_before_scheduler, products_before_scheduler, attempts_before_events, subscription_before_notifications, events_before_notifications, outbox_before_notifications
+from .schema_history import attempts_before_progression, users_before_scheduler, products_before_scheduler, attempts_before_events, subscription_before_notifications, events_before_notifications, outbox_before_notifications
 from .safety import DatabaseSafetyError, Target, assert_identity, hosted_database, verify_permissions
 from .schema_history import users_before_email,outbox_before_email,outbox_before_telegram,outbox_before_reliability
 from .schema_history import products_before_tracking, attempts_before_tracking
 
 ROOT = Path(__file__).resolve().parents[3]
 SCHEMA = 'stocktracker'
-REVISION = '20261225_0036'
-INITIAL_TABLES = {'users','products','user_subscriptions','stock_check_attempts','notification_outbox','user_settings'}
-PRE_EVENT_TABLES = INITIAL_TABLES | {'password_credentials','auth_sessions','auth_rate_limits'}
-PRE_EMAIL_TABLES = PRE_EVENT_TABLES | {'stock_events'}
-PRE_TELEGRAM_TABLES = PRE_EMAIL_TABLES | {'email_test_attempts'}
-PRE_RELIABILITY_TABLES = PRE_TELEGRAM_TABLES | {'telegram_link_challenges','telegram_bindings'}
-PRE_TRACKING_TABLES = PRE_RELIABILITY_TABLES | {'notification_delivery_attempts'}
-PRE_QUOTA_TABLES = PRE_TRACKING_TABLES | {'observation_streams'}
-PRE_JOB_TABLES = PRE_QUOTA_TABLES | {'provider_quota_windows','provider_quota_reservations'}
-PRE_EXECUTION_TABLES = PRE_JOB_TABLES | {'real_check_jobs'}
-PRE_ALERT_TABLES = PRE_EXECUTION_TABLES | {'real_check_beneficiaries'}
-PRE_PROVIDER_TABLES = PRE_ALERT_TABLES | {'tracking_alert_preferences', 'tracking_alert_decisions'}
-PRE_ONE_SHOT_TABLES = PRE_PROVIDER_TABLES | {'provider_execution_controls'}
-PRE_RECURRING_TABLES = PRE_ONE_SHOT_TABLES | {'clair_one_shot_authorizations'}
-PRE_RECOVERY_TABLES = PRE_RECURRING_TABLES | {'monitoring_grants','monitoring_grant_jobs'}
-PRE_TRACKER_TABLES = PRE_RECOVERY_TABLES | {'account_recovery_challenges','account_email_proofs'}
-PRE_DETAIL_TABLES = PRE_TRACKER_TABLES | {'tracker_items','tracker_prices','tracker_watches','tracker_alerts','tracker_telegram','tracker_usage'}
-PRE_BOT_TABLES = PRE_DETAIL_TABLES | {'tracker_details','tracker_facts'}
-PRE_MAIL_TABLES = PRE_BOT_TABLES | {'tracker_bot_updates'}
-PRE_CHOICE_TABLES = PRE_MAIL_TABLES | {'tracker_emails'}
-PRE_SHARE_TABLES = PRE_CHOICE_TABLES | {'tracker_choices'}
-PRE_PURCHASE_TABLES = PRE_SHARE_TABLES | {'tracker_shares'}
-TABLES = PRE_PURCHASE_TABLES | {'tracker_purchases'}
-REVISION_TABLES = {'20261017_0001':INITIAL_TABLES, **{r:PRE_EVENT_TABLES for r in ('20261017_0002','20261017_0003','20261017_0004','20261017_0005')}, '20261017_0006':PRE_EMAIL_TABLES, '20261017_0007':PRE_EMAIL_TABLES, '20261017_0008':PRE_TELEGRAM_TABLES, '20261017_0009':PRE_RELIABILITY_TABLES, '20261017_0010':PRE_TRACKING_TABLES, '20261020_0011':PRE_QUOTA_TABLES, '20261020_0012':PRE_JOB_TABLES, '20261021_0013':PRE_EXECUTION_TABLES, '20261021_0014':PRE_ALERT_TABLES, '20261021_0015':PRE_PROVIDER_TABLES, '20261023_0016':PRE_ONE_SHOT_TABLES, '20261023_0017':PRE_ONE_SHOT_TABLES, '20261024_0018':PRE_RECURRING_TABLES, '20261025_0019':PRE_RECURRING_TABLES, '20261025_0020':PRE_RECURRING_TABLES, '20261025_0021':PRE_RECURRING_TABLES, '20261027_0022':PRE_RECURRING_TABLES, '20261027_0023':PRE_RECOVERY_TABLES, '20261028_0024':PRE_RECOVERY_TABLES, '20261029_0025':PRE_TRACKER_TABLES, '20261101_0026':PRE_TRACKER_TABLES, '20261223_0027':PRE_DETAIL_TABLES, '20261224_0028':PRE_BOT_TABLES, '20261224_0029':PRE_MAIL_TABLES, '20261224_0030':PRE_CHOICE_TABLES, '20261224_0031':PRE_SHARE_TABLES, '20261224_0032':PRE_PURCHASE_TABLES, '20261224_0033':TABLES, '20261224_0034':TABLES, '20261225_0035':TABLES, REVISION:TABLES}
+# Every version of the database in order, with the tables it added. Their names sort by age, so `revision < '...'` means older.
+ADDED_TABLES = {
+    '20261017_0001': 'notification_outbox products stock_check_attempts user_settings user_subscriptions users',
+    '20261017_0002': 'auth_rate_limits auth_sessions password_credentials',
+    '20261017_0003': '',
+    '20261017_0004': '',
+    '20261017_0005': '',
+    '20261017_0006': 'stock_events',
+    '20261017_0007': '',
+    '20261017_0008': 'email_test_attempts',
+    '20261017_0009': 'telegram_bindings telegram_link_challenges',
+    '20261017_0010': 'notification_delivery_attempts',
+    '20261020_0011': 'observation_streams',
+    '20261020_0012': 'provider_quota_reservations provider_quota_windows',
+    '20261021_0013': 'real_check_jobs',
+    '20261021_0014': 'real_check_beneficiaries',
+    '20261021_0015': 'tracking_alert_decisions tracking_alert_preferences',
+    '20261023_0016': 'provider_execution_controls',
+    '20261023_0017': '',
+    '20261024_0018': 'clair_one_shot_authorizations',
+    '20261025_0019': '',
+    '20261025_0020': '',
+    '20261025_0021': '',
+    '20261027_0022': '',
+    '20261027_0023': 'monitoring_grant_jobs monitoring_grants',
+    '20261028_0024': '',
+    '20261029_0025': 'account_email_proofs account_recovery_challenges',
+    '20261101_0026': '',
+    '20261223_0027': 'tracker_alerts tracker_items tracker_prices tracker_telegram tracker_usage tracker_watches',
+    '20261224_0028': 'tracker_details tracker_facts',
+    '20261224_0029': 'tracker_bot_updates',
+    '20261224_0030': 'tracker_emails',
+    '20261224_0031': 'tracker_choices',
+    '20261224_0032': 'tracker_shares',
+    '20261224_0033': 'tracker_purchases',
+    '20261224_0034': '',
+    '20261225_0035': '',
+    '20261225_0036': '',
+    '20261226_0037': 'tracker_cutouts',
+}
+REVISION = max(ADDED_TABLES)
+REVISION_TABLES = {revision: {name for older, names in ADDED_TABLES.items() if older <= revision for name in names.split()} for revision in ADDED_TABLES}
+TABLES = REVISION_TABLES[REVISION]
 
 
 MigrationSafetyError = DatabaseSafetyError  # Backwards-compatible public CLI safety error.
@@ -132,38 +150,38 @@ def metadata_for_revision(revision: str):
     metadata = MetaData(schema=SCHEMA, naming_convention=Base.metadata.naming_convention)
     for table in Base.metadata.sorted_tables:
         if table.name in REVISION_TABLES[revision]:
-            if table.name=='users' and revision in {'20261017_0001','20261017_0002','20261017_0003','20261017_0004'}:
+            if table.name=='users' and revision < '20261017_0005':
                 users_before_scheduler(metadata)
-            elif table.name=='users' and revision not in {'20261017_0008','20261017_0009','20261017_0010','20261020_0011','20261020_0012','20261021_0013','20261021_0014','20261021_0015','20261023_0016','20261023_0017','20261024_0018','20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261029_0025', '20261028_0024', '20261027_0023','20261101_0026','20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035',REVISION}:
+            elif table.name=='users' and revision < '20261017_0008':
                 users_before_email(metadata)
-            elif table.name=='products' and revision in {'20261017_0001','20261017_0002','20261017_0003','20261017_0004'}:
+            elif table.name=='products' and revision < '20261017_0005':
                 products_before_scheduler(metadata)
-            elif table.name=='products' and revision not in {'20261020_0011','20261020_0012','20261021_0013','20261021_0014','20261021_0015','20261023_0016','20261023_0017','20261024_0018','20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261029_0025', '20261028_0024', '20261027_0023','20261101_0026','20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035',REVISION}:
+            elif table.name=='products' and revision < '20261020_0011':
                 products_before_tracking(metadata)
-            elif table.name=='user_subscriptions' and revision not in {'20261017_0007','20261017_0008','20261017_0009','20261017_0010','20261020_0011','20261020_0012','20261021_0013','20261021_0014','20261021_0015','20261023_0016','20261023_0017','20261024_0018','20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261029_0025', '20261028_0024', '20261027_0023','20261101_0026','20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035',REVISION}:
-                subscription_before_notifications(metadata,label=revision not in {'20261017_0001','20261017_0002'})
+            elif table.name=='user_subscriptions' and revision < '20261017_0007':
+                subscription_before_notifications(metadata,label=revision >= '20261017_0003')
             elif table.name=='notification_outbox' and revision=='20261017_0009':
                 outbox_before_reliability(metadata)
             elif table.name=='notification_outbox' and revision=='20261017_0008':
                 outbox_before_telegram(metadata)
             elif table.name=='notification_outbox' and revision=='20261017_0007':
                 outbox_before_email(metadata)
-            elif table.name=='notification_outbox' and revision not in {'20261017_0010','20261020_0011','20261020_0012','20261021_0013','20261021_0014','20261021_0015','20261023_0016','20261023_0017','20261024_0018','20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261029_0025', '20261028_0024', '20261027_0023','20261101_0026','20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035',REVISION}:
+            elif table.name=='notification_outbox' and revision < '20261017_0010':
                 outbox_before_notifications(metadata)
             elif table.name=='stock_events' and revision=='20261017_0006':
                 events_before_notifications(metadata)
-            elif table.name=='stock_check_attempts' and revision in {'20261017_0001','20261017_0002','20261017_0003'}:
+            elif table.name=='stock_check_attempts' and revision < '20261017_0004':
                 attempts_before_progression(metadata)
             elif table.name=='stock_check_attempts' and revision in {'20261017_0004','20261017_0005'}:
                 attempts_before_events(metadata)
-            elif table.name=='stock_check_attempts' and revision not in {'20261020_0011','20261020_0012','20261021_0013','20261021_0014','20261021_0015','20261023_0016','20261023_0017','20261024_0018','20261025_0019','20261025_0020','20261025_0021','20261027_0022','20261029_0025', '20261028_0024', '20261027_0023','20261101_0026','20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035',REVISION}:
+            elif table.name=='stock_check_attempts' and revision < '20261020_0011':
                 attempts_before_tracking(metadata)
             elif table.name == 'real_check_jobs' and revision == '20261021_0013':
-                from ..real_checks.history import jobs_before_cycles
+                from .old_tables.jobs_history import jobs_before_cycles
                 jobs_before_cycles(metadata)
             else:
                 table.to_metadata(metadata)
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026', '20261029_0025', '20261028_0024', '20261027_0023','20261027_0022'}:
+    if revision < '20261027_0022':
         for name, columns in [('provider_quota_windows', ('asa_retained_job_id','asa_retained_debit_id','asa_stopped_revision')),
                               ('real_check_jobs', ('asa_successor_of',))]:
             table=metadata.tables.get('stocktracker.'+name)
@@ -181,9 +199,9 @@ def metadata_for_revision(revision: str):
                 if column in table.c:table._columns.remove(table.c[column])
             if name=='real_check_jobs' and revision!='20261021_0013':
                 from sqlalchemy import Index
-                from ..real_checks.schema import UNRESOLVED
+                from .old_tables.job_rules import UNRESOLVED
                 Index('uq_real_check_jobs_unresolved',table.c.stream_id,unique=True,postgresql_where=text(UNRESOLVED))
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026', '20261029_0025', '20261028_0024', '20261027_0023', '20261027_0022', '20261025_0021', '20261025_0020', '20261025_0019', '20261024_0018', '20261023_0017', '20261023_0016', '20261021_0015', '20261021_0014'}:
+    if revision < '20261021_0014':
         attempts = metadata.tables['stocktracker.stock_check_attempts']
         if 'real_job_id' in attempts.c:
             for constraint in list(attempts.constraints):
@@ -193,7 +211,7 @@ def metadata_for_revision(revision: str):
                         attempts.foreign_keys.discard(fk)
                         fk.parent.foreign_keys.discard(fk)
             attempts._columns.remove(attempts.c.real_job_id)
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026', '20261029_0025', '20261028_0024', '20261027_0023', '20261027_0022', '20261025_0021', '20261025_0020', '20261025_0019', '20261024_0018', '20261023_0017', '20261023_0016', '20261021_0015', '20261021_0013', '20261021_0014'}:
+    if revision < '20261021_0013':
         users = metadata.tables['stocktracker.users']
         if 'real_check_turn' in users.c:
             for constraint in list(users.constraints):
@@ -203,7 +221,7 @@ def metadata_for_revision(revision: str):
                 if index.name == 'ix_users_real_check_turn':
                     users.indexes.remove(index)
             users._columns.remove(users.c.real_check_turn)
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026', '20261029_0025', '20261028_0024', '20261027_0023', '20261027_0022', '20261025_0021', '20261025_0020', '20261025_0019', '20261024_0018', '20261023_0017', '20261023_0016', '20261021_0015'}:
+    if revision < '20261021_0015':
         for name, constraint_name in [('observation_streams', 'uq_observation_streams_alert_reference'),
                                      ('stock_check_attempts', 'uq_stock_check_attempts_alert_reference')]:
             table = metadata.tables.get('stocktracker.' + name)
@@ -214,7 +232,7 @@ def metadata_for_revision(revision: str):
         beneficiaries = metadata.tables.get('stocktracker.real_check_beneficiaries')
         if beneficiaries is not None and 'alert_preference_revision' in beneficiaries.c:
             beneficiaries._columns.remove(beneficiaries.c.alert_preference_revision)
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026', '20261029_0025', '20261028_0024', '20261027_0023', '20261027_0022', '20261025_0021', '20261025_0020', '20261025_0019', '20261024_0018', '20261023_0017', '20261023_0016'}:
+    if revision < '20261023_0016':
         job = metadata.tables.get('stocktracker.real_check_jobs')
         if job is not None and 'source_origin' in job.c:
             for constraint in list(job.constraints):
@@ -226,8 +244,8 @@ def metadata_for_revision(revision: str):
         if reservations is not None:
             for index in list(reservations.indexes):
                 if index.name == 'ix_provider_quota_dispatch': reservations.indexes.remove(index)
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026', '20261029_0025', '20261028_0024', '20261027_0023', '20261027_0022', '20261025_0021', '20261025_0020', '20261025_0019', '20261024_0018', '20261023_0017'}:
-        from ..quotas.schema import LEGACY_WINDOW_CHECKS
+    if revision < '20261023_0017':
+        from .old_tables.quota_rules import LEGACY_WINDOW_CHECKS
         for name in ('provider_quota_windows','provider_quota_reservations'):
             table = metadata.tables.get('stocktracker.'+name)
             if table is None: continue
@@ -240,7 +258,7 @@ def metadata_for_revision(revision: str):
             table._columns.remove(table.c.billing_unit)
             if name == 'provider_quota_windows':
                 table.append_constraint(CheckConstraint(LEGACY_WINDOW_CHECKS['provider_cost'],name='provider_cost'))
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026', '20261029_0025', '20261028_0024', '20261027_0023', '20261027_0022', '20261025_0021', '20261025_0020'}:
+    if revision < '20261025_0020':
         window = metadata.tables.get('stocktracker.provider_quota_windows')
         if window is not None:
             for constraint in list(window.constraints):
@@ -248,23 +266,23 @@ def metadata_for_revision(revision: str):
                     window.constraints.remove(constraint)
             window._columns.remove(window.c.evidence_mode)
     elif revision == '20261025_0020':
-        from ..quotas.schema import EVIDENCE_MODE_0020
+        from .old_tables.quota_rules import EVIDENCE_MODE_0020
         window = metadata.tables['stocktracker.provider_quota_windows']
         for constraint in list(window.constraints):
             if str(constraint.name) == 'ck_provider_quota_windows_evidence_mode':
                 window.constraints.remove(constraint)
         window.append_constraint(CheckConstraint(EVIDENCE_MODE_0020,name='evidence_mode'))
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026', '20261029_0025', '20261028_0024', '20261027_0023', '20261027_0022', '20261025_0021', '20261025_0020', '20261025_0019'}:
+    if revision < '20261025_0019':
         decisions = metadata.tables.get('stocktracker.tracking_alert_decisions')
         if decisions is not None:
             for constraint in list(decisions.constraints):
                 if str(constraint.name) == 'ck_tracking_alert_decisions_offline_only':
                     decisions.constraints.remove(constraint)
             decisions.append_constraint(CheckConstraint("origin = 'OFFLINE_FIXTURE' AND NOT delivery_allowed", name='offline_only'))
-    if revision not in {'20261029_0025', '20261028_0024','20261101_0026','20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035',REVISION}:
-        from ..notification_delivery.tracking_schema import before_tracking_delivery
+    if revision < '20261028_0024':
+        from .old_tables.outbox import before_tracking_delivery
         before_tracking_delivery(metadata)
-    if revision not in {REVISION, '20261223_0027','20261224_0028','20261224_0029','20261224_0030','20261224_0031','20261224_0032','20261224_0033','20261224_0034','20261225_0035', '20261101_0026'}:
+    if revision < '20261101_0026':
         grant = metadata.tables.get('stocktracker.monitoring_grants')
         if grant is not None:
             for constraint in list(grant.constraints):
@@ -274,9 +292,9 @@ def metadata_for_revision(revision: str):
     watches = metadata.tables.get('stocktracker.tracker_watches')
     if watches is not None and revision in {'20261223_0027', '20261224_0028'}:
         watches._columns.remove(watches.c.paused)
-    if watches is not None and revision != REVISION:
+    if watches is not None and revision < '20261225_0036':
         watches._columns.remove(watches.c.flipkart_rejected_price)
-    if watches is not None and revision not in {'20261225_0035', REVISION}:
+    if watches is not None and revision < '20261225_0035':
         watches.constraints = {c for c in watches.constraints if 'other_id' not in str(c.name)}
         watches.indexes = {i for i in watches.indexes if i.name != 'ix_tracker_watches_other_id'}
         watches._columns.remove(watches.c.other_id)
@@ -285,7 +303,7 @@ def metadata_for_revision(revision: str):
         alerts._columns.remove(alerts.c.mail_attempts)
         alerts._columns.remove(alerts.c.mailed_at)
     items = metadata.tables.get('stocktracker.tracker_items')
-    if items is not None and revision not in {'20261224_0034', '20261225_0035', REVISION}:
+    if items is not None and revision < '20261224_0034':
         flipkart = revision == '20261224_0033'  # Its colours and sizes came later.
         for constraint in list(items.constraints):
             if str(constraint.name) == 'ck_tracker_items_asin':
@@ -374,7 +392,7 @@ def verify_schema(connection, *, revision: str = REVISION) -> dict:
             if connection.scalar(text("SELECT has_any_column_privilege('stocktracker_app',:table,'REFERENCES')"), {'table':f'{SCHEMA}.{table.name}'}):
                 raise MigrationSafetyError('Unexpected offline decision reference privileges.')
         if table.name == 'real_check_jobs':
-            from ..real_checks.schema import LIFECYCLE_COLUMNS
+            from .old_tables.job_rules import LIFECYCLE_COLUMNS
             privileges = ('SELECT', 'INSERT')
             if connection.scalar(text("SELECT has_table_privilege('stocktracker_app',:table,'UPDATE,DELETE')"), {'table':f'{SCHEMA}.{table.name}'}):
                 raise MigrationSafetyError('Application must not rewrite or delete job request identities.')
@@ -442,7 +460,7 @@ def execute(action: str, target: Target) -> dict:
 
 
 def main(argv=None) -> int:
-    parser=argparse.ArgumentParser(description='Explicit local StockTracker migrations; no resets or implicit admin connection.')
+    parser=argparse.ArgumentParser(description='Explicit local BuyYet migrations; no resets or implicit admin connection.')
     parser.add_argument('action',choices=('status','upgrade','check'))
     parser.add_argument('--target',choices=('dev','test','hosted'),default='dev')
     args=parser.parse_args(argv)

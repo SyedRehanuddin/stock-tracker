@@ -55,6 +55,7 @@ class Box:
 
     def turn_on(self, who=0):
         answer = self.world.call('POST', '/email', who)
+        assert answer.status_code == 200, answer.text
         if answer.json()['asked']:
             assert self.follow('confirm') == 204
         self.post.mails.clear()

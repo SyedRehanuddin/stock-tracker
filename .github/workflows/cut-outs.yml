@@ -1,0 +1,75 @@
+# Takes the background off new product photos, once for each photo. The site cannot do it itself: it needs 7 GB of memory.
+# There is no key. GitHub signs a token that says which workflow this is, and the site checks it (backend/app/tracker/cutout_routes.py).
+name: Cut-outs
+on:
+  schedule:
+    # Every two hours, but not between 2 and 6 at night in India, when the free site sleeps.
+    - cron: '41 0-20/2 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write
+concurrency: cut-outs
+env:
+  SITE: https://buyyet.onrender.com
+  # Two free models with an MIT licence, each at one exact version. Both files are checked before they are used.
+  BIREFNET: https://huggingface.co/onnx-community/BiRefNet-ONNX/resolve/534d3c82d3bb8b2f0867db6dfbc3a525b8e42f67/onnx/model.onnx
+  BEN2: https://huggingface.co/PramaLLC/BEN2/resolve/e48a20765fb421d19dcdb0bf3cc61e802ca5ec8f/BEN2_Base.onnx
+jobs:
+  cut:
+    # The live site is served from its own private repository. This copy never runs.
+    if: github.repository == 'SyedRehanuddin/StockTracker-V2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Ask the site for new photos
+        id: ask
+        run: |
+          # The free site may need a minute to wake up. Only /next counts a try, so it is asked once it is awake.
+          curl -fsS -o /dev/null --retry 6 --retry-delay 15 --retry-all-errors --max-time 100 "$SITE/health"
+          token=$(curl -fsS -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$SITE" | jq -r .value)
+          echo "::add-mask::$token"
+          curl -fsS --max-time 100 -X POST -H "Authorization: Bearer $token" -o "$RUNNER_TEMP/new.json" "$SITE/api/tracker/cutouts/next"
+          count=$(jq length "$RUNNER_TEMP/new.json"); echo "$count new"; echo "count=$count" >> "$GITHUB_OUTPUT"
+          # GitHub throws saved files away after a week without use. So a morning run fetches them too, and one started by hand.
+          if [ "$count" != 0 ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [[ "$(date -u +%H)" =~ 0[67] ]]; then echo "work=yes" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.ask.outputs.work == 'yes'
+        uses: actions/checkout@v5
+      - if: steps.ask.outputs.work == 'yes'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: cutouts/requirements.txt
+      - if: steps.ask.outputs.work == 'yes'
+        uses: actions/cache@v5
+        with:
+          path: models/BEN2_Base.onnx
+          key: cutout-model-ben2-1
+      - if: steps.ask.outputs.work == 'yes'
+        name: Start with the small model
+        env:
+          COUNT: ${{ steps.ask.outputs.count }}
+        run: |
+          pip install -q -r cutouts/requirements.txt
+          mkdir -p models; [ -f models/BEN2_Base.onnx ] || curl -fsSL --retry 3 -o models/BEN2_Base.onnx "$BEN2"
+          (cd models && grep BEN2_Base ../cutouts/models.sha256 | sha256sum -c -)
+          [ "$COUNT" != 0 ] || exit 0
+          # It works on while the next step fetches the large one. Both at once would not fit into the memory.
+          (python cutouts/run.py first models "$RUNNER_TEMP/new.json" "$RUNNER_TEMP/work" && echo 0 > "$RUNNER_TEMP/first" || echo 1 > "$RUNNER_TEMP/first") > "$RUNNER_TEMP/first.log" 2>&1 &
+      - if: steps.ask.outputs.work == 'yes'
+        uses: actions/cache@v5
+        with:
+          path: models/model.onnx
+          key: cutout-model-birefnet-1
+      - if: steps.ask.outputs.work == 'yes'
+        name: Cut them out
+        env:
+          COUNT: ${{ steps.ask.outputs.count }}
+        run: |
+          [ -f models/model.onnx ] || curl -fsSL --retry 3 -o models/model.onnx "$BIREFNET"
+          (cd models && sha256sum -c ../cutouts/models.sha256)
+          [ "$COUNT" != 0 ] || exit 0
+          until [ -f "$RUNNER_TEMP/first" ]; do sleep .5; done
+          cat "$RUNNER_TEMP/first.log"; [ "$(cat "$RUNNER_TEMP/first")" = 0 ]
+          python cutouts/run.py rest models "$RUNNER_TEMP/new.json" "$RUNNER_TEMP/work"

@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Stock Tracker",
-  "short_name": "Stock Tracker",
+  "name": "BuyYet",
+  "short_name": "BuyYet",
   "description": "Name your price for a product. A message comes when it gets there.",
   "start_url": "/#/products",
   "scope": "/",

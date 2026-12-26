@@ -1,8 +1,8 @@
 import { shopOf, type Product } from '../lib/tracker';
 
 export type Tone = 'wait' | 'near' | 'buy' | 'none';
-export interface Answer { tone: Tone; words: string; /** Letter width, 62 to 125: the answer gets wider as the price gets closer. */ width: number; detail: string }
-type Priced = Pick<Product, 'price' | 'target' | 'available' | 'checked_at'> & Partial<Pick<Product, 'stopped'>>;
+export interface Answer { tone: Tone; words: string; detail: string }
+type Priced = Pick<Product, 'price' | 'target' | 'available' | 'checked_at'> & Partial<Pick<Product, 'stopped' | 'failed_checks' | 'wrong_link'>>;
 
 const rupees = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', minimumFractionDigits: 0, maximumFractionDigits: 2 });
 /** 4599 is ₹4,599 and 4599.5 is ₹4,599.50. */
@@ -16,17 +16,19 @@ export const outdated = ({ stopped, checked_at }: Pick<Priced, 'stopped' | 'chec
 export const when = (product: Pick<Priced, 'stopped' | 'checked_at'>) => outdated(product) ? 'on ' + day(product.checked_at!) : 'today';
 export function answer(product: Priced): Answer {
   const { price, target, available, checked_at } = product;
-  if (checked_at !== null && outdated(product)) return price === null || available === false ? { tone: 'none', words: 'Sold out.', width: 74, detail: `It was sold out on ${day(checked_at)}.` } : { tone: 'none', words: 'Old price.', width: 80, detail: `This price is from ${day(checked_at)}.` };
-  if (checked_at === null && product.stopped) return { tone: 'none', words: 'No price.', width: 84, detail: 'Its price was never read.' };
-  if (checked_at === null) return { tone: 'none', words: 'Checking.', width: 84, detail: 'The first price arrives with the next check.' };
-  if (available === false || price === null) return { tone: 'none', words: 'Sold out.', width: 74, detail: 'You get a message when it is back in stock.' };
-  if (target === null) return { tone: 'none', words: 'Your call.', width: 92, detail: 'Set a target and this page answers for you.' };
+  if (checked_at !== null && outdated(product)) return price === null || available === false ? { tone: 'none', words: 'Sold out.', detail: `It was sold out on ${day(checked_at)}.` } : { tone: 'none', words: 'Old price.', detail: `This price is from ${day(checked_at)}.` };
+  if (checked_at === null && product.wrong_link) return { tone: 'none', words: 'Wrong link.', detail: 'It opens a different product or none at all, so there is no price.' };
+  if (checked_at === null && product.stopped) return { tone: 'none', words: 'No price.', detail: 'Its price was never read.' };
+  if (checked_at === null && product.failed_checks) return { tone: 'none', words: 'No price.', detail: 'It couldn’t be read yet. The next check tries again.' };
+  if (checked_at === null) return { tone: 'none', words: 'Checking.', detail: 'The first price arrives with the next check.' };
+  if (available === false || price === null) return { tone: 'none', words: 'Sold out.', detail: 'You get a message when it is back in stock.' };
+  if (target === null) return { tone: 'none', words: 'Your call.', detail: 'Set a target and this page answers for you.' };
   const gap = price - target;
-  if (gap <= 0) return { tone: 'buy', words: 'Buy it.', width: 125, detail: gap === 0 ? 'It is exactly at your target.' : `It is ${inr(-gap)} below your target.` };
+  if (gap <= 0) return { tone: 'buy', words: 'Buy it.', detail: gap === 0 ? 'It is exactly at your target.' : `It is ${inr(-gap)} below your target.` };
   const near = gap / price <= NEAR;
   return {
     tone: near ? 'near' : 'wait', words: near ? 'Almost.' : 'Not yet.',
-    width: Math.round(66 + (1 - Math.min(1, gap / price / FAR)) * 52), detail: `It is ${inr(gap)} above your target.`,
+    detail: `It is ${inr(gap)} above your target.`,
   };
 }
 /** Closest to buying first, then products without a target, then those without a price. */

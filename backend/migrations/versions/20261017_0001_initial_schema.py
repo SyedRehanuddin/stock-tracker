@@ -1,4 +1,4 @@
-"""Initial six-table StockTracker schema, frozen from Day 4 declarations.
+"""Initial six-table BuyYet schema, frozen from Day 4 declarations.
 
 Revision ID: 20261017_0001
 Revises: none

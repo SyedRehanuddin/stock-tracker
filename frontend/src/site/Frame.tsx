@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useAuth } from '../app/auth';
 import type { Tone } from './answer';
 import { Field, Ground, type GroundLine } from './parts';
@@ -6,7 +6,7 @@ import { Field, Ground, type GroundLine } from './parts';
 /** Leads home: to the own products for whoever is signed in. */
 export const Brand = () => useMember() ? <Mark href="#/products" name="my products" /> : <Mark href="#/" />;
 export function Mark({ href, name = 'home' }: { href: string; name?: string }) {
-  return <a className="brand" href={href} aria-label={`Stock Tracker, ${name}`}><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden><path d="M1 10h11v12h11" fill="none" stroke="currentColor" strokeWidth="5" /><circle cx="24" cy="22" r="6" fill="currentColor" /></svg><span>Stock Tracker</span></a>;
+  return <a className="brand" href={href} aria-label={`BuyYet, ${name}`}><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden><path d="M1 10h11v12h11" fill="none" stroke="currentColor" strokeWidth="5" /><circle cx="24" cy="22" r="6" fill="currentColor" /></svg><span>BuyYet</span></a>;
 }
 const HINT = 'stocktracker.member';
 /** Signed in, or most likely so. The server can need a minute to say it, and until then people should not see the visitors' buttons. */
@@ -46,7 +46,7 @@ export function Header({ demo = false, current }: { demo?: boolean; current?: 'p
 export function Footer() {
   const member = useMember();
   return <footer className="foot"><div className="foot-main">{member ? <Mark href="/#/products" name="my products" /> : <Mark href="/#/" />}<nav aria-label="Footer">{member ? <><a href="/#/products">My products</a><a href="/#/updates">Updates</a><a href="/#/settings">Settings</a><a href="/#/home">Home page</a></> : <><a href="/#/demo">Demo</a><a href="/#/register">Create account</a><a href="/#/login">Sign in</a></>}<a href="/#/privacy">Privacy and terms</a></nav></div>
-    <div className="foot-small"><p>Not connected to Amazon or Flipkart. Product names and photos belong to their owners.</p><p className="foot-maker"><b>Made by Syed Rehanuddin</b><a href="https://github.com/SyedRehanuddin" target="_blank" rel="noreferrer">GitHub</a><a href="https://www.linkedin.com/in/syedrehanuddin1/" target="_blank" rel="noreferrer">LinkedIn</a><a href="https://github.com/SyedRehanuddin/stock-tracker" target="_blank" rel="noreferrer">How it is built</a></p></div></footer>;
+    <div className="foot-small"><p>Not connected to Amazon or Flipkart. Product names and photos belong to their owners.</p><p className="foot-maker"><b>Made by Syed Rehanuddin</b><a href="https://github.com/SyedRehanuddin" target="_blank" rel="noreferrer">GitHub</a><a href="https://www.linkedin.com/in/syedrehanuddin1/" target="_blank" rel="noreferrer">LinkedIn</a><a href="https://github.com/SyedRehanuddin/buyyet" target="_blank" rel="noreferrer">How it is built</a></p></div></footer>;
 }
 /**
  * One message that fills the screen: sign in, links from emails, errors, empty pages. The words stand on the line from the
@@ -54,7 +54,7 @@ export function Footer() {
  */
 export function Scene({ title, words, tone = 'wait', line = 'open', head, beside, children }: { title: string; words?: ReactNode; tone?: Tone; line?: GroundLine; head?: ReactNode; beside?: ReactNode; children?: ReactNode }) {
   return <Field tone={tone} as="div" className={'door' + (beside ? '' : ' door-alone')}>{head ?? <Header />}
-    <main id="main" className="door-main"><div className="door-words"><h1 tabIndex={-1} className="headline">{title}</h1>{words && <p>{words}</p>}{children}</div>{beside}</main><Ground line={line} /></Field>;
+    <main id="main" className="door-main"><div className="door-words"><h1 tabIndex={-1} className={'headline' + (title.length < 17 ? ' short' : '')} style={{ '--letters': title.length } as CSSProperties}>{title}</h1>{words && <p>{words}</p>}{children}</div>{beside}</main><Ground line={line} /></Field>;
 }
 /** Shown while something loads. It stays blank for a moment, so a quick answer does not flash a page that nobody can read. */
 export function Waiting({ words, head }: { words: string; head?: ReactNode }) {

@@ -21,7 +21,7 @@ from ..auth.service import AuthFailure
 from ..database.base import utc_now
 from ..database.models import AccountStatus, User
 from ..database.session import build_session_factory, session_scope
-from . import cards, compare, poster, shops, showcase
+from . import cards, compare, cutouts, poster, shops, showcase
 from .models import TrackerItem, TrackerShare, TrackerWatch
 from .compare_routes import Line, lines
 from .routes import (
@@ -39,6 +39,7 @@ class SharedProduct(BaseModel):
     asin: str
     name: str | None
     image_url: str | None
+    cutout: str | None = None
     price: Decimal | None
     list_price: Decimal | None
     available: bool | None
@@ -73,7 +74,7 @@ def read(session, items):
         details.more.versions = []
     low, high = price_range(session, items)
     return Shared(points=points, details=details, lines=lines(session, items) if len(items) > 1 else [], product=SharedProduct(asin=top.asin,
-        name=item.name, image_url=item.image_url, price=top.price, list_price=top.list_price, available=top.available,
+        name=item.name, image_url=item.image_url, cutout=cutouts.addresses(session, [item]).get(item.id), price=top.price, list_price=top.list_price, available=top.available,
         rating=item.rating, ratings_count=item.ratings_count, checked_at=top.checked_at, lowest=low, highest=high, shops=at_shops(session, items)))
 
 
@@ -148,13 +149,16 @@ def tags(found, address):
     if product.lowest is not None and product.lowest != product.highest:
         words += f' Between {cards.inr(product.lowest)} and {cards.inr(product.highest)} so far.'
     words += f' See the price history on {" and ".join(place(one.asin) for one in product.shops) or place(product.asin)}' + (', checked two to four times a day.' if compare.is_fresh(product, utc_now()) else '.')
-    picture = f'{address}.png?v={int(product.checked_at.timestamp()) if product.checked_at else 0}'
+    return preview(title, words, address, f'{address}.png?v={int(product.checked_at.timestamp()) if product.checked_at else 0}')
+
+
+def preview(title, words, address, picture):
     pairs = [('name', 'description', words), ('name', 'robots', 'noindex'), ('property', 'og:type', 'website'),
-             ('property', 'og:site_name', 'Stock Tracker'), ('property', 'og:title', title), ('property', 'og:description', words),
+             ('property', 'og:site_name', 'BuyYet'), ('property', 'og:title', title), ('property', 'og:description', words),
              ('property', 'og:url', address), ('property', 'og:image', picture), ('property', 'og:image:type', 'image/png'),
              ('property', 'og:image:width', str(poster.WIDTH)), ('property', 'og:image:height', str(poster.HEIGHT)),
              ('property', 'og:image:alt', f'{title}. {words}'), ('name', 'twitter:card', 'summary_large_image')]
-    return f'<title>{escape(title)} | Stock Tracker</title>' + ''.join(
+    return f'<title>{escape(title)} | BuyYet</title>' + ''.join(
         f'<meta {kind}="{key}" content="{escape(value)}">' for kind, key, value in pairs)
 
 
@@ -171,22 +175,24 @@ def pages(index, engine, origin):
     def picture(code: str):
         found = look(code)
         if found is None:
-            return Response(status_code=404)
+            return Response(poster.gone(), media_type='image/png')
         return Response(poster.draw(cards.short_name(found.product.name, found.product.asin), headline(found.product),
             *verdict(found.product, found.details.good_price), found.product.checked_at,
-            tuple((point.checked_at, point.price) for point in found.points), place(found.product.asin)), media_type='image/png')
+            tuple((point.checked_at, point.price) for point in found.points), place(found.product.asin),
+            bool(found.product.available and found.product.price is not None)), media_type='image/png')
 
     def page(code: str):
         status, head = 200, ''
         try:
             found = look(code) if CODE.fullmatch(code) else None
             if found is None:
-                status, head = 404, '<title>Link not working | Stock Tracker</title><meta name="robots" content="noindex">'
+                # Chat apps only show a preview for a page that answers normally, so this one does too. The price itself stays a 404.
+                head = preview('Link not working', 'Its owner stopped sharing it, or a part of the address is missing.', origin, f'{origin}/p/gone.png')
             else:
                 head = tags(found, f'{origin}/p/{code}')
         except Exception as error:  # The page still opens and says that the server had a problem.
             print(f'A public page could not be read ({type(error).__name__}).', flush=True)
-            status, head = 503, '<title>Stock Tracker</title>'
+            status, head = 503, '<title>BuyYet</title>'
         return Response(plain.replace('</head>', head + '</head>', 1), status, media_type='text/html')
 
     routes.add_api_route('/p/{code}.png', picture, methods=['GET', 'HEAD'], include_in_schema=False)

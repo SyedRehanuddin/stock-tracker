@@ -1,0 +1,4 @@
+# Only for the GitHub machine that cuts products out. The site itself needs none of these.
+numpy==2.5.3
+onnxruntime==1.32.0
+pillow==13.0.0

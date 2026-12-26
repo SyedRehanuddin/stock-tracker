@@ -17,7 +17,7 @@ describe('the answer', () => {
   it('follows price, target and stock', () => {
     expect(answer(seen)).toMatchObject({ tone: 'wait', words: 'Not yet.', detail: 'It is ₹500 above your target.' });
     expect(answer({ ...seen, target: 4399 }).tone).toBe('near');
-    expect(answer({ ...seen, target: 4599 })).toMatchObject({ tone: 'buy', words: 'Buy it.', width: 125 });
+    expect(answer({ ...seen, target: 4599 })).toMatchObject({ tone: 'buy', words: 'Buy it.' });
     expect(answer({ ...seen, target: 4599, available: false }).words).toBe('Sold out.');
     const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
     expect(answer({ ...seen, target: 4599, stopped: true, checked_at: hours(1) }).words).toBe('Buy it.'); // Just looked at by hand.
@@ -27,10 +27,7 @@ describe('the answer', () => {
     expect(summary([{ ...seen, target: 4599, stopped: true, checked_at: hours(50) }]).words).toBe('Checks have stopped.');
     expect(answer({ ...seen, target: null }).words).toBe('Your call.');
     expect(answer({ ...seen, price: null, available: null, checked_at: null }).words).toBe('Checking.');
-  });
-  it('gets wider as the price gets closer', () => {
-    const widths = [2000, 3500, 4099, 4399, 4599].map(target => answer({ ...seen, target }).width);
-    expect(widths).toEqual([...widths].sort((a, b) => a - b));
+    expect(answer({ ...seen, price: null, available: null, checked_at: null, failed_checks: 1 })).toMatchObject({ tone: 'none', words: 'No price.' });
   });
   it('sorts and sums up a list', () => {
     const far = { ...seen, target: 3000 }, hit = { ...seen, target: 5000 }, open = { ...seen, target: null }, gone = { ...seen, available: false };
@@ -71,7 +68,9 @@ describe('the list', () => {
     expect(sparkLine([at(0, 500), at(5, null), at(8, 400), at(10, 400)], 450)).toMatchObject({ path: 'M0.00 7.0H50.00M80.00 57.0H100.00V57.0', goal: 32, now: 57 });
     expect(sparkLine([at(1, 100000)], 99999)).toMatchObject({ now: expect.closeTo(32, 0), goal: expect.closeTo(32, 0) });
     expect(sparkLine([at(0, 500), at(1, 499)], 100)!.goal).toBeNull();
-    expect(sparkLine([at(0, 500), at(1, null)], null)!.now).toBeNull();
+    expect(sparkLine([at(0, 500), at(1, null)], null)).toMatchObject({ now: null, stopped: [100, 32] });
+    expect(sparkLine([at(0, 500), at(5, null), at(10, null)], null)).toMatchObject({ now: null, stopped: [50, 32] });
+    expect(sparkLine([at(0, 500), at(5, null), at(10, 500)], null)!.stopped).toBeNull();
   });
 });
 describe('the ruler', () => {

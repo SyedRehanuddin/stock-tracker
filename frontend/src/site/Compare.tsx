@@ -10,7 +10,7 @@ const stock = ({ price, available, checked_at }: Pick<AtShop, 'price' | 'availab
 
 /** One product of a pair, so that a person can see whether they are the same. */
 function Side({ shop, asin, url, name, image_url, price, chosen }: { shop: string; asin: string; url: string; name: string | null; image_url: string | null; price: string; chosen: [string, string][] }) {
-  return <li className="match-side"><h3>{shop}</h3><Photo product={{ id: asin, asin, name, image_url }} morph={false} /><p className="match-name">{name ?? 'It has no name in the shop.'}</p>
+  return <li className="match-side"><h3>{shop}</h3><Photo product={{ id: asin, asin, name, image_url }} morph={false} whole /><p className="match-name">{name ?? 'It has no name in the shop.'}</p>
     {chosen.map(([what, value]) => <p key={what}>{what}: {value}</p>)}<p className="match-price">{price}</p><a href={url} target="_blank" rel="noreferrer">Look at it on {shop}</a></li>;
 }
 function Find({ product }: { product: Product }) {
@@ -38,7 +38,7 @@ function Find({ product }: { product: Product }) {
   return <section className="compare compare-ask wrap" aria-labelledby="compare-title"><div><h2 id="compare-title">Is it cheaper on {there}?</h2><p>Paste the link of the same product there. Then you see both prices, and one target counts for both.</p></div>
     <form onSubmit={event => void look(event)} aria-busy={busy}><label>{there} link<input ref={field} required maxLength={2048} value={link} onChange={event => { setLink(event.target.value); setError(''); }} autoCapitalize="none" autoComplete="off" spellCheck={false} placeholder="Paste it here" /></label>
       <div className="compare-go"><button className="button" disabled={busy}>{busy ? 'Looking…' : 'Look it up'}</button><a href={searchAt(there, name)} target="_blank" rel="noreferrer">Search for it on {there}</a></div>
-      <p role="status" className="small">{busy ? 'Reading the product. This can take a minute.' : 'It doesn’t take another place on your list.'}</p>{error && <Notice tone="error">{error}</Notice>}</form></section>;
+      <p role="status" className="small">{busy ? 'Reading the product. This usually takes a few seconds, but it can take a minute.' : 'It doesn’t take another place on your list.'}</p>{error && <Notice tone="error">{error}</Notice>}</form></section>;
 }
 function Leave({ product, shop }: { product: Product; shop: AtShop }) {
   const { leave } = useStore(), [sure, setSure] = useState<boolean | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);

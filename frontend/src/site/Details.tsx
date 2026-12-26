@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { checksOf, codesOf, shopOf, type Details as Found, type More, type Product } from '../lib/tracker';
 import { ago, inr, plain, shortName, tidy, when } from './answer';
+import { cutout } from './cutouts';
 import { goodPrice, sides, waitFor } from './good-price';
 import { Notice } from './parts';
 import { message, useStore } from './source';
@@ -31,13 +32,13 @@ export function GoodPriceSection({ product, found, onTarget }: { product: Produc
     </div>}
   </section>;
 }
-function Gallery({ photos, name }: { photos: string[]; name: string }) {
-  const [at, setAt] = useState(0), [broken, setBroken] = useState<string[]>([]);
+function Gallery({ photos, name, whole }: { photos: string[]; name: string; whole: boolean }) {
+  const cut = (photo: string) => whole ? null : cutout(photo), [at, setAt] = useState(0), [broken, setBroken] = useState<string[]>([]);
   const shown = photos.filter(photo => !broken.includes(photo)), big = shown[Math.min(at, shown.length - 1)];
   const drop = (photo: string) => setBroken(old => [...old, photo]);
   if (!big) return null;
-  return <div className="gallery"><img className="gallery-big" key={big} src={big} alt={`${name}, photo ${shown.indexOf(big) + 1} of ${shown.length}`} referrerPolicy="no-referrer" decoding="async" onError={() => drop(big)} />
-    {shown.length > 1 && <ul className="gallery-small">{shown.map((photo, index) => <li key={photo}><button aria-pressed={photo === big} aria-label={`Photo ${index + 1}`} onClick={() => setAt(index)}><img src={photo.replace('._SL800_', '._SL160_')} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => drop(photo)} /></button></li>)}</ul>}
+  return <div className="gallery"><div className="gallery-stand"><img className={cut(big) ? 'gallery-big free' : 'gallery-big'} key={big} src={cut(big) ?? big} alt={`${name}, photo ${shown.indexOf(big) + 1} of ${shown.length}`} referrerPolicy="no-referrer" decoding="async" onError={() => drop(big)} /></div>
+    {shown.length > 1 && <ul className="gallery-small">{shown.map((photo, index) => <li key={photo}><button aria-pressed={photo === big} aria-label={`Photo ${index + 1}`} onClick={() => setAt(index)}><img className={cut(photo) ? 'free' : undefined} src={cut(photo) ?? photo.replace('._SL800_', '._SL160_')} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => drop(photo)} /></button></li>)}</ul>}
   </div>;
 }
 /** The heading of the page has a short name. This is the whole one, when it says more. */
@@ -99,7 +100,7 @@ function Options({ product, source, options, more }: { product: Product; /** The
   return <section className="versions wrap"><h2>Other versions</h2>{rows(some.slice(0, 6))}{some.length > 6 && <details className="more-of"><summary>{some.length - 6} more</summary>{rows(some.slice(6))}</details>}{more && prices.size > 0 && <p className="small">Prices read {ago(more.at)}. Watch a version to have it checked every day.</p>}</section>;
 }
 /** Everything the shop's own page says about the product. Parts without an answer are left out. */
-export function FullDetails({ product, found }: { product: Product; found: Found }) {
+export function FullDetails({ product, found, whole = true }: { product: Product; found: Found; whole?: boolean }) {
   const { photos, features, stars, bought, rank, seller, sellers, delivery, options, more } = found;
   // Some sellers fill in the shop's own product number as a model name.
   const specs = found.specs.filter(([, value]) => !/^b0[a-z0-9]{8}$/i.test(value));
@@ -110,7 +111,7 @@ export function FullDetails({ product, found }: { product: Product; found: Found
   // A shop can send pictures alone. What else is known then stands beside them, so they never face an empty half of the page.
   const alone = photos.length > 0 && !features.length && !beside, first = !alone ? null : buyers ? 'buyers' : shop ? 'shop' : 'name';
   return <>
-    {(photos.length > 0 || features.length > 0) && <section className="full wrap"><Gallery photos={photos} name={shortName(product)} />{first && <div className="full-words">{first === 'buyers' ? <Buyers product={product} found={found} /> : first === 'shop' ? <Shop product={product} found={found} /> : <><h2>Photos</h2><p className="full-name">{product.name ? tidy(product.name) : shortName(product)}</p></>}</div>}{(features.length > 0 || beside) && <div className="full-words">{features.length > 0 && <><h2>About this product</h2><Whole product={product} /><ul>{features.map(text => <li key={text}>{text}</li>)}</ul></>}{beside && <Specs specs={specs} />}</div>}</section>}
+    {(photos.length > 0 || features.length > 0) && <section className="full wrap"><Gallery whole={whole} photos={photos} name={shortName(product)} />{first && <div className="full-words">{first === 'buyers' ? <Buyers product={product} found={found} /> : first === 'shop' ? <Shop product={product} found={found} /> : <><h2>Photos</h2><p className="full-name">{product.name ? tidy(product.name) : shortName(product)}</p></>}</div>}{(features.length > 0 || beside) && <div className="full-words">{features.length > 0 && <><h2>About this product</h2><Whole product={product} /><ul>{features.map(text => <li key={text}>{text}</li>)}</ul></>}{beside && <Specs specs={specs} />}</div>}</section>}
     {(buyers && first !== 'buyers' || shop && first !== 'shop') && <section className="pair wrap">{buyers && first !== 'buyers' && <Buyers product={product} found={found} />}{shop && first !== 'shop' && <Shop product={product} found={found} />}</section>}
     {more && (more.topics.length > 0 || more.returned) && <Topics more={more} />}
     {specs.length > 0 && !beside && <section className="wrap specs-wide"><Specs specs={specs} /></section>}

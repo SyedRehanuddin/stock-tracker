@@ -15,7 +15,7 @@ const Insecure = () => window.location.protocol === 'https:' ? null : <Notice>Ac
 /** What an alert email looks like, so nobody has to guess what they say yes to. */
 function ExampleEmail() {
   const product = demoProducts.find(item => item.id === 'lego')!;
-  return <figure className="mail"><figcaption>An example of the email</figcaption><div className="mail-paper"><p className="mail-title">Buy it.</p><p>{product.name}</p><div className="mail-photo"><Photo product={product} morph={false} /></div><p>Price: <b>{inr(product.price!)}</b></p><p>{inr(product.target! - product.price!)} below your target of {inr(product.target!)}</p><span className="mail-button">Open on Amazon</span></div></figure>;
+  return <figure className="mail"><figcaption>An example of the email</figcaption><div className="mail-paper"><p className="mail-bar"><img src="/touch-icon.png" alt="" />BuyYet</p><div className="mail-top"><p className="mail-title">Buy it.</p><p>{product.name}</p></div><div className="mail-photo"><Photo product={product} morph={false} /></div><p className="mail-price">Price: <b>{inr(product.price!)}</b></p><p>{inr(product.target! - product.price!)} below your target of {inr(product.target!)}</p><span className="mail-button">Open on Amazon</span></div></figure>;
 }
 
 /** Ask for a link. The answer is the same whether or not the address has an account. */
@@ -34,7 +34,7 @@ export function Forgot() {
       {sent.crowded && <p>Many links were asked for from your internet connection today. If none comes, try again tomorrow or from another connection, such as mobile data.</p>}</div>
       <button type="button" className="button button-line" onClick={() => setSent(null)}>Send it again</button>
       <p><a href="#/login">Back to sign in</a></p></section>} />;
-  return <Scene title="Forgot your password?" words="It happens. Type your email, and we’ll send you a link to choose a new one." beside={<form className="door-form" onSubmit={event => void submit(event)} aria-busy={busy} aria-label="Forgot password">
+  return <Scene title="Forgot your password?" words="Type your email, and we’ll send you a link to choose a new one." beside={<form className="door-form" onSubmit={event => void submit(event)} aria-busy={busy} aria-label="Forgot password">
       <Insecure />
       <label>Your account’s email<input type="email" required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label>
       <button className="button" disabled={busy || insecure}>{busy ? 'One moment…' : 'Send me a link'}</button>

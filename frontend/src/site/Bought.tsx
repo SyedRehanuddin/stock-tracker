@@ -42,7 +42,7 @@ function Row({ item, changed, gone }: { item: Purchase; changed: (next: Purchase
   const { correct, forget, add } = useStore(), [open, setOpen] = useState<'paid' | 'remove' | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   const name = shortName(item), later = now(item);
   async function go(work: () => Promise<void>) { setBusy(true); setError(''); try { await work(); } catch (failure) { setError(message(failure)); } finally { setBusy(false); } }
-  return <li><div className="bought-photo" data-answer={item.usual !== null && item.paid < item.usual ? 'buy' : undefined}><Photo product={item} /></div>
+  return <li><div className="bought-photo" data-tone={item.usual !== null && item.paid < item.usual ? 'buy' : 'none'}><Photo product={item} whole cut={item.cutout} /></div>
     <div className="bought-words"><h2>{name}</h2><p className="bought-paid"><b>{inr(item.paid)}</b> {onTheDay(item)}</p><p>{boughtOn(item.bought_at)}. {later}</p>
       {open === 'paid' ? <PaidForm start={item.paid} words="Save" stop={() => setOpen(null)} save={async paid => { changed(await correct(item.id, paid)); setOpen(null); }} />
         : open === 'remove' ? <div className="actions"><button className="button" disabled={busy} onClick={() => void go(async () => { await forget(item.id); gone(); })}>Yes, remove it</button><button className="button button-line" autoFocus onClick={() => setOpen(null)}>Keep it</button></div>

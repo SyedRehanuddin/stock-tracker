@@ -4,11 +4,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#FFC21A">
-    <meta name="description" content="Name your price for a product. Stock Tracker watches it and messages you on Telegram or by email when it gets there.">
+    <meta name="description" content="Name your price for a product. BuyYet watches it and messages you on Telegram or by email when it gets there.">
     <link rel="icon" type="image/svg+xml" href="/favicon.svg">
     <link rel="apple-touch-icon" href="/touch-icon.png">
     <link rel="manifest" href="/manifest.webmanifest">
-    <title>Stock Tracker</title>
+    <title>BuyYet</title>
     <script>
       // Dark is the look of the site. Light, or the setting of the device, is a choice in Settings.
       try {
@@ -21,7 +21,9 @@
   </head>
   <body>
     <div id="root"></div>
-    <noscript>Stock Tracker needs JavaScript to show live prices.</noscript>
+    <!-- White becomes the warm white of the site, #fbf6ea. Every other colour changes as little as that, and see-through stays see-through. -->
+    <svg width="0" height="0" aria-hidden="true"><filter id="warm" color-interpolation-filters="sRGB"><feColorMatrix values=".984 0 0 0 0 0 .965 0 0 0 0 0 .918 0 0 0 0 0 1 0"/></filter></svg>
+    <noscript>BuyYet needs JavaScript to show live prices.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

@@ -54,7 +54,7 @@ test('a different version is warned about, and saying no starts again', async ({
   const asked = await member(page, baseURL!, { match: { ...found, name: long, available: false, price: null, doubts: ['Amazon says 128 GB, Flipkart says 256 GB.', long] }, slow: 300 });
   await page.goto(`${secure}/#/products/${id}`);
   await page.getByLabel('Flipkart link').fill('https://dl.flipkart.com/s/abc'); await page.getByRole('button', { name: 'Look it up' }).click();
-  await expect(page.getByText('Reading the product. This can take a minute.')).toBeVisible();
+  await expect(page.getByText('Reading the product. This usually takes a few seconds, but it can take a minute.')).toBeVisible();
   await expect(page.getByText('These may be two different products.')).toBeVisible(); await expect(page.getByText('Amazon says 128 GB, Flipkart says 256 GB.')).toBeVisible();
   await expect(section(page).locator('.match-price')).toHaveText(['₹1,000', 'Sold out']);
   await fits(page);

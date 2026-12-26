@@ -125,6 +125,45 @@ def read_flipkart(item):
     return {name: value for name, value in found.items() if value}
 
 
+def named(value):
+    return lines([entry.get('name') for entry in value if type(entry) is dict], 8, 120) if type(value) is list else []
+
+
+def read_scrapedo(item):
+    """For the first look at a product. The everyday reply brings the rest within an hour."""
+    photos, table = item.get('images'), item.get('technical_details')
+    found = {
+        'photos': [link for link in lines([entry.get('url') for entry in photos if type(entry) is dict], 12, 500) if photo(link)] if type(photos) is list else [],
+        'features': lines(item.get('about_item'), 12, 600),
+        'specs': specs([{'type': name, 'value': value} for name, value in table.items()] if type(table) is dict else None),
+        'seller': words(item.get('sold_by'), 200),
+        'brand': words(item.get('brand'), 120),
+        'path': named(item.get('category_path')),
+    }
+    return {name: value for name, value in found.items() if value}
+
+
+def picked(value):
+    """Which colour or size this is, in the same form as chosen()."""
+    found = [(words(kind.get('title'), 40), words(entry.get('name'), 120)) for kind in value if type(kind) is dict and type(kind.get('items')) is list
+             for entry in kind['items'] if type(entry) is dict and entry.get('selected') is True] if type(value) is list else []
+    return [['Colour' if name == 'Color' else name, text] for name, text in found if name and text][:4]
+
+
+def read_serpapi(item):
+    """The same for Flipkart. It sends small photos, and the shop has each of them in full size."""
+    found = {
+        'photos': [link for link in (re.sub(r'/image/\d+/\d+/(.+?)(?:\?q=\d+)?$', r'/image/1000/1000/\1?q=90', small)
+                                     for small in lines(item.get('thumbnails'), 12, 500)) if photo(link)],
+        'features': lines(item.get('highlights'), 12, 200),
+        'seller': words(item['seller'].get('name'), 200) if type(item.get('seller')) is dict else None,
+        'brand': words(item.get('brand'), 120),
+        'path': named(item.get('categories')),
+        'chosen': picked(item.get('variants')),
+    }
+    return {name: value for name, value in found.items() if value}
+
+
 def rupees(value):
     return f'{value:.2f}' if type(value) in (int, float) and 0 < value < 10**9 else None
 

@@ -6,9 +6,10 @@ import logging
 import httpx2
 import pytest
 
-from backend.app.tracker import providers
+from backend.app.auth.service import AuthFailure
+from backend.app.tracker import details, providers, routes
 from backend.app.tracker.checker import alert_text, decide
-from backend.app.tracker.providers import CheckFailed, Reading
+from backend.app.tracker.providers import CheckFailed, Reading, WrongLink
 
 ASIN, PIN = 'B0GQTSHLLR', '700001'
 BRIGHT = {'title': 'Earbuds', 'asin': ASIN, 'final_price': 4599, 'initial_price': 5999, 'currency': 'INR',
@@ -112,6 +113,45 @@ def test_brightdata_waits_for_a_slow_result_without_asking_twice():
     assert [r.method for r in http.requests] == ['POST', 'GET', 'GET'] and len(waits) == 2
 
 
+def test_an_answer_after_more_than_four_minutes_still_counts():
+    http, waits = client((202, {'snapshot_id': 's_1'}), *[(202, {'status': 'running'})] * 20, (200, [BRIGHT])), []
+    assert providers.brightdata(http, 'k', ASIN, wait=waits.append).price == D('4599.00')
+    assert 60 + sum(waits) == 270
+    never = client((202, {'snapshot_id': 's_1'}), *[(202, {'status': 'running'})] * providers.SNAPSHOT_TRIES)
+    with pytest.raises(CheckFailed, match='too long'):
+        providers.brightdata(never, 'k', ASIN, wait=lambda seconds: None)
+
+
+def slow(*answers, again=lambda: True):
+    http = client((202, {'snapshot_id': 's_1'}), *answers)
+    price = providers.brightdata(http, 'k', ASIN, wait=lambda seconds: None, again=again).price
+    return price, [r.url.path.rsplit('/', 1)[1] for r in http.requests]
+
+
+def test_somebody_who_waits_gets_whichever_of_two_requests_is_first():
+    first, busy = D('4599.00'), (202, {'status': 'running'})
+    assert slow((200, [BRIGHT])) == (first, ['scrape', 'scrape'])
+    assert slow((202, {'snapshot_id': 's_2'}), busy, (200, [BRIGHT])) == (first, ['scrape', 'scrape', 's_1', 's_2'])
+    assert slow((202, {'snapshot_id': 's_2'}), (200, [BRIGHT])) == (first, ['scrape', 'scrape', 's_1'])
+    assert slow((500, {}), (200, [BRIGHT])) == (first, ['scrape', 'scrape', 's_1'])  # The first is still on its way.
+    assert slow((200, [BRIGHT]), again=lambda: False) == (first, ['scrape', 's_1'])
+    quick = client((200, [BRIGHT]))
+    providers.brightdata(quick, 'k', ASIN, again=lambda: pytest.fail('A quick answer needs no second request'))
+
+
+def test_a_link_that_can_never_work_says_so():
+    for answer, words in (({'asin': 'B004YAVF8I', 'title': 'Mouse', 'is_available': False}, 'Amazon opens a different product'),
+                          ({'error': 'dead page', 'error_code': 'dead_page'}, 'no page for this link')):
+        with pytest.raises(WrongLink, match=words):
+            providers.brightdata(client((200, [answer])), 'k', ASIN)
+
+        class Checker:
+            def check(self, item_id, limit):
+                providers.brightdata(client((200, [answer])), 'k', ASIN)
+        told = routes.look(Checker(), None)
+        assert told.status == 422 and words in told.detail and told.detail.endswith('.')
+
+
 @pytest.mark.parametrize('change', [{'asin': 'B000000000'}, {'currency': 'USD'}, {'final_price': None}, {'title': ''},
                                     {'availability': 'See options'}, {'error': 'blocked'}, {'final_price': 'soon'}])
 def test_unclear_answers_are_failures_and_never_out_of_stock(change):
@@ -181,6 +221,38 @@ def test_serpapi_answer_and_request():
         providers.serpapi(client(), 'k', FLIP, PIN)  # Without a colour or size nothing is asked.
 
 
+def test_a_price_for_everybody_needs_proof_of_the_product():
+    """Asked for a link that Amazon forwards, Scrape.do repeats the old code. Only the page's own details tell."""
+    sent = SCRAPEDO | {'shipping_info': [f'Deliver to New Delhi {providers.ANY_PIN}'], 'technical_details': {'ASIN': ASIN, 'Colour': 'Black'},
+                       'images': [{'url': 'https://m.media-amazon.com/images/I/51LRQwB1VhL._SL1500_.jpg'}, 'odd'], 'about_item': ['Loud'],
+                       'category_path': [{'name': 'Electronics'}], 'sold_by': 'A shop'}
+    http = client((200, sent))
+    seen = providers.scrapedo(http, 'k', ASIN)
+    assert seen.price == D('4014.00') and seen.image_url.endswith('51LRQwB1VhL._SL1500_.jpg') and http.requests[0].url.params['zipcode'] == providers.ANY_PIN
+    assert seen.details == {'photos': [seen.image_url], 'features': ['Loud'], 'specs': [['Colour', 'Black']], 'seller': 'A shop', 'path': ['Electronics']}
+    for wrong in ({'ASIN': 'B004YAVF8I'}, {}, None, 'odd'):
+        with pytest.raises(CheckFailed):
+            providers.scrapedo(client((200, sent | {'technical_details': wrong})), 'k', ASIN)
+    with pytest.raises(CheckFailed):  # Also for one PIN code, when it names another one.
+        providers.scrapedo(client((200, SCRAPEDO | {'technical_details': {'ASIN': 'B004YAVF8I'}})), 'k', ASIN, PIN)
+
+
+def test_flipkart_for_everybody_is_not_about_one_place():
+    small = 'https://rukminim2.flixcart.com/image/312/312/xif0q/headphone/f/q/n/x.jpeg?q=70'
+    http = client((200, {'product_results': SERPAPI | {'deliverable': None, 'thumbnails': [small], 'seller': {'name': 'S'}, 'variants': [
+        {'title': 'Color', 'items': [{'name': 'Red'}, {'name': 'Blue', 'selected': True}]}, {'title': 'Size', 'items': [{'name': 'M', 'selected': True}]}, 'odd']}}))
+    seen = providers.serpapi(http, 'k', f'{FLIP}-{PID}')
+    assert seen.available and 'delivery_zip' not in http.requests[0].url.params
+    assert seen.image_url == 'https://rukminim2.flixcart.com/image/1000/1000/xif0q/headphone/f/q/n/x.jpeg?q=90' and seen.details['seller'] == 'S'
+    assert seen.details['chosen'] == [['Colour', 'Blue'], ['Size', 'M']]
+
+
+def test_odd_extras_never_stop_a_quick_answer():
+    for odd in (None, 5, 'x', [None], [5], {'a': None}):
+        assert details.read_scrapedo({name: odd for name in ('images', 'about_item', 'technical_details', 'sold_by', 'brand', 'category_path')}) in ({}, {'seller': 'x', 'brand': 'x'})
+        assert details.read_serpapi({name: odd for name in ('thumbnails', 'highlights', 'seller', 'brand', 'categories', 'variants')}) in ({}, {'brand': 'x'})
+
+
 def test_errors_and_logs_never_show_the_key(caplog):
     caplog.set_level(logging.DEBUG)
     providers.http_client().close()  # Turns off address logging.
@@ -206,3 +278,30 @@ def test_message_says_whether_the_pin_was_confirmed():
     text = alert_text('Back in stock', ASIN, 'Earbuds', D('151599'), D('160000'), PIN, False)
     assert 'Not confirmed for PIN 700001.' in text and '₹151,599.00' in text
     assert 'Confirmed for PIN 700001' in alert_text('x', ASIN, 'n', D('1'), None, PIN, True)
+
+
+@pytest.mark.parametrize('typed, price', [(None, None), ('  ', None), ('4,000', D('4000.00')), ('₹4,000.5', D('4000.50'))])
+def test_a_target_can_be_typed_the_way_prices_are_written(typed, price):
+    assert routes.target_price(typed) == price
+
+
+@pytest.mark.parametrize('typed', ['abc', '₹', '0', '-1', '1.234', '1e9', 'NaN', 'Infinity'])
+def test_a_target_that_is_no_price_is_explained(typed):
+    with pytest.raises(AuthFailure, match='target price must be') as refused:
+        routes.target_price(typed)
+    assert refused.value.status == 422
+
+
+def test_short_links_are_opened_only_on_amzn_in():
+    asked = []
+
+    def answer(request):
+        asked.append(str(request.url))
+        return httpx2.Response(301, headers={'Location': f'https://www.amazon.in/dp/{ASIN}?ref=x'})
+
+    def http():
+        return httpx2.Client(transport=httpx2.MockTransport(answer))
+    assert ASIN in routes.expand_short_link('https://amzn.in/d/0dEckGUs', http())
+    assert asked == ['https://amzn.in/d/0dEckGUs']
+    foreign = 'https://amzn.in.evil.example/d/0dEckGUs'
+    assert routes.expand_short_link(foreign, http()) == foreign and len(asked) == 1

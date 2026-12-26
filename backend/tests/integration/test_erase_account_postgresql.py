@@ -3,18 +3,20 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Event
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 
 from backend.app.auth.models import AuthRateLimit
+from backend.app.auth.recovery_models import AccountEmailProof, RecoveryChallenge
 from backend.app.database.base import utc_now
-from backend.app.database.models import NotificationDeliveryAttempt
-from backend.app.notification_delivery.contracts import Outcome
+from backend.app.database.models import (
+    EmailTestAttempt, NotificationDeliveryAttempt, NotificationOutbox, Product, StockCheckAttempt, StockEvent, TelegramBinding,
+    TelegramLinkChallenge, UserSettings, UserSubscription,
+)
 from backend.app.tracker import limits
 from backend.app.tracker.models import TrackerAlert, TrackerItem, TrackerPrice, TrackerUsage
-from backend.tests.integration.test_account_security_lifecycle import engine_service, lifecycle, ready, restock, rows, telegram_graph, email_graph, observations, watch  # noqa: F401
-from backend.tests.integration.test_account_security_postgresql import sensitive
 from backend.tests.integration.test_alert_emails_postgresql import box  # noqa: F401
 from backend.tests.integration.test_tracker_postgresql import OTHER, world  # noqa: F401
 
@@ -146,20 +148,61 @@ def test_leaving_during_a_price_check_does_not_spoil_it_for_the_others(box):  # 
     assert [chat for chat, _ in box.post.messages] == [101]
 
 
-def test_records_of_the_older_parts_go_too(lifecycle):  # noqa: F811
-    w, *_ = lifecycle
-    ready(w); restock(w)
-    service = engine_service(w)
-    for channel in ('EMAIL', 'TELEGRAM'):
-        for ticket in service.claim(channel, limit=20):
-            assert service.begin(ticket) is not None
-            service.acknowledge(ticket, Outcome.ACCEPTED)
-    assert any(r.recipient_id == w.users[0] for r in rows(w)) and rows(w, NotificationDeliveryAttempt)
-    others = {r.id for r in rows(w) if r.recipient_id == w.users[1]}
-    answer = sensitive(w, 'delete-account', confirmation='DELETE')
-    assert answer.status_code == 204
-    assert {r.id for r in rows(w)} == others
-    assert traces(w.databases, str(w.users[0])) == set()
+def used_the_first_version(connection, users, now):
+    """Rows in every old table that can name a person, the same for both people. Returns what both share."""
+    def add(model, **values):
+        row = {'id': uuid4()} | values if 'id' in model.__table__.c else values
+        connection.execute(model.__table__.insert().values(**row))
+        return row.get('id')
+    product = add(Product, namespace='mock', external_id='SIM-' + uuid4().hex.upper(), display_name='Old product', simulated=True)
+    before, after = [add(StockCheckAttempt, product_id=product, simulated=True, provider_id='mock-stock', availability=state, mock_sequence=number,
+                         check_started_at=now, check_completed_at=now, observed_at=now) for number, state in ((1, 'UNAVAILABLE'), (2, 'AVAILABLE'))]
+    event = add(StockEvent, product_id=product, triggering_observation_id=after, previous_observation_id=before,
+                triggering_sequence=2, previous_sequence=1, simulated=True)
+    for number, user in enumerate(users, 1):
+        add(UserSettings, user_id=user)
+        add(AccountEmailProof, user_id=user, email_digest='a' * 64, verified_at=now, origin='OFFLINE_FIXTURE')
+        add(RecoveryChallenge, user_id=user, purpose='RESET_PASSWORD', token_digest=uuid4().hex * 2, email_digest='a' * 64, credential_digest='a' * 64,
+            origin='OFFLINE_FIXTURE', state='PENDING', created_at=now, expires_at=now + timedelta(minutes=10))
+        add(TelegramLinkChallenge, user_id=user, digest=uuid4().hex * 2, created_at=now, expires_at=now + timedelta(minutes=10),
+            window_started_at=now, issues=1, state='PENDING')
+        binding = add(TelegramBinding, user_id=user, telegram_user=f'TEST_USER_{number}', private_chat=f'TEST_CHAT_{number}', chat_type='private',
+                      provenance='TEST_ONLY', proof_update_id=uuid4(), verified_at=now)
+        subscription = add(UserSubscription, user_id=user, product_id=product)
+        person = {'recipient_id': user, 'product_id': product, 'source_subscription_id': subscription, 'subscription_id': subscription,
+                  'event_id': event, 'notification_type': 'RESTOCK', 'created_at': now}
+        add(NotificationOutbox, event_key=uuid4().hex, channel='INTERNAL', **person)
+        sent = {'state': 'TEST_ACCEPTED', 'attempt_count': 1, 'last_attempted_at': now}
+        email = add(NotificationOutbox, event_key=uuid4().hex, channel='EMAIL', email_authorization_id=uuid4(), email_identity_digest='a' * 64,
+                    email_verified_at=now, email_consented_at=now, **person, **sent)
+        chat = add(NotificationOutbox, event_key=uuid4().hex, channel='TELEGRAM', telegram_binding_id=binding, telegram_authorization_id=uuid4(),
+                   telegram_provenance='TEST_ONLY', **person, **sent)
+        add(EmailTestAttempt, outbox_id=email, attempt_number=1, attempted_at=now, outcome='TEST_ACCEPTED')
+        for job, channel in ((email, 'EMAIL'), (chat, 'TELEGRAM')):
+            add(NotificationDeliveryAttempt, outbox_id=job, channel=channel, attempt_number=1, generation=1, claim_digest=uuid4().hex * 2,
+                attempted_at=now, completed_at=now, outcome='TEST_ACCEPTED')
+    return product
+
+
+def test_records_of_the_older_parts_go_too(world):  # noqa: F811
+    old = {'user_settings', 'account_email_proofs', 'account_recovery_challenges', 'telegram_link_challenges', 'telegram_bindings',
+           'user_subscriptions', 'notification_outbox'}
+    first, second = str(world.users[0]), str(world.users[1])
+    attempts = [select(func.count()).select_from(table) for table in (EmailTestAttempt, NotificationDeliveryAttempt)]
+    with world.databases.migration.begin() as c:
+        product = used_the_first_version(c, world.users[:2], utc_now())
+    try:
+        assert old <= traces(world.databases, first) and [world.scalar(count) for count in attempts] == [2, 4]
+        theirs = traces(world.databases, second)
+        assert close(world).status_code == 204
+        assert traces(world.databases, first) == set()
+        assert traces(world.databases, second) == theirs and [world.scalar(count) for count in attempts] == [1, 2]
+    finally:
+        assert close(world, 1).status_code == 204
+        with world.databases.migration.begin() as c:
+            for table in (StockEvent, StockCheckAttempt):
+                c.execute(delete(table).where(table.product_id == product))
+            c.execute(delete(Product).where(Product.id == product))
 
 
 def test_a_failure_in_the_middle_changes_nothing(box, monkeypatch):  # noqa: F811

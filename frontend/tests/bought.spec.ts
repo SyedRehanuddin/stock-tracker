@@ -55,6 +55,20 @@ test('a product whose buyers wrote nothing has no empty part', async ({ page, ba
   await expect(page.getByRole('heading', { name: 'Other versions' })).toBeVisible();
   await expect(page.locator('.topics, .shops, .option-price')).toHaveCount(0);
 });
+test('a bought product stands on a colour, with or without a clean picture', async ({ page, baseURL }) => {
+  const picture = { contentType: 'image/svg+xml', headers: { 'access-control-allow-origin': '*' }, body: '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200"/></svg>' };
+  const image_url = 'https://m.media-amazon.com/images/I/51LRQwB1VhL._SL1500_.jpg', cutout = '/api/tracker/cutouts/0123456789abcdef012345.webp';
+  await member(page, baseURL!, { bought: [{ ...purchase, image_url, cutout }, { ...purchase, id, image_url, usual: null }] });
+  await page.route('https://m.media-amazon.com/**', route => route.fulfill(picture));
+  await page.route(/\/api\/tracker\/cutouts\//, route => route.fulfill(picture));
+  await page.goto(secure + '/#/bought');
+  const places = page.locator('.bought-photo');
+  await expect(places.nth(0)).toHaveAttribute('data-tone', 'buy');
+  await expect(places.nth(0).locator('.photo')).toHaveClass(/photo-ready photo-free/);
+  await expect(places.nth(1)).toHaveAttribute('data-tone', 'none');
+  await expect(places.nth(1).locator('.photo')).toHaveClass(/photo-ready photo-paper/);
+  for (const width of [1440, 390, 320]) { await page.setViewportSize({ width, height: 900 }); await fits(page); }
+});
 test('"I bought it" moves a product from the list to the bought ones', async ({ page, baseURL }) => {
   const asked = await member(page, baseURL!);
   await page.goto(`${secure}/#/products/${id}`);

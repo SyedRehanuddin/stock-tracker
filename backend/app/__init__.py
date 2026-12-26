@@ -1,1 +1,1 @@
-"""StockTracker V2 backend application package."""
+"""BuyYet backend application package."""

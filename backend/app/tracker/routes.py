@@ -2,26 +2,26 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timedelta
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import re
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
+import httpx2
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, or_, select, text
 
 from ..auth.dependencies import get_runtime, require_token
 from ..auth.service import AuthFailure
 from ..database.base import utc_now
-from ..database.models import AccountStatus, User
+from ..database.models import User
 from ..database.session import build_session_factory, session_scope
-from ..live_prices import ProductError, expand_short_link, parse_target
 from .. import mail
-from . import compare, insight, limits, shops, telegram
-from .checker import KEEP_TRYING, SEND_ATTEMPTS, Checker, LimitReached, followed, is_reached
+from . import compare, cutouts, insight, limits, shops, telegram
+from .checker import KEEP_TRYING, NEVER, SEND_ATTEMPTS, Checker, LimitReached, followed, is_reached
 from .models import TrackerAlert, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerShare, TrackerTelegram, TrackerWatch
-from .providers import CheckFailed, http_client, load_keys
+from .providers import CheckFailed, WrongLink, http_client, load_keys
 
 router = APIRouter(prefix='/api/tracker', tags=['tracker'])
 HISTORY_LIMIT = 1500  # About a year at four checks a day. For each shop.
@@ -66,6 +66,7 @@ class ProductView(BaseModel):
     url: str
     name: str | None
     image_url: str | None
+    cutout: str | None = None  # The address of the same product without its background
     price: Decimal | None
     list_price: Decimal | None
     available: bool | None
@@ -81,6 +82,7 @@ class ProductView(BaseModel):
     share: str | None  # The code in the address of its public page, while there is one.
     shops: list[AtShop] = []  # Both, the first one first. Empty while there is only one.
     stopped: bool = False  # Not checked by itself any more, because no message can reach this person.
+    wrong_link: bool = False  # It never had a price and never will, so only "Check now" tries again.
 
 
 class PricePoint(BaseModel):
@@ -216,10 +218,27 @@ def service(request: Request, auth=Depends(get_runtime)):
 
 
 def target_price(value):
+    if not value or not value.strip():
+        return None
     try:
-        return parse_target(value).quantize(Decimal('.01')) if value and value.strip() else None
-    except ProductError as error:
-        raise AuthFailure(422, str(error)) from None
+        amount = Decimal(value.replace(',', '').replace('₹', '').strip())
+    except InvalidOperation:
+        raise AuthFailure(422, 'The target price must be a number, such as 4000.') from None
+    if not amount.is_finite() or not 0 < amount < 10**9 or amount != round(amount, 2):
+        raise AuthFailure(422, 'The target price must be more than zero, with at most two decimals.')
+    return amount.quantize(Decimal('.01'))
+
+
+def expand_short_link(link, client=None):
+    """Turn an amzn.in share link into the amazon.in address it points to."""
+    match = re.fullmatch(r'(?:https?://)?amzn\.in/((?:d/)?[A-Za-z0-9]{4,20})', link)
+    if match is None:
+        return link
+    try:
+        with client or httpx2.Client(trust_env=False, follow_redirects=False, timeout=10) as http:
+            return http.get(f'https://amzn.in/{match[1]}').headers.get('location', '')
+    except httpx2.HTTPError:
+        raise AuthFailure(422, 'The short Amazon link could not be opened. Try the full link.') from None
 
 
 def product_code(words):
@@ -228,16 +247,13 @@ def product_code(words):
         return code
     if shops.FLIPKART_SHORT.search(words):
         raise AuthFailure(422, 'Flipkart’s short links hide the product. Open the link, then copy the address from your browser.')
-    try:
-        short = None if shops.AMAZON.search(words) else shops.AMAZON_SHORT.search(words)
-        found = shops.AMAZON.search(expand_short_link(short[0]) if short else words)
-    except ProductError as error:
-        raise AuthFailure(422, str(error)) from None
+    short = None if shops.AMAZON.search(words) else shops.AMAZON_SHORT.search(words)
+    found = shops.AMAZON.search(expand_short_link(short[0]) if short else words)
     code = found[1].upper() if found else words.strip()
     if not shops.CODE.fullmatch(code):
         code = code.upper()
     if not shops.CODE.fullmatch(code):
-        raise AuthFailure(422, 'That isn’t an Amazon.in or Flipkart product link.')
+        raise AuthFailure(422, 'That isn’t an Amazon or Flipkart product link. Open the product in the shop, then copy its address.')
     return code
 
 
@@ -245,7 +261,7 @@ def owned(session, user_id, watch_id):
     row = session.execute(select(TrackerWatch, TrackerItem).join(TrackerItem, TrackerItem.id == TrackerWatch.item_id)
         .where(TrackerWatch.id == watch_id, TrackerWatch.user_id == user_id)).one_or_none()
     if row is None:
-        raise AuthFailure(404, 'Product not found.')
+        raise AuthFailure(404, 'This product is no longer on your list.')
     return row
 
 
@@ -275,15 +291,18 @@ def views(session, rows):
                                   .where(TrackerShare.watch_id.in_([watch.id for watch, _ in rows]))).all())
     rows = [(watch, item, both(session, watch, item)) for watch, item in rows]
     checked = set(session.scalars(select(TrackerItem.id).where(TrackerItem.id.in_([i.id for *_, items in rows for i in items]), followed())))
+    cut = cutouts.addresses(session, {i.id: i for *_, items in rows for i in items}.values())
     found = []
     for watch, item, items in rows:
         top, (low, high) = compare.best(items, utc_now()), price_range(session, items)
         rated = next((i for i in items if i.rating is not None), item)
         found.append(ProductView(id=watch.id, asin=top.asin, url=shops.url(top.asin), name=item.name or top.name,
-            image_url=item.image_url or top.image_url, price=top.price, list_price=top.list_price, available=top.available,
+            image_url=item.image_url or top.image_url, cutout=cut.get((item if item.image_url else top).id),
+            price=top.price, list_price=top.list_price, available=top.available,
             rating=rated.rating, ratings_count=rated.ratings_count, checked_at=top.checked_at, failed_checks=top.failures,
             lowest=low, highest=high, pin=watch.pin, target=watch.target_price, paused=watch.paused,
-            share=shared.get(watch.id), shops=at_shops(session, items), stopped=not checked.issuperset(i.id for i in items)))
+            share=shared.get(watch.id), shops=at_shops(session, items), stopped=not checked.issuperset(i.id for i in items),
+            wrong_link=top.next_check_at >= NEVER))
     return found
 
 
@@ -468,14 +487,20 @@ def updates(token: str = Depends(require_token), tracker: Service = Depends(serv
         return sorted(found, key=lambda update: update.at, reverse=True)[:UPDATES_LIMIT]
 
 
+def log(line):
+    print(line, flush=True)
+
+
 def look(checker, item_id):
     """Read a price for a person who is waiting. Returns what to tell them when it did not work."""
     try:
         checker.check(item_id, limit=limits.BRIGHTDATA_CHECK_NOW_UNTIL)
     except LimitReached as error:
         return AuthFailure(503, f'{error}.')
+    except WrongLink as error:
+        return AuthFailure(422, f'{error}.')
     except CheckFailed:
-        return AuthFailure(502, 'The price couldn’t be read right now. Try again later.')
+        return AuthFailure(502, 'The price couldn’t be read. Try again in a few minutes, or wait for the next automatic check.')
     return None
 
 
@@ -485,17 +510,18 @@ def check_now(watch_id: UUID, token: str = Depends(require_token), tracker: Serv
         user_id = tracker.user(session, token)
         ids = [item.id for item in both(session, *owned(session, user_id, watch_id))]
         if not limits.take(session, f'check-now:{user_id}:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY):
-            raise AuthFailure(429, f'You can use "Check now" {limits.CHECK_NOW_PER_DAY} times a day, and today’s are used up.')
+            raise AuthFailure(429, f'You can use "Check now" {limits.CHECK_NOW_PER_DAY} times a day, and today’s are used up. The automatic checks go on.')
         if not all([limits.take(session, f'check-now:all:{utc_now():%Y-%m-%d}', limits.CHECK_NOW_PER_DAY_ALL) for _ in ids]):
             raise AuthFailure(429, 'Everyone together has used up today\'s "Check now". The next automatic check still comes.')
     with tracker.client() as client:
-        checker = Checker(tracker.auth.engine, client, tracker.keys(), site=tracker.site())
+        checker = Checker(tracker.auth.engine, client, tracker.keys(), site=tracker.site(), out=log)
         with ThreadPoolExecutor(len(ids)) as pool:  # One answer can take a minute, so two shops are asked at once.
             failed = [error for error in pool.map(lambda id: look(checker, id), ids) if error]
         if len(failed) == len(ids):  # With two shops, one new price is worth showing.
             raise failed[0]
         checker.deliver()
         checker.deliver_mail()
+        cutouts.start(tracker.scope, client, tracker.keys())
     with tracker.scope() as session:
         return views(session, [owned(session, user_id, watch_id)])[0]
 

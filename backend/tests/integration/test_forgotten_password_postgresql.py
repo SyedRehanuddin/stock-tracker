@@ -67,7 +67,7 @@ class Site:
 
     def chat_code(self):
         assert self.forgot().status_code == 202
-        return re.search(re.escape(ORIGIN) + r'/#/reset/([A-Za-z0-9_-]+)', self.chats[-1]['text'])[1]
+        return re.search(re.escape(ORIGIN) + r'/#/reset/([A-Za-z0-9_-]+)', str(self.chats[-1]['reply_markup']))[1]
 
     def connect(self, chat=77):
         self.change(TrackerTelegram.__table__.insert().values(user_id=self.user, chat_id=chat))
@@ -120,7 +120,7 @@ def test_a_link_sets_a_new_password_once_and_signs_out_every_browser(site):
     changed = site.reset(code)
     assert changed.status_code == 200 and changed.json() == {'telegram_disconnected': False}
     assert browser.get('/api/auth/me', headers={'Origin': ORIGIN}).status_code == 401
-    assert site.mails[-1]['subject'] == 'Your Stock Tracker password was changed'
+    assert site.mails[-1]['subject'] == 'Your BuyYet password was changed'
     assert site.login(OLD) == 401 and site.login(NEW) == 200
     for used in (code, first):  # Also the other link that was sent before the change.
         answer = site.reset(used, OLD)
@@ -158,7 +158,7 @@ def test_the_real_background_sender_delivers(site):
 def test_telegram_gets_the_link_too_and_is_enough_without_email(site):
     site.connect()
     code = site.code()
-    assert site.chats[0]['chat_id'] == 77 and '/#/reset/' in site.chats[0]['text'] and code not in site.chats[0]['text']
+    assert site.chats[0]['chat_id'] == 77 and '/#/reset/' in str(site.chats[0]['reply_markup']) and code not in str(site.chats[0])
     del site.app.state.tracker_keys['BREVO_API_KEY']
     assert site.forgot().json()['email'] is False
     assert len(site.chats) == 2 and len(site.mails) == 1
@@ -213,7 +213,7 @@ def test_a_link_by_email_disconnects_a_chat_that_somebody_else_connected(site):
     site.connect()
     assert site.reset(site.code()).json() == {'telegram_disconnected': True}
     assert site.chat() is None
-    assert 'Telegram was disconnected too' in site.mails[-1]['htmlContent']
+    assert 'Telegram was disconnected too' in site.mails[-1]['htmlContent'] and f'href="{ORIGIN}/#/forgot"' in site.mails[-1]['htmlContent']
     sent = len(site.chats)
     assert site.forgot().status_code == 202 and len(site.chats) == sent  # Later links do not go there.
 
@@ -258,7 +258,7 @@ def test_a_link_in_telegram_ends_with_its_chat_and_cannot_pass_as_one_by_email(s
 def test_with_a_confirmed_address_the_chat_only_hears_about_it(site):
     site.connect(); site.confirm()
     assert site.forgot().status_code == 202
-    assert len(site.mails) == 1 and '/#/reset/' not in site.chats[-1]['text'] and 'in your email' in site.chats[-1]['text']
+    assert len(site.mails) == 1 and '/#/reset/' not in str(site.chats[-1]) and 'in your email' in site.chats[-1]['text']
     del site.app.state.tracker_keys['BREVO_API_KEY']  # Without any email, Telegram is the only way left.
     assert site.reset(site.chat_code()).status_code == 200
 

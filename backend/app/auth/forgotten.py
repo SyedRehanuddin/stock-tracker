@@ -107,18 +107,18 @@ def chat_of(session, user_id):
     return row.chat_id if row is not None else None
 
 
-def by_telegram(client, keys, chat, *lines):
+def by_telegram(client, keys, chat, subject, *lines, link=None, style='primary'):
     """Logs never name the person."""
+    card = telegram.Card('\n\n'.join([f'<b>{subject}</b>', *lines]), [[{'text': 'Choose a new password', 'url': link, **({'style': style} if style else {})}]] if link else [])
     try:
-        telegram.call(client, keys['TELEGRAM_BOT_TOKEN'], 'sendMessage', chat_id=chat, text='\n\n'.join(lines),
-                      link_preview_options={'is_disabled': True})
+        telegram.show(client, keys['TELEGRAM_BOT_TOKEN'], chat, card)
     except CheckFailed as error:
         print(f'Password message not sent: {error}.', flush=True)
 
 
-def by_email(site, client, keys, email, subject, lines, uses, button=None):
+def by_email(site, client, keys, email, subject, lines, uses, origin, button, tone='wait'):
     try:
-        mail.send(site.scope, client, keys, email, subject, lines, button, uses)
+        mail.send(site.scope, client, keys, email, subject, lines, button, uses, origin, tone)
         return True
     except CheckFailed as error:
         print(f'Password email not sent: {error}.', flush=True)
@@ -148,34 +148,36 @@ def send_link(site, email, key, origin, crowded=False):
             return
         links = {way: f'{origin}/#/reset/' + make_code(key, user.id, way, secret(session, user.id, way, credential.password_hash))
                  for way in (EMAIL, TELEGRAM)}
-    subject, asked = 'Choose a new Stock Tracker password', 'Someone asked for a new password for your account.'
+    subject, asked = 'Choose a new BuyYet password', 'Someone asked for a new password for your account.'
     works, ignore = f'It works once, for {LINK_MINUTES} minutes.', 'If it wasn’t you, do nothing. Your password stays the same.'
     uses = [('password-link:all', limits.PASSWORD_LINKS_PER_DAY_ALL)]
     if not proven:
         uses.append(('password-link:unproven', limits.UNPROVEN_LINKS_PER_DAY_ALL))
     with site.client() as client:
-        sent = mailed and by_email(site, client, keys, email, subject, [asked + ' If it was you, open this link:', works, ignore],
-                                   uses, ('Choose a new password', links[EMAIL]))
+        sent = mailed and by_email(site, client, keys, email, subject, [asked + ' If it was you, press the button.', works, ignore],
+                                   uses, origin, ('Choose a new password', links[EMAIL]))
         if chat is not None and proven and mailed:
             where = 'The link is in your email.' if sent else 'The email with the link couldn’t be sent. Try again later.'
-            by_telegram(client, keys, chat, f'{asked} {where}', ignore)
+            by_telegram(client, keys, chat, subject, f'{asked} {where}', ignore)
         elif chat is not None:
-            by_telegram(client, keys, chat, subject, asked + ' If it was you, open this link:', links[TELEGRAM], works, ignore)
+            by_telegram(client, keys, chat, subject, asked + ' If it was you, press the button.', works, ignore, link=links[TELEGRAM])
 
 
-def tell_changed(site, user_id, email, disconnected):
+def tell_changed(site, user_id, email, disconnected, origin):
     """Say it in both places. After a link by email the chat is gone already."""
-    keys, subject = site.keys(), 'Your Stock Tracker password was changed'
+    keys, subject = site.keys(), 'Your BuyYet password was changed'
     lines = ['Your password was just changed, and every browser was signed out.',
              *(['Telegram was disconnected too. To get messages there again, connect it in Settings.'] if disconnected else []),
-             'If it wasn’t you, use "Forgot password?" on the sign-in page now.']
+             'If it wasn’t you, choose a new password now.']
+    link = f'{origin}/#/forgot'  # Asks for a new link. A link that works by itself is only sent to someone who asked for it.
     with site.scope() as session:
         chat = chat_of(session, user_id)
     with site.client() as client:
         if chat is not None and 'TELEGRAM_BOT_TOKEN' in keys:
-            by_telegram(client, keys, chat, subject, *lines)
+            by_telegram(client, keys, chat, subject, *lines, link=link, style=None)
         if mail.ready(keys):
-            by_email(site, client, keys, email, subject, lines, [('password-notice:all', limits.PASSWORD_NOTICES_PER_DAY_ALL)])
+            by_email(site, client, keys, email, subject, lines, [('password-notice:all', limits.PASSWORD_NOTICES_PER_DAY_ALL)],
+                     origin, ('Choose a new password', link), 'none')
 
 
 @router.post('/forgot', status_code=202, response_model=Channels)
@@ -183,7 +185,7 @@ def forgot(data: RecoveryRequest, request: Request, site: Service = Depends(serv
     keys = site.keys()
     channels = Channels(email=mail.ready(keys), telegram='TELEGRAM_BOT_TOKEN' in keys)
     if not channels.email and not channels.telegram:
-        raise AuthFailure(503, 'Links can’t be sent right now.')
+        raise AuthFailure(503, 'Links can’t be sent right now. Try again later.')
     site.auth.reserve(data.email, peer(request), 'proof_request')
     with site.scope() as session:
         channels.crowded = not limits.take_visitor(session, 'password-asks', peer(request), limits.MAILS_ASKED_PER_VISITOR)
@@ -221,6 +223,6 @@ def reset(data: NewPassword, request: Request, response: Response, site: Service
             row.code_digest = row.code_expires_at = None
         email = user.email
     later = getattr(request.app.state, 'later', WORKERS.submit)
-    later(quietly, tell_changed, site, user_id, email, disconnected)
+    later(quietly, tell_changed, site, user_id, email, disconnected, request.state.browser_settings.origin)
     clear_cookies(response)
     return Changed(telegram_disconnected=disconnected)

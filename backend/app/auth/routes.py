@@ -4,7 +4,7 @@ from ipaddress import ip_address, IPv6Address
 from fastapi import APIRouter, Depends, Request, Response, Query
 from .dependencies import authenticated, get_runtime, require_token
 from .schemas import (AccountResponse, LoginInput, LoginResponse, RegisterInput,
-                      ReauthenticateInput, PasswordChangeInput, DeactivateInput, DeleteAccountInput, SessionPage)
+                      ReauthenticateInput, PasswordChangeInput, DeleteAccountInput, SessionPage)
 from .account import AccountSecurityService
 from .erase import erase
 from .models import UNKNOWN_PEER
@@ -83,12 +83,4 @@ def change_password(data: PasswordChangeInput, request: Request, token: str = De
 def delete_account(data: DeleteAccountInput, request: Request, token: str = Depends(require_token),
                    runtime: AuthService = Depends(get_runtime)):
     erase(runtime, token, data, peer(request))
-    return Response(status_code=204)
-
-
-@router.post('/deactivate', status_code=204,
-             description='Self-deactivation disables access without erasing history. No public reactivation or recovery exists.')
-def deactivate(data: DeactivateInput, request: Request, token: str = Depends(require_token),
-               runtime: AuthService = Depends(get_runtime)):
-    AccountSecurityService(runtime).deactivate(token, data, peer(request))
     return Response(status_code=204)

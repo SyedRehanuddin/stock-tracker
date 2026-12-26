@@ -20,7 +20,7 @@ class _SafeDatabaseLog(logging.Filter):
     """Redact before propagation to handlers, including DBAPI pool tracebacks."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        record.msg = "StockTracker database diagnostic (details withheld)."
+        record.msg = "BuyYet database diagnostic (details withheld)."
         record.args = ()
         record.exc_info = None
         record.exc_text = None

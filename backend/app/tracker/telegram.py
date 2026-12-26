@@ -3,11 +3,13 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 import hashlib
 import hmac
+from io import BytesIO
 import json
 from pathlib import Path
 import re
 import secrets
 
+from PIL import Image, ImageOps
 from sqlalchemy import select, text as sql
 
 from ..auth.security import token_digest
@@ -26,7 +28,7 @@ class Card:
     text: str
     buttons: list = field(default_factory=list)
     photo: str | bytes | None = None
-    ask: str | None = None  # Opens the reply box with this hint instead of buttons.
+    ask: bool = False  # Opens the reply box, so the person can type the answer at once.
 
 
 def call(client, token, method, *, picture=None, **payload):
@@ -102,18 +104,40 @@ def send(client, token, chat_id, text):
     call(client, token, 'sendMessage', chat_id=chat_id, text=text)
 
 
+def wide(client, photo):
+    """Flipkart can’t put a photo on a wide white picture as Amazon does, see cards.picture(). So that is done here."""
+    if not isinstance(photo, str) or '.flixcart.com/' not in photo:
+        return photo
+    try:
+        answer = client.get(photo)
+        if answer.status_code != 200 or len(answer.content) > 5_000_000:
+            return photo
+        with Image.open(BytesIO(answer.content), formats=('JPEG', 'PNG', 'WEBP')) as found:
+            if found.width * found.height > 20_000_000:
+                return photo
+            small = ImageOps.contain(found.convert('RGBA'), (800, 360))
+        page = Image.new('RGB', (800, 360), 'white')
+        page.paste(small, ((800 - small.width) // 2, (360 - small.height) // 2), small)
+        out = BytesIO()
+        page.save(out, 'JPEG', quality=88)
+        return out.getvalue()
+    except Exception as error:  # A larger photo is better than no message.
+        print(f'A Flipkart photo was sent as it is ({type(error).__name__}).', flush=True)
+        return photo
+
+
 def show(client, token, chat_id, card, *, old=None):
     """Send a card, or put it in place of `old`, the bot's own message. Returns the message that now holds it."""
     words = {'parse_mode': 'HTML'}
-    markup = ({'force_reply': True, 'input_field_placeholder': card.ask} if card.ask
-              else {'inline_keyboard': card.buttons})
-    picture = card.photo if isinstance(card.photo, bytes) else None
+    markup = {'inline_keyboard': card.buttons} | ({'force_reply': True} if card.ask else {})  # Only a new message can open it.
+    photo = wide(client, card.photo)
+    picture = photo if isinstance(photo, bytes) else None
     if old is not None and (card.photo or not old.get('photo')) and not card.ask:
         place = {'chat_id': chat_id, 'message_id': old['message_id'], 'reply_markup': markup}
         try:
             if card.photo:
                 return call(client, token, 'editMessageMedia', picture=picture, **place, media={
-                    'type': 'photo', 'media': 'attach://picture' if picture else card.photo, 'caption': card.text, **words})
+                    'type': 'photo', 'media': 'attach://picture' if picture else photo, 'caption': card.text, **words})
             return call(client, token, 'editMessageText', **place, text=card.text, link_preview_options={'is_disabled': True}, **words)
         except Refused as error:
             if 'not modified' in error.answer:
@@ -123,13 +147,13 @@ def show(client, token, chat_id, card, *, old=None):
     if card.photo:
         try:
             sent = call(client, token, 'sendPhoto', picture=picture, chat_id=chat_id, caption=card.text, reply_markup=markup,
-                        photo='attach://picture' if picture else card.photo, **words)
+                        photo='attach://picture' if picture else photo, **words)
         except Refused:
             pass  # The words matter more than the picture.
     if sent is None:
         sent = call(client, token, 'sendMessage', chat_id=chat_id, text=card.text, reply_markup=markup,
                     link_preview_options={'is_disabled': True}, **words)
-    if old is not None and not card.ask:
+    if old is not None:
         try:
             call(client, token, 'deleteMessage', chat_id=chat_id, message_id=old['message_id'])
         except CheckFailed:
@@ -137,14 +161,14 @@ def show(client, token, chat_id, card, *, old=None):
     return sent
 
 
-COMMANDS = (('list', 'Your products and their prices'), ('add', 'Watch a new product'), ('target', 'Change a target price'),
-    ('chart', 'Price history as a picture'), ('check', 'Check a price now'), ('bought', 'What you bought and what you saved'),
-    ('alerts', 'Choose what I tell you about'), ('pause', 'Pause messages or start them again'),
-    ('remove', 'Stop watching a product'), ('help', 'How it works'))
+# Only what people need often. The rest is on the buttons, and its command still works for those who type it.
+COMMANDS = (('list', 'My products and prices'), ('add', 'Add a product'), ('check', 'Check a price now'), ('target', 'Change a target price'),
+    ('bought', 'What I bought and saved'), ('alerts', 'Choose or pause messages'), ('help', 'How it works'))
 # Shown in the empty chat before someone presses Start (at most 512 letters), and on the bot's profile (at most 120).
-DESCRIPTION = ('I watch prices on Amazon.in and Flipkart, and message you when it is time to buy.\n\n1. Send me a product link.\n'
-    '2. Pick the price you want to pay.\n3. Get a message when it gets there.\n\nIt is free. Press Start to begin.')
-ABOUT = 'Name your price. I watch Amazon.in and Flipkart, and message you when it gets there. Free.'
+DESCRIPTION = ('Waiting for a better price on Amazon or Flipkart? I message you when it is there.\n\n'
+    '1. Send me the product’s link.\n2. Choose the price you want to pay.\n3. Wait for my message.\n\nIt is free. Press Start to begin.')
+NAME = 'BuyYet'
+ABOUT = 'BuyYet: free price alerts for products on Amazon and Flipkart in India.'
 PICTURE = Path(__file__).parent / 'bot-picture.jpg'
 
 
@@ -159,11 +183,29 @@ def switch_on(client, token, origin, csrf_key):
          allowed_updates=['message', 'callback_query'], secret_token=webhook_secret(csrf_key, token))
 
 
-def introduce(client, token):
-    """The bot's picture and what it says about itself. Telegram allows few of these changes, so they are made only
-    when ABOUT is new. It is saved last, so a try that stopped halfway is repeated at the next start."""
+def connected(engine):
+    with engine.connect() as connection:
+        return connection.scalars(select(TrackerTelegram.chat_id).where(TrackerTelegram.chat_id.is_not(None))).all()
+
+
+def forget_old_commands(client, token, chats):
+    """The first bot saved its commands for one chat, and Telegram shows those instead of COMMANDS."""
+    for scope in ({'type': 'all_private_chats'}, *({'type': 'chat', 'chat_id': chat} for chat in chats)):
+        for language in ('', 'en', 'hi'):
+            try:
+                call(client, token, 'deleteMyCommands', scope=scope, language_code=language)
+            except CheckFailed:
+                break  # Someone who blocked the bot, for example. /start tries once more, see bot.py.
+
+
+def introduce(client, token, chats=tuple):
+    """The bot's name, picture and what it says about itself. Telegram allows few of these changes, so they are made only
+    when ABOUT is new. It is saved last, so a try that stopped halfway is repeated at the next start.
+    chats: reads the connected chats."""
     if call(client, token, 'getMyShortDescription').get('short_description') == ABOUT:
         return False
+    forget_old_commands(client, token, chats())
+    call(client, token, 'setMyName', name=NAME)
     call(client, token, 'setMyDescription', description=DESCRIPTION)
     call(client, token, 'setMyProfilePhoto', picture=PICTURE.read_bytes(), photo={'type': 'static', 'photo': 'attach://picture'})
     call(client, token, 'setMyShortDescription', short_description=ABOUT)

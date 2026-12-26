@@ -30,7 +30,7 @@ def draw(it):
 
 def test_the_tags_say_the_price_and_its_day():
     head = sharing.tags(found(), 'https://example.com/p/x')
-    assert '<title>OnePlus Nord Buds 4 Pro: ₹4,599 on 24 Dec | Stock Tracker</title>' in head
+    assert '<title>OnePlus Nord Buds 4 Pro: ₹4,599 on 24 Dec | BuyYet</title>' in head
     assert 'Less than it usually costs. Between ₹4,599 and ₹4,999 so far.' in head
     assert f'content="https://example.com/p/x.png?v={int(NOW.timestamp())}"' in head and 'noindex' in head
 
@@ -56,7 +56,32 @@ def test_every_product_gets_a_picture_with_nothing_over_the_edge(it):
     image = Image.open(BytesIO(png)).convert('RGB')
     assert image.size == (1200, 630) and len(png) < 300_000  # WhatsApp skips large ones.
     back = image.getpixel((1199, 0))
-    assert all(image.getpixel((1190, y)) == back for y in range(630)) and all(image.getpixel((x, 5)) == back for x in range(1200))
+    # Without any price the line of the website goes on over the edge, below the words.
+    rows = [y for y in range(630) if any(p.price is not None for p in it.points) or not 420 < y < 526]
+    assert all(image.getpixel((1190, y)) == back for y in rows) and all(image.getpixel((x, 5)) == back for x in range(1200))
+
+
+def test_a_sold_out_product_has_no_price_on_its_picture(monkeypatch):
+    said = []
+    monkeypatch.setattr(poster.Pen, 'text', lambda self, x, y, words, *_, **__: said.append(words))
+    for priced in (True, False):
+        poster.draw.__wrapped__('Buds', 'Sold out', 'none', 'x', NOW, (), priced=priced)
+    assert said[4] == 'Amazon.in price on 24 Dec' and said[-1] == 'Read from Amazon.in on 24 Dec'
+
+
+def test_a_link_that_ended_has_a_picture_without_any_product():
+    assert Image.open(BytesIO(poster.gone())).size == (1200, 630)
+    head = sharing.preview('Link not working', 'Its owner stopped sharing it.', 'https://example.com', 'https://example.com/p/gone.png')
+    assert '<title>Link not working | BuyYet</title>' in head and 'https://example.com/p/gone.png' in head and 'noindex' in head
+
+
+def test_a_picture_without_a_history_still_has_a_line():
+    def dots(points):
+        image = Image.open(BytesIO(poster.draw('Buds', 'x', 'none', 'x', NOW, points)))
+        ink = [x for x in range(1200) if image.getpixel((x, 470))[0] < 60]
+        return min(ink), max(ink)
+    assert dots(()) == dots(((NOW, None),)) and dots(())[0] == 0  # The line of the website, from edge to edge.
+    assert dots(((NOW, D(100)),))[0] > 60  # One price: the line starts there.
 
 
 def test_codes_cannot_be_guessed_and_survive_a_chat():

@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from ..auth.dependencies import require_token
 from ..auth.service import AuthFailure
 from ..database.base import utc_now
-from . import compare, limits, shops
+from . import compare, cutouts, limits, shops
 from .models import TrackerItem, TrackerPurchase
 from .routes import Body, Service, all_details, both, owned, service, target_price
 
@@ -31,6 +31,7 @@ class Purchase(BaseModel):
     url: str
     name: str | None
     image_url: str | None
+    cutout: str | None = None  # The address of the same product without its background
     paid: Decimal
     bought_at: datetime
     # From the prices we had saved on that day. No usual price before two weeks of them.
@@ -54,8 +55,13 @@ def amount(words):
     return found
 
 
-def view(bought, item):
-    return Purchase(id=bought.id, asin=item.asin, url=shops.url(item.asin), name=item.name, image_url=item.image_url,
+def views(session, rows):
+    cut = cutouts.addresses(session, [item for _, item in rows])
+    return [view(bought, item, cut.get(item.id)) for bought, item in rows]
+
+
+def view(bought, item, cutout):
+    return Purchase(id=bought.id, asin=item.asin, url=shops.url(item.asin), name=item.name, image_url=item.image_url, cutout=cutout,
         paid=bought.paid, bought_at=bought.created_at, usual=bought.usual, lowest=bought.lowest, highest=bought.highest,
         days=bought.days, price=item.price, available=item.available, checked_at=item.checked_at, follow_until=bought.follow_until)
 
@@ -64,7 +70,7 @@ def mine(session, user_id, purchase_id):
     row = session.execute(select(TrackerPurchase, TrackerItem).join(TrackerItem, TrackerItem.id == TrackerPurchase.item_id)
         .where(TrackerPurchase.id == purchase_id, TrackerPurchase.user_id == user_id)).one_or_none()
     if row is None:
-        raise AuthFailure(404, 'Purchase not found.')
+        raise AuthFailure(404, 'This purchase is no longer on your list.')
     return row
 
 
@@ -91,16 +97,16 @@ def buy(watch_id: UUID, data: Bought, token: str = Depends(require_token), track
         session.add(bought)
         session.delete(watch)
         session.flush()
-        return view(bought, item)
+        return views(session, [(bought, item)])[0]
 
 
 @router.get('/bought', response_model=list[Purchase])
 def purchases(token: str = Depends(require_token), tracker: Service = Depends(service)):
     with tracker.scope() as session:
-        return [view(*row) for row in session.execute(select(TrackerPurchase, TrackerItem)
+        return views(session, session.execute(select(TrackerPurchase, TrackerItem)
             .join(TrackerItem, TrackerItem.id == TrackerPurchase.item_id)
             .where(TrackerPurchase.user_id == tracker.user(session, token))
-            .order_by(TrackerPurchase.created_at.desc(), TrackerPurchase.id))]
+            .order_by(TrackerPurchase.created_at.desc(), TrackerPurchase.id)).all())
 
 
 @router.patch('/bought/{purchase_id}', response_model=Purchase)
@@ -110,7 +116,7 @@ def correct(purchase_id: UUID, data: Paid, token: str = Depends(require_token), 
         bought, item = mine(session, tracker.user(session, token), purchase_id)
         bought.paid, bought.told_price = paid, None
         session.flush()
-        return view(bought, item)
+        return views(session, [(bought, item)])[0]
 
 
 @router.delete('/bought/{purchase_id}', status_code=204)

@@ -82,7 +82,7 @@ function Pages() {
   }, [key, own, auth.status, member]);
   useEffect(() => {
     // A product page puts the name of the product there itself.
-    if (route.page !== 'product' && route.page !== 'demo-product') document.title = titles[route.page] + ' | Stock Tracker';
+    if (route.page !== 'product' && route.page !== 'demo-product') document.title = titles[route.page] + ' | BuyYet';
     if (shown.current === key) return;
     shown.current = key;
     document.querySelector<HTMLElement>('h1')?.focus({ preventScroll: true });

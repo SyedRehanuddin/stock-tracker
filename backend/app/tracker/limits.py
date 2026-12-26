@@ -26,6 +26,7 @@ BRIGHTDATA_PER_MONTH = 4500
 # Anyone can open several accounts, so these count the whole site. The scheduled checks need up to 120.
 BRIGHTDATA_PER_DAY = 145
 CHECK_NOW_PER_DAY_ALL = 25
+SECOND_ASKS_PER_DAY = 10    # When somebody is waiting and the first request is slow
 NEW_PRODUCTS_PER_DAY_ALL = 25
 NEW_PRODUCTS_PER_DAY = 6           # For one person
 NEW_PRODUCTS_UNREACHED = 15        # For everybody together who gets no messages yet. The rest is kept for the others.
@@ -36,6 +37,11 @@ BRIGHTDATA_KEEP_FREE = 500         # Also stop when their own counter shows this
 SCRAPEDO_PER_MONTH, SCRAPEDO_PER_USER = 950, 100
 # SerpApi, for Flipkart, gives 250 a month and also refuses at zero.
 SERPAPI_PER_MONTH, SERPAPI_PER_USER = 240, 40
+# Of those, what the first look at a new product may use, and what may stand in while Bright Data has no answer.
+# At least 450 and 120 are always left for the PIN codes before alerts.
+SCRAPEDO_FIRST_PER_MONTH, SCRAPEDO_BACKUP_PER_MONTH, SCRAPEDO_BACKUP_PER_DAY = 300, 200, 25
+SERPAPI_FIRST_PER_MONTH, SERPAPI_BACKUP_PER_MONTH, SERPAPI_BACKUP_PER_DAY = 70, 50, 6
+BACKUP_AFTER_HOURS = 10  # One missed check is no reason to use it. Two in a row are, or somebody who is waiting.
 # One-time credit, shared by everyone: Clair about 380 PIN checks, ASA about 995.
 CLAIR_IN_TOTAL, CLAIR_PER_USER = 350, 30
 ASA_IN_TOTAL, ASA_PER_USER = 900, 90
@@ -53,6 +59,9 @@ UNPROVEN_LINKS_PER_DAY_ALL, UNPROVEN_LINKS_PER_DAY = 30, 3
 # be somebody else's address, and never signing in or a confirmed address.
 MAILS_ASKED_PER_VISITOR = 10
 ACCOUNTS_PER_VISITOR = 20
+
+CUTOUTS_PER_DAY = 12  # GitHub gives 2,000 free minutes a month, and one takes about two.
+CUTOUT_STARTS_PER_DAY = 15
 
 BOT_MESSAGES_PER_MINUTE = 30  # From one chat. More are ignored.
 

@@ -1,6 +1,6 @@
 """Offline ORM/DDL declarations; not PostgreSQL constraint enforcement tests."""
 from datetime import UTC,datetime,timedelta,timezone
-from uuid import UUID,uuid4
+from uuid import UUID
 import os
 from pathlib import Path
 import subprocess
@@ -13,11 +13,10 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import configure_mappers
 from sqlalchemy.schema import CreateIndex,CreateTable
 
-from backend.app.database.base import Base,UTCDateTime
+from backend.app.database.base import UTCDateTime
 from backend.app.database.models import (
-    User,Product,UserSubscription,StockCheckAttempt,NotificationOutbox,UserSettings,
+    Availability,ErrorCode,User,Product,UserSubscription,StockCheckAttempt,NotificationOutbox,UserSettings,
 )
-from backend.app.providers import Availability,ErrorCode,ProductIdentity,OfferContext
 
 MODELS=(User,Product,UserSubscription,StockCheckAttempt,NotificationOutbox,UserSettings)
 
@@ -145,24 +144,18 @@ def test_due_work_indexes_preserve_fair_scheduler_and_retry_order():
     assert ('state','available_at','id') in outbox
 
 
-def test_product_and_account_fields_normalize_without_conflating_contexts():
-    product=Product(namespace=' MOCK ',external_id=' SIM-X ',seller_id=' SIM-SELLER ',delivery_region=' SIM-REGION ',condition=' new ')
-    assert product.namespace=='mock' and product.external_id=='SIM-X'
-    assert product.seller_id=='SIM-SELLER' and product.delivery_region=='SIM-REGION'
+def test_account_address_is_normalized():
     assert User(email=' Fictional@Example.Invalid ').email=='fictional@example.invalid'
-    with pytest.raises(ValueError): Product(namespace=' ')
-    with pytest.raises(ValueError): Product(seller_id=' ')
     with pytest.raises(ValueError): User(email=' ')
 
 
-def test_importing_providers_and_database_declarations_never_opens_connection():
+def test_importing_database_declarations_never_opens_connection():
     root=Path(__file__).resolve().parents[2]
     code=textwrap.dedent("""\
         import socket
         from unittest.mock import patch
         def denied(*args,**kwargs): raise AssertionError('Unexpected I/O')
         with patch('socket.socket',denied), patch('socket.getaddrinfo',denied):
-            import backend.app.providers
             from backend.app.database.models import Product
             import backend.app.database.session
             assert Product.__table__.name=='products'

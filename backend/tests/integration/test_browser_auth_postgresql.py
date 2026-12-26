@@ -1,7 +1,6 @@
 """Browser-cookie authentication against only the guarded isolated PostgreSQL DB."""
 from contextlib import ExitStack
 from dataclasses import dataclass, field
-from datetime import timedelta
 from uuid import UUID, uuid4
 import secrets
 import pytest
@@ -186,14 +185,6 @@ def test_cookie_scope_remains_personal_for_member_and_admin(browser_db, admin):
     if admin:
         with b.databases.application.begin() as connection:
             connection.execute(update(User).where(User.id == b.users[0]).values(role=AccountRole.ADMIN))
-    own = b.call('POST', '/api/watchlist', json={'product_id': 'SIM-COMET-BEACON', 'label': 'Owner label'})
-    foreign = b.call('POST', '/api/watchlist', who=1, json={'product_id': 'SIM-COMET-BEACON', 'label': 'Other label'})
-    assert own.status_code == foreign.status_code == 201
-    path = '/api/watchlist/' + foreign.json()['subscription_id']
-    for method, payload in [('GET', {}), ('PATCH', {'json': {'label': 'Intrusion'}}), ('DELETE', {})]:
-        assert b.call(method, path, **payload).status_code == 404
-    assert b.call('GET', '/api/watchlist').json()['items'] == [own.json()]
-    assert b.call('GET', '/api/watchlist', who=1).json()['items'] == [foreign.json()]
     foreign_session = b.call('GET', '/api/auth/sessions', who=1).json()['items'][0]['id']
     assert b.call('DELETE', '/api/auth/sessions/' + foreign_session).status_code == 404
     assert b.call('GET', '/api/auth/me', who=1).status_code == 200
@@ -214,7 +205,7 @@ def test_rejected_csrf_consumes_no_login_registration_or_reauth_attempts(browser
         before = dict(connection.execute(select(AuthRateLimit.key_digest, AuthRateLimit.attempts)
             .where(AuthRateLimit.key_digest.in_(keys))).all())
     assert sorted(before.values()) == [1, 1, 1, 1]
-    for path in ('logout-all', 'change-password', 'deactivate'):
+    for path in ('logout-all', 'change-password', 'delete-account'):
         response = b.clients[0].post('/api/auth/' + path,
             headers=b.headers(csrf='invalid'), json={'current_password': PASSWORD})
         assert response.status_code == 403
@@ -225,7 +216,7 @@ def test_rejected_csrf_consumes_no_login_registration_or_reauth_attempts(browser
     assert b.call('GET', '/api/auth/me').status_code == 200
 
 
-@pytest.mark.parametrize('action', ['logout-all', 'change-password', 'deactivate', 'revoke-current'])
+@pytest.mark.parametrize('action', ['logout-all', 'change-password', 'delete-account', 'revoke-current'])
 def test_cookie_security_mutations_invalidate_durably(browser_db, action):
     b = browser_db
     assert b.signup().status_code == 201 and b.login().status_code == 200
@@ -236,7 +227,7 @@ def test_cookie_security_mutations_invalidate_durably(browser_db, action):
     else:
         payload = {'current_password': PASSWORD}
         if action == 'change-password': payload['new_password'] = 'Different fictional browser password 73!'
-        if action == 'deactivate': payload['confirmation'] = 'DEACTIVATE'
+        if action == 'delete-account': payload['confirmation'] = 'DELETE'
         response = b.call('POST', '/api/auth/' + action, json=payload)
     assert response.status_code == 204 and SESSION_COOKIE not in b.clients[0].cookies
     with TestClient(b.app, base_url=ORIGIN) as restarted:

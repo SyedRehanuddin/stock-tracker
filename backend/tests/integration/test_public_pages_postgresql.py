@@ -19,7 +19,7 @@ MORE = {'buybox_seller': 'Cocoblu Retail', 'delivery': ['FREE delivery to Kolkat
 @pytest.fixture
 def front(world, tmp_path, monkeypatch):
     """The real front door over the test database."""
-    (tmp_path / 'index.html').write_text('<html><head><meta name="description" content="Home"><title>Stock Tracker</title></head></html>')
+    (tmp_path / 'index.html').write_text('<html><head><meta name="description" content="Home"><title>BuyYet</title></head></html>')
     monkeypatch.setattr(hosted.SharedEngine, '__call__', lambda self: world.databases.application)
     app = hosted.create({'RENDER_EXTERNAL_URL': SITE}, tmp_path)
     return TestClient(app, base_url=SITE.replace('https', 'http'), headers={'x-forwarded-proto': 'https'})
@@ -41,7 +41,7 @@ def test_a_link_shows_the_product_and_nothing_about_its_owner(world, front):
     data, page, picture = (front.get(path) for path in (f'/api/tracker/shared/{code}', f'/p/{code}', f'/p/{code}.png'))
     assert [r.status_code for r in (data, page, picture)] == [200, 200, 200]
     assert set(data.json()) == {'product', 'points', 'details', 'lines'}
-    assert set(data.json()['product']) == {'asin', 'name', 'image_url', 'price', 'list_price', 'available', 'rating',
+    assert set(data.json()['product']) == {'asin', 'name', 'image_url', 'cutout', 'price', 'list_price', 'available', 'rating',
                                            'ratings_count', 'checked_at', 'lowest', 'highest', 'shops'}
     assert data.json()['product']['price'] == '1000.00' and len(data.json()['points']) == 1
     assert data.json()['details']['seller'] == 'Cocoblu Retail' and data.json()['details']['features'] == ['Loud']
@@ -67,8 +67,10 @@ def test_only_the_owner_makes_and_stops_it_and_a_stopped_link_stays_dead(world, 
     assert share(world, watch, method='DELETE').json()['share'] is None
     second = share(world, watch).json()['share']
     assert second != first
-    for path in (f'/p/{first}', f'/p/{first}.png', f'/api/tracker/shared/{first}'):
-        assert front.get(path).status_code == 404
+    assert front.get(f'/api/tracker/shared/{first}').status_code == 404
+    page, picture = front.get(f'/p/{first}'), front.get(f'/p/{first}.png')  # Chat apps only show these when they answer normally.
+    assert page.status_code == picture.status_code == 200 and 'Test product' not in page.text and first not in page.text
+    assert picture.content == front.get('/p/gone.png').content != front.get(f'/p/{second}.png').content
     assert front.get(f'/p/{second}').status_code == 200
 
 
@@ -79,7 +81,7 @@ def test_it_ends_with_the_product_or_the_account(world, front):
     assert front.get(f'/api/tracker/shared/{one}').status_code == 404 and front.get(f'/api/tracker/shared/{two}').status_code == 200
     with world.databases.application.begin() as c:
         c.execute(update(User).where(User.id == world.users[1]).values(status=AccountStatus.DISABLED))
-    assert front.get(f'/api/tracker/shared/{two}').status_code == 404 and front.get(f'/p/{two}').status_code == 404
+    assert front.get(f'/api/tracker/shared/{two}').status_code == 404 and 'Link not working' in front.get(f'/p/{two}').text
     assert world.scalar(select(func.count()).select_from(TrackerShare)) == 1
 
 
@@ -92,7 +94,8 @@ def test_a_product_without_a_price_and_wrong_links_still_give_a_page(world, fron
     assert '<script' not in front.get(f'/p/{code}').text
     for wrong in (code[:-1], code + '.', 'a' * 22, 'x', code.swapcase()):
         page = front.get(f'/p/{wrong}')
-        assert page.status_code == 404 and 'Link not working' in page.text
+        assert page.status_code == 200 and 'Link not working' in page.text and 'noindex' in page.text
+        assert f'content="{SITE}/p/gone.png"' in page.text
     assert front.get('/p/' + 'a' * 81).status_code == 404 and front.post(f'/p/{code}').status_code == 404
 
 
@@ -101,5 +104,5 @@ def test_the_page_opens_even_when_the_database_does_not(front, monkeypatch, caps
         raise RuntimeError('private details')
     monkeypatch.setattr(hosted.SharedEngine, '__call__', broken)
     page = front.get('/p/' + 'a' * 22)
-    assert page.status_code == 503 and '<title>Stock Tracker</title>' in page.text
+    assert page.status_code == 503 and '<title>BuyYet</title>' in page.text
     assert 'private details' not in page.text + capsys.readouterr().out

@@ -1,6 +1,6 @@
 /* The full product page and the Updates page. The look comes from site.css. */
 .worth { padding-block: clamp(72px, 9vw, 140px) 0; }
-.worth-words { margin-top: 26px; font-size: clamp(2.222rem, 7.4vw, 6.556rem); font-weight: 900; font-stretch: 108%; line-height: .95; letter-spacing: -.04em; text-wrap: balance; }
+.worth-words { margin-top: 26px; font-size: clamp(2.778rem, 8.8vw, 7.889rem); line-height: .95; text-wrap: balance; }
 .worth-detail { display: grid; gap: 10px; max-width: 36em; margin-top: 24px; font-size: 1.111rem; }
 .worth-days { margin-top: 40px; } .worth-days progress { display: block; appearance: none; width: 100%; height: 8px; border: 0; background: var(--line); }
 .worth-days ::-webkit-progress-bar { background: var(--line); } .worth-days ::-webkit-progress-value { background: var(--text); } .worth-days ::-moz-progress-bar { background: var(--text); }
@@ -8,7 +8,7 @@
 .worth-line { height: 8px; margin-block: 14px; background: var(--line); }
 /* Each label sits on its mark and never leaves the line. */
 .worth-at { position: relative; width: max-content; margin-left: calc(var(--at) * 1%); transform: translateX(calc(var(--at) * -1%)); white-space: nowrap; }
-.worth-at b { font-size: clamp(1.222rem, 2vw, 1.667rem); font-weight: 800; letter-spacing: -.015em; }
+.worth-at b { font-size: clamp(1.556rem, 2.5vw, 2.111rem); }
 .worth-at::after { content: ''; position: absolute; left: calc(var(--at) * 1%); width: 4px; margin-left: calc(var(--at) * -.04px); background: var(--text); }
 .worth-now::after { top: 100%; width: 10px; height: 36px; margin-left: calc(var(--at) * -.1px); }
 .worth-usual::after { bottom: 100%; height: 36px; }
@@ -16,21 +16,23 @@
 
 .full, .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 50px 90px; align-items: start; padding-bottom: clamp(72px, 9vw, 140px); }
 .full > :only-child:not(.gallery), .pair > :only-child { grid-column: 1 / -1; }
-.full h2, .pair h2, .specs h2, .versions h2 { font-size: clamp(1.556rem, 2.8vw, 2.222rem); }
+.full h2, .pair h2, .specs h2, .versions h2 { font-size: clamp(1.889rem, 3.4vw, 2.722rem); }
 .full-wait { font-size: 1.111rem; color: var(--soft); }
 .gallery { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.gallery-big { display: block; width: 100%; aspect-ratio: 1; max-height: max(340px, 76svh); padding: 5%; border: 1px solid var(--line); border-radius: 18px; background: #fff; object-fit: contain; }
+/* Like every photo: whole, with its own background and nothing added. The place keeps its size, so the page does not jump between photos. */
+.gallery-stand { display: grid; place-items: center; width: 100%; aspect-ratio: 1; max-height: max(340px, 76svh); }
+.gallery-big { display: block; min-width: 0; min-height: 0; max-width: 100%; max-height: 100%; border-radius: 18px; }
 .gallery-small { display: flex; flex-wrap: wrap; gap: 12px; padding: 6px; margin-inline: -6px; }
-.gallery-small li { width: 68px; } .gallery-small button { display: block; width: 100%; aspect-ratio: 1; padding: 5px; border: 2px solid var(--line); border-radius: 10px; background: #fff; }
-.gallery-small button[aria-pressed='true'] { border-color: transparent; box-shadow: 0 0 0 3px var(--page), 0 0 0 6px var(--text); }
-.gallery-small img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.gallery-small li { width: 68px; } .gallery-small button { display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; border-radius: 10px; background: none; }
+.gallery-small button[aria-pressed='true'] { box-shadow: 0 0 0 3px var(--page), 0 0 0 6px var(--text); }
+.gallery-small img { display: block; width: 100%; height: 100%; border-radius: 8px; object-fit: contain; }
 @media (max-width: 560px) { .gallery-small { display: grid; grid-template-columns: repeat(5, minmax(0, 68px)); gap: 10px; } .gallery-small li { width: auto; } }
 .full-name { margin-top: 10px; color: var(--soft); } .full-words ul { display: grid; gap: 14px; margin-top: 22px; }
 .full-words .specs { padding-bottom: 0; } .full-words ul + .specs { margin-top: 40px; } .full-words .facts { margin-top: 20px; }
 @media (min-width: 761px) { .specs-wide .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 90px; } }
 .full-words li { padding-top: 16px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .buyers > p { margin-top: 18px; }
-.buyers-rating b { font-size: clamp(2.222rem, 4.4vw, 3.556rem); font-weight: 900; letter-spacing: -.03em; line-height: 1; }
+.buyers-rating b { font-size: clamp(2.889rem, 5.8vw, 4.667rem); line-height: 1; }
 .stars { display: grid; gap: 8px; margin-top: 22px; }
 .stars li { display: grid; grid-template-columns: 4.2em minmax(0, 1fr) 3em; gap: 14px; align-items: center; font-variant-numeric: tabular-nums; }
 .stars li > :last-child { text-align: right; }
@@ -48,15 +50,15 @@
 .options .button { min-height: 46px; padding-block: 6px; }
 
 .news { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 10px 40px; margin-top: 44px; }
-.news h2 { font-size: 1.389rem; font-weight: 750; font-stretch: 100%; letter-spacing: -.01em; line-height: 1.2; }
-.news li { display: grid; grid-template-columns: 148px minmax(0, 1fr) max-content; align-items: center; gap: 30px; padding-block: 14px; border-top: 1px solid var(--line); }
-.news-photo { display: block; height: 108px; padding: 10px 14px; border-radius: 14px; background: var(--tone); color: var(--ink); }
+.news h2 { font-family: inherit; font-size: 1.333rem; font-weight: 700; line-height: 1.25; }
+.news li { display: grid; grid-template-columns: 108px minmax(0, 1fr) max-content; align-items: center; gap: 30px; padding-block: 14px; border-top: 1px solid var(--line); }
+.news-photo { display: block; height: 108px; padding: 10px; border-radius: 14px; background: var(--tone); color: var(--ink); }
 .news time { color: var(--soft); font-variant-numeric: tabular-nums; }
 .news strong { display: block; font-size: 1.222rem; line-height: 1.25; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere; } .news li span { overflow-wrap: anywhere; } .news li a { display: inline-block; padding-block: 4px; }
 .news-none { margin-top: clamp(32px, 5svh, 64px); font-size: 1.111rem; } .news-none p { max-width: 34em; margin-top: 14px; }
 @media (max-width: 760px) {
   .full, .pair { grid-template-columns: minmax(0, 1fr); }
-  .news { grid-template-columns: minmax(0, 1fr); margin-top: 34px; } .news li { grid-template-columns: 92px minmax(0, 1fr); gap: 2px 16px; } .news-photo { grid-row: 1 / span 2; height: 84px; padding: 8px; } .news time { grid-column: 2; font-size: .889rem; }
+  .news { grid-template-columns: minmax(0, 1fr); margin-top: 34px; } .news li { grid-template-columns: 84px minmax(0, 1fr); gap: 2px 16px; } .news-photo { grid-row: 1 / span 2; height: 84px; } .news-photo { padding: 8px; } .news time { grid-column: 2; font-size: .889rem; }
 }
 /* Three links fit beside the mark on the smallest phones. */
 @media (max-width: 430px) { .top.top-member { gap: 10px; } .top.top-member nav { flex-wrap: wrap; justify-content: flex-end; gap: 0 13px; } .top.top-member .button { padding-inline: 10px; font-size: .944rem; } }

@@ -26,7 +26,7 @@ const versus = (() => {
 /** The same lines and buttons as the real one (backend/app/tracker/cards.py). */
 function Message({ product, price, target, pin }: { product: Product; price: number; target: number; pin: string }) {
   return <figure className="message"><div className="message-bubble"><Photo key={product.id} product={product} morph={false} /><p>🟢 Buy it: {inr(price)}</p><p>{product.name}</p><p>{price < target ? `${inr(target - price)} below` : 'Exactly at'} your target of {inr(target)}</p><p>{/^[1-9]\d{5}$/.test(pin) ? `Confirmed for PIN ${pin}` : 'Confirmed for your PIN'}</p></div>
-    <div className="message-buttons" aria-hidden><span>Open on Amazon</span><span>I bought it</span><span>Price chart</span></div><figcaption>An example of the message in Telegram</figcaption></figure>;
+    <div className="message-buttons" aria-hidden><span>Open on Amazon</span><span>I bought it</span><span>Price chart</span><span>Change target</span><span>Pause messages</span></div><figcaption>An example of the message in Telegram</figcaption></figure>;
 }
 export function Home() {
   const member = useMember();
@@ -41,29 +41,30 @@ export function Home() {
         <h1 id="home-title">Should you buy the {product.name} today?</h1>
         <p className="hero-answer" aria-live="polite"><AnswerWords product={product} /></p>
         <div className="hero-photo" data-answer={now.tone} style={{ transform: lift(product) }} {...lean}><Photo key={product.id} product={product} morph={false} />{now.tone === 'buy' && <p className="ping"><strong>Your price is here</strong><span>{product.name}</span><span>Price: {inr(product.price!)}</span></p>}</div>
-        <div className="hero-stage"><p className="hero-hint">{touched ? now.detail : 'Drag your target up to today’s price.'}</p><Stage key={product.id} product={product} saved={homeProducts.find(item => item.id === chosen)!.target} points={history} onTarget={aim} sample /></div>
-        <div className="hero-offer"><p>Stock Tracker watches Amazon.in and Flipkart, and messages you when it costs what you want to pay.</p><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <><a className="button" href="#/demo">Try the demo</a><a className="button button-line" href="#/register">Create account</a></>}</div></div>
+        <p className="hero-hint">{touched ? now.detail : <><span className="hero-why">{now.detail} </span>Drag your target up to today’s price.</>}</p>
+        <div className="hero-stage"><Stage key={product.id} product={product} saved={homeProducts.find(item => item.id === chosen)!.target} points={history} onTarget={aim} sample /></div>
+        <div className="hero-offer"><p>BuyYet watches Amazon.in and Flipkart, and messages you when it costs what you want to pay.</p><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <><a className="button" href="#/demo">Try the demo</a><a className="button button-line" href="#/register">Create account</a></>}</div></div>
         <div className="hero-pick" role="group" aria-label="Choose a product">{items.map(item => <button key={item.id} type="button" aria-pressed={item.id === chosen} aria-label={item.name!} onClick={() => { setChosen(item.id); setTouched(false); }}><Photo product={item} morph={false} /></button>)}<span>Price read on {demoDate}. The history is a sample.</span></div>
       </main>
     </Field>
 
-    <section className="tell field" data-tone="buy"><div className="tell-words"><h2>The price gets there. You get a message.</h2><p>It comes on Telegram or by email, with a button that takes you to the product. So you can stop opening the shop to look.</p>
+    <section className="tell field" data-tone="buy"><div className="tell-words"><h2>Get a message when it hits your price</h2><p>It comes on Telegram or by email, with a button that opens the product in the shop.</p>
       <label className="pin-try"><span>Prices can differ between cities. Add your PIN code, and yours is checked before we message you.</span><input inputMode="numeric" autoComplete="off" aria-label="Try a PIN code" maxLength={6} value={pin} onChange={event => setPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /><output>{pin.length === 6 && pin[0] !== '0' ? '' : 'Indian PIN codes have six digits and don’t start with 0.'}</output></label></div><Message product={product} price={product.target!} target={product.target!} pin={pin} /></section>
 
-    {!member && <section className="many"><div className="wrap"><h2>Everything you want, closest first.</h2>
+    {!member && <section className="many"><div className="wrap"><h2>The closest to your price comes first</h2>
       <ul className="answers">{answers.map(([tone, words]) => <li key={tone} data-tone={tone}>{words}</li>)}</ul></div><Strips products={demoProducts} history={sampleHistory} href={item => '#/demo/' + item.id} morph={false} sample /></section>}
 
-    <section className="versus"><div className="wrap"><div className="past-words"><h2>Amazon or Flipkart? See who is cheaper.</h2><p>Add the link from both shops. You see both prices side by side, and one target counts for both.</p></div>
+    <section className="versus"><div className="wrap"><div className="past-words"><h2>Compare Amazon and Flipkart</h2><p>Add the link from both shops. You see both prices side by side, and one target counts for both.</p></div>
       <div className="versus-row"><Photo product={crossed} morph={false} /><ul>{versus.prices.map(({ shop, price }) => <li key={shop} data-best={price === versus.best || undefined}><h3>{shop}</h3><strong>{inr(price)}</strong><span>{price === versus.best ? `${inr(versus.gap)} cheaper` : `${inr(versus.gap)} more`}</span></li>)}</ul></div>
       <p className="small">{crossed.name} on {versus.day}. These two prices are a sample.</p></div></section>
 
-    <section className="past wrap"><div className="past-words"><h2>“47% off” doesn’t mean it is cheap.</h2><p>Amazon asks {inr(crossed.price!)} for this keyboard and calls it 47% off. Its old price of {inr(crossed.list_price!)} is far above this whole graph.</p></div><PriceGraph points={crossedHistory} target={crossed.target} name={crossed.name!} sample /><p className="small">{crossed.name}. Amazon’s old price and today’s price are real, read on {demoDate}. The history is a sample.</p></section>
+    <section className="past wrap"><div className="past-words"><h2>“47% off” doesn’t mean it is cheap</h2><p>Amazon asks {inr(crossed.price!)} for this keyboard and calls it 47% off. Its old price of {inr(crossed.list_price!)} is far above this whole graph.</p></div><PriceGraph points={crossedHistory} target={crossed.target} name={crossed.name!} sample /><p className="small">{crossed.name}. Amazon’s old price and today’s price are real, read on {demoDate}. The history is a sample.</p></section>
 
-    <section className="clock"><div className="wrap"><div className="clock-words"><h2>It keeps looking, even while you sleep.</h2><p>Every price is checked two to four times a day, at night too. Can’t wait? Press Check now on a product and you see today’s price in about a minute.</p></div>
+    <section className="clock"><div className="wrap"><div className="clock-words"><h2>Checked two to four times a day</h2><p>That includes the night. If you don’t want to wait, press Check now on a product, and you see today’s price in about a minute.</p></div>
       <ol className="day">{day.map(({ part, price, now }) => <li key={part} data-tone={now.tone}><span>{part}</span>{part === 'Night' && <Photo product={speaker} morph={false} />}<strong>{now.words}</strong><b>{inr(price)}</b></li>)}</ol>
       <p className="small">An example day for the {speaker.name}, with a target of {inr(speaker.target!)}.</p></div></section>
 
-    <section className="limits"><div className="wrap"><h2>Good to know before you start.</h2><dl><div><dt>It never buys for you.</dt><dd>You get a message with a link. The decision stays yours.</dd></div><div><dt>Your list has a limit.</dt><dd>The site is free to use, so every account can watch five products at a time.</dd></div><div><dt>Very short deals can slip past.</dt><dd>A price that lasts only an hour or two can come and go between checks.</dd></div></dl></div></section>
+    <section className="limits"><div className="wrap"><h2>Before you start</h2><dl><div><dt>It never buys anything</dt><dd>You get a message with a link, and you decide.</dd></div><div><dt>You can watch five products</dt><dd>The site is free, so every account has the same limit.</dd></div><div><dt>Very short deals can be missed</dt><dd>A price that lasts only an hour or two can come and go between two checks.</dd></div></dl></div></section>
 
     <section className="last field" data-tone="buy"><h2>Name<br />your price.</h2><Photo key={product.id} product={product} morph={false} /><div className="actions">{member ? <a className="button" href="#/products">Open my products</a> : <><a className="button" href="#/register">Create a free account</a><a className="button button-line" href={'#/demo/' + product.id}>See it in the demo</a></>}</div></section>
     <Footer />

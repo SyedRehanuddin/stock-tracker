@@ -1,18 +1,9 @@
-import { alertPathAllowed } from '../src/lib/alert-paths.ts';
 import { accountSecurityPathAllowed } from '../src/lib/account-security.ts';
-import { recoveryPathAllowed } from '../src/lib/account-recovery-paths.ts';
 import { randomBytes } from 'node:crypto';
 import type { Plugin } from 'vite';
-import { trackingPathAllowed } from '../src/lib/tracking-paths.ts';
 import { trackerPathAllowed } from '../src/lib/tracker-paths.ts';
-import { watchlistPathAllowed } from '../src/lib/watchlist-paths.ts';
 
 export const noncePlaceholder = '__STOCKTRACKER_RESPONSE_NONCE__';
-// Shared by the Vite proxy and method guard. No CRUD, arbitrary query or owner override.
-export const dashboardProxyPattern = '^/api/watchlist(?:/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/(?:latest-check|(?:history|events)\\?limit=6))?$';
-export function dashboardProxyAllowed(method: string | undefined, path: string): boolean {
-  return method === 'GET' && new RegExp(dashboardProxyPattern).test(path);
-}
 
 export function parseLocalHttps(env: Record<string, string | undefined>) {
   if (env.STOCKTRACKER_HTTPS !== '1') return null;
@@ -66,15 +57,9 @@ export function localSecurity(origin: string): Plugin {
           res.end('{"detail":"This account operation is not enabled."}');
           return;
         }
-        if (req.url?.startsWith('/api/browser/auth/') && !(req.method === 'GET' && req.url === '/api/browser/auth/csrf') && !(req.method === 'POST' && ['/api/browser/auth/register', '/api/browser/auth/login', '/api/browser/auth/logout'].includes(req.url)) && !recoveryPathAllowed(req.method, req.url)) {
+        if (req.url?.startsWith('/api/browser/auth/') && !(req.method === 'GET' && req.url === '/api/browser/auth/csrf') && !(req.method === 'POST' && ['/api/browser/auth/register', '/api/browser/auth/login', '/api/browser/auth/logout'].includes(req.url))) {
           res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end('{"detail":"This account operation is not enabled."}');
-          return;
-        }
-        if (req.url?.startsWith('/api/watchlist') && !dashboardProxyAllowed(req.method, req.url) && !trackingPathAllowed(req.method, req.url) && !alertPathAllowed(req.method, req.url) && !watchlistPathAllowed(req.method, req.url)) {
-          const status = req.method === 'GET' ? 404 : 405;
-          res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...(status === 405 ? { Allow: 'GET' } : {}) });
-          res.end('{"detail":"This dashboard operation is not enabled."}');
           return;
         }
         if (req.url?.startsWith('/api/tracker') && !trackerPathAllowed(req.method, req.url)) {

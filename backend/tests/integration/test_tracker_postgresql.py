@@ -1,7 +1,6 @@
 """The tracker for several users, on the separate test database with made-up services."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal as D
 import json
 import re
 import secrets
@@ -22,13 +21,14 @@ from backend.app.database import migrations as m
 from backend.app.database.models import AccountStatus, User
 from backend.app.main import create_app
 from backend.app.tracker import limits, providers, showcase
-from backend.app.tracker.checker import Checker
+from backend.app.tracker.checker import NEVER, Checker
 from backend.app.tracker.models import (
     TrackerAlert, TrackerChoices, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerPurchase, TrackerTelegram, TrackerUsage, TrackerWatch,
 )
 
 pytestmark = pytest.mark.db_integration
 ASIN, OTHER, PIN = 'B0TESTAAA1', 'B0TESTAAA2', '700001'
+FLIPKART, PHOTO = 'itmfb2d6b6ac46c9-ACCHH98VEHBAHRYH', 'https://m.media-amazon.com/images/I/51LRQwB1VhL._SL1500_.jpg'
 KEYS = {'BRIGHTDATA_API_KEY': 'b', 'CLAIR_API_KEY': 'c', 'ASA_API_KEY': 'a', 'SERPAPI_API_KEY': 'f', 'TELEGRAM_BOT_TOKEN': 't'}
 
 
@@ -43,6 +43,7 @@ class Internet:
         self.delivered = True  # By Flipkart, to the PIN code that is asked about.
         self.prices, self.names = {}, {}  # For one product code. A price of None is sold out.
         self.fuller, self.fuller_works, self.fuller_asked = {}, True, 0
+        self.bright_works, self.serpapi_works, self.quick_price, self.shown = True, True, None, None  # shown: the product Amazon really opens
 
     def count(self, host):
         return sum(r.url.host == host and r.url.path != '/trials/free_tier' for r in self.requests)
@@ -54,6 +55,8 @@ class Internet:
             return httpx2.Response(200, json={'is_enabled': True, 'left_credits': self.left})
         price = self.price if self.stock == 'In stock' else None
         if host == 'api.brightdata.com':
+            if not self.bright_works:
+                return httpx2.Response(500, json={})
             asin = json.loads(request.content)[0]['url'].rsplit('/', 1)[1]
             stock = self.stock
             if asin in self.prices:
@@ -84,13 +87,18 @@ class Internet:
         if host == 'serpapi.com':
             query = request.url.params
             local = next((found for code, found in self.prices.items() if code.endswith(query['product_id'])), local)
-            return httpx2.Response(200, json={'search_information': {'delivery_zip': query['delivery_zip']}, 'product_results': {
-                'product_id': query['product_id'], 'title': 'Flipkart product', 'price': f'₹{local}', 'extracted_price': local,
-                'stock': 'In stock' if local else 'Out of stock', 'deliverable': self.delivered}})
+            local = self.quick_price or local
+            return httpx2.Response(200 if self.serpapi_works else 429, json={'search_information': {'delivery_zip': query.get('delivery_zip')}, 'product_results': {
+                'product_id': query['product_id'], 'title': next((name for code, name in self.names.items() if code.startswith('itm')), 'Flipkart product'), 'price': f'₹{local}', 'extracted_price': local,
+                'stock': 'In stock' if local else 'Out of stock', 'deliverable': self.delivered,
+                'variants': [{'title': 'Color', 'items': [{'name': 'Pink', 'selected': True}]}]}})
         if host == 'api.scrape.do':
             query = request.url.params
-            return httpx2.Response(200 if self.scrapedo_works else 502, json={'asin': query['asin'], 'name': 'Test product', 'price': local,
+            return httpx2.Response(200 if self.scrapedo_works else 502, json={'asin': query['asin'], 'name': 'Test product', 'price': self.quick_price or local,
+                'technical_details': {'ASIN': self.shown or query['asin']}, 'images': [{'url': PHOTO}], 'sold_by': 'Quick shop',
                 'currency': 'INR', 'in_stock': self.stock == 'In stock', 'shipping_info': [f"Deliver to Kolkata {query['zipcode']}"]})
+        if host == 'api.github.com':
+            return httpx2.Response(204)
         assert host == 'api.telegram.org'
         body = json.loads(request.content)
         if path.endswith('getMe'):
@@ -278,6 +286,45 @@ def test_checks_stop_before_the_free_credits_run_out(world, monkeypatch):
     monkeypatch.setattr(Checker.check, '__kwdefaults__', {'limit': 1})
     result = world.run()
     assert (result['checked'], result['failed']) == (1, 1) and world.internet.count('api.brightdata.com') == 1
+
+
+def test_a_second_request_is_only_for_somebody_who_waits_and_has_a_limit(world, monkeypatch, capsys):
+    mine = world.add().json()['id']
+    allowed = []
+
+    def slow(client, key, asin, again=None):
+        allowed.append(again and again())
+        raise providers.CheckFailed('Bright Data took too long')
+    monkeypatch.setattr(providers, 'brightdata', slow)
+    monkeypatch.setattr(limits, 'SECOND_ASKS_PER_DAY', 1)
+    assert [world.call('POST', f'/products/{mine}/check').status_code for _ in range(2)] == [502, 502]
+    assert world.run()['failed'] == 1
+    assert allowed == [True, False, None]
+    # Two checks, one second request and the scheduled one. The refused one was not counted.
+    assert world.scalar(select(TrackerUsage.used).where(TrackerUsage.name == f'brightdata:{providers.month()}')) == 4
+    assert capsys.readouterr().out.count(f'{ASIN}: FAILED while somebody waited, Bright Data took too long.') == 2
+
+
+def test_a_link_that_never_worked_is_not_checked_by_itself(world, monkeypatch):
+    mine, normal, wrong = world.add().json(), providers.brightdata, {ASIN}
+    assert mine['wrong_link'] is False
+
+    def forwarded(client, key, asin, **options):
+        if asin in wrong:
+            raise providers.WrongLink('Amazon opens a different product for this link')
+        return normal(client, key, asin)
+    monkeypatch.setattr(providers, 'brightdata', forwarded)
+    path = f"/products/{mine['id']}/check"
+    assert world.call('POST', path).status_code == 422
+    assert world.checker().run()['due'] == 0  # Not now, and not in six hours.
+    assert world.scalar(select(TrackerItem.next_check_at)) == NEVER
+    assert world.call('GET', '/products').json()['items'][0]['wrong_link'] is True
+    wrong.clear()  # "Check now" still tries, and when it works the product is a normal one again.
+    seen = world.call('POST', path).json()
+    assert seen['price'] == '1000.00' and seen['wrong_link'] is False
+    wrong.add(ASIN)  # One that had a price is not given up.
+    assert world.call('POST', path).status_code == 422
+    assert world.scalar(select(TrackerItem.next_check_at)) < datetime.now(UTC) + timedelta(days=1)
 
 
 def test_products_are_checked_together_and_one_bad_answer_stops_nothing(world, monkeypatch):
@@ -564,6 +611,147 @@ def test_only_a_few_purchases_are_followed_and_the_list_has_an_end(world, monkey
         return world.call('POST', f"/products/{world.add().json()['id']}/bought", json={'paid': '10'})
     assert buy().json()['follow_until'] and buy().json()['follow_until'] is None
     assert buy().status_code == 409 and len(world.call('GET', '/products').json()['items']) == 1
+
+
+def look(world, mine):
+    return world.call('POST', f"/products/{mine['id']}/check")
+
+
+def asked(world):
+    return tuple(world.internet.count(host) for host in ('api.scrape.do', 'serpapi.com', 'api.brightdata.com'))
+
+
+def older(world, hours):
+    """As if the last price came that long ago."""
+    with world.databases.application.begin() as c:
+        c.execute(update(TrackerItem).values(checked_at=datetime.now(UTC) - timedelta(hours=hours)))
+
+
+@pytest.fixture
+def quick(world, monkeypatch):
+    monkeypatch.setitem(KEYS, 'SCRAPEDO_API_KEY', 's')
+    return world
+
+
+def test_the_first_look_comes_from_the_quick_service_and_bright_data_follows(quick):
+    mine, theirs = quick.add(target='1000').json(), quick.add(product=FLIPKART).json(); quick.link()
+    seen = look(quick, mine).json()
+    assert (seen['price'], seen['name'], seen['image_url']) == ('1000.00', 'Test product', PHOTO) and asked(quick) == (1, 0, 0)
+    assert look(quick, theirs).json()['price'] == '1000.00' and asked(quick) == (1, 1, 0)
+    assert quick.call('GET', f"/products/{mine['id']}/details").json()['seller'] == 'Quick shop'
+    assert quick.internet.messages == [] and quick.scalar(select(func.count(TrackerFact.id))) == 0
+    assert quick.checker().run()['checked'] == 2 and asked(quick) == (1, 1, 2)  # Both are due at once.
+    assert ['At or below your target price' in text for _, text in quick.internet.messages] == [True]
+    assert quick.checker().run()['due'] == 0
+    look(quick, mine)  # A product that has a price asks Bright Data first.
+    assert asked(quick) == (1, 1, 3)
+
+
+@pytest.mark.parametrize('trouble', [{'scrapedo_works': False}, {'shown': OTHER}, {'stock': 'Currently unavailable'}])
+def test_a_first_look_without_a_sure_price_asks_bright_data(quick, trouble):
+    mine = quick.add().json()
+    vars(quick.internet).update(trouble)
+    assert look(quick, mine).json()['available'] is ('stock' not in trouble) and asked(quick) == (1, 0, 1)
+
+
+def test_first_looks_have_their_own_share_and_leave_the_pin_checks_alone(quick, monkeypatch):
+    monkeypatch.setattr(limits, 'SCRAPEDO_FIRST_PER_MONTH', 1)
+    for product in (ASIN, OTHER):
+        assert look(quick, quick.add(product=product).json()).json()['price'] == '1000.00'
+    assert asked(quick) == (1, 0, 1)
+    quick.link()
+    quick.call('PATCH', f"/products/{quick.call('GET', '/products').json()['items'][1]['id']}", json={'target': '900', 'pin': PIN})
+    quick.internet.price = 900
+    quick.run()
+    assert asked(quick)[0] == 2 and any(f'Confirmed for PIN {PIN}' in text for _, text in quick.internet.messages)
+    spare = limits.SCRAPEDO_PER_MONTH - 300 - limits.SCRAPEDO_BACKUP_PER_MONTH, limits.SERPAPI_PER_MONTH - limits.SERPAPI_FIRST_PER_MONTH - limits.SERPAPI_BACKUP_PER_MONTH
+    assert spare == (450, 120)
+
+
+def test_the_backup_steps_in_after_two_missed_checks_and_stops_at_its_limit(quick, monkeypatch):
+    quick.add(); quick.add(product=FLIPKART); quick.run()
+    quick.internet.bright_works = False
+    assert quick.run()['failed'] == 2 and asked(quick)[:2] == (0, 0)  # The last price is still new.
+    older(quick, limits.BACKUP_AFTER_HOURS + 1)
+    assert quick.run()['checked'] == 2 and asked(quick)[:2] == (1, 1)
+    assert quick.run()['failed'] == 2 and asked(quick)[:2] == (1, 1)
+    monkeypatch.setattr(limits, 'SCRAPEDO_BACKUP_PER_DAY', 1); monkeypatch.setattr(limits, 'SERPAPI_BACKUP_PER_DAY', 1)
+    older(quick, limits.BACKUP_AFTER_HOURS + 1)
+    assert quick.run()['failed'] == 2 and asked(quick)[:2] == (1, 1)
+    quick.internet.bright_works = True
+    assert quick.run()['checked'] == 2 and asked(quick)[:2] == (1, 1)
+
+
+def test_the_backup_also_works_when_bright_data_has_no_credit_left(quick):
+    mine = quick.add().json(); quick.run()
+    quick.internet.left, quick.internet.price = limits.BRIGHTDATA_KEEP_FREE, 990
+    assert look(quick, mine).json()['price'] == '990.00' and asked(quick) == (1, 0, 1)
+
+
+def test_everything_down_changes_nothing_but_the_failure_count(quick):
+    mine = quick.add().json(); quick.run()
+    quick.internet.bright_works = quick.internet.scrapedo_works = False
+    assert look(quick, mine).status_code == 502
+    item = quick.call('GET', '/products').json()['items'][0]
+    assert (item['price'], item['failed_checks']) == ('1000.00', 1)
+    quick.internet.bright_works, quick.internet.shown = False, OTHER  # The backup shows a different product.
+    quick.internet.scrapedo_works = True
+    assert look(quick, mine).status_code == 502
+
+
+def test_somebody_who_waits_gets_the_backup_when_bright_data_is_slow(quick, monkeypatch):
+    mine = quick.add().json(); quick.run()
+
+    def slow(client, key, asin, again=None):
+        assert again() is True
+        raise providers.CheckFailed('Bright Data took too long')
+    monkeypatch.setattr(providers, 'brightdata', slow)
+    quick.internet.price = 980
+    assert look(quick, mine).json()['price'] == '980.00' and quick.internet.count('api.scrape.do') == 1
+
+
+@pytest.mark.parametrize('target, before, backup', [(None, 1000, 900), (None, 1000, 1100), (None, None, 1000), ('950', 1000, 940)])
+def test_a_backup_price_alone_never_starts_an_alert(quick, target, before, backup):
+    """Another seller's price must not look like a drop, neither when it comes nor when Bright Data's own price is back."""
+    internet = quick.internet
+    internet.clair_works = internet.asa_works = False
+    quick.add(target=target); quick.link()
+    if before is None:
+        internet.stock = 'Currently unavailable'
+    quick.run()
+    internet.stock, internet.bright_works, internet.quick_price = 'In stock', False, backup
+    older(quick, 11)
+    assert quick.run()['checked'] == 1 and quick.call('GET', '/products').json()['items'][0]['price'] == f'{backup}.00'
+    assert internet.messages == []
+    internet.bright_works = True
+    quick.run()
+    assert [text.split('\n')[0] for _, text in internet.messages] == (['Back in stock'] if before is None else [])  # That one is true.
+    internet.price = 800
+    quick.run()
+    assert len(internet.messages) == 1 + (before is None) and '₹800.00' in internet.messages[-1][1]
+
+
+def test_a_reached_target_is_told_during_an_outage_when_a_second_service_agrees(quick):
+    internet = quick.internet
+    quick.add(target='950'); quick.add(product=FLIPKART, target='950'); quick.link(); quick.run()
+    internet.bright_works, internet.price = False, 940
+    older(quick, 11)
+    quick.run()
+    (_, text), = internet.messages  # Flipkart has no second service, so that one waits.
+    assert '₹940.00' in text and 'PIN' not in text and internet.count('api.clair.im') == 1 and ASIN in text
+    older(quick, 11); quick.run()
+    assert len(internet.messages) == 1 and internet.count('api.clair.im') == 1
+    internet.bright_works = True
+    quick.run()
+    assert len(internet.messages) == 2 and 'flipkart.com' in internet.messages[1][1]
+
+
+def test_a_disagreeing_second_service_stops_the_alert(quick):
+    quick.add(target='950', pin=PIN); quick.link(); quick.run()
+    quick.internet.bright_works, quick.internet.quick_price = False, 940  # Clair still says 1000.
+    older(quick, 11)
+    quick.run()
+    assert quick.internet.messages == [] and quick.internet.count('api.clair.im') == 1
 
 
 def test_flipkart_products_are_watched_like_the_others(world):

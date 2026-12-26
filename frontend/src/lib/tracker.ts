@@ -9,12 +9,14 @@ export interface AtShop {
 /** With two shops, the code, address, price and stock are those of the better one. Name and photo stay the same. */
 export interface Product {
   id: string; asin: string; url: string; name: string | null; image_url: string | null;
+  /** The address of the same photo without its background, once it is made. */ cutout: string | null;
   price: number | null; list_price: number | null; available: boolean | null;
   rating: number | null; ratings_count: number | null; checked_at: string | null; failed_checks: number;
   lowest: number | null; highest: number | null; pin: string | null; target: number | null; /** No messages about it. The price is still checked. */ paused: boolean;
   /** The code in the address of its public page, while there is one. */ share: string | null;
   /** Both, the first one first. Empty while it is followed at one shop. */ shops: AtShop[];
   /** Not checked by itself any more, because no message can reach this person. */ stopped: boolean;
+  /** It never had a price and never will: the link opens another product or none. */ wrong_link: boolean;
 }
 export interface Point { checked_at: string; price: number | null; available: boolean }
 /** The prices at one shop. */
@@ -36,7 +38,7 @@ export interface Details {
 }
 /** Something the person bought. usual, lowest and highest come from the prices saved until that day. */
 export interface Purchase {
-  id: string; asin: string; url: string; name: string | null; image_url: string | null; paid: number; bought_at: string;
+  id: string; asin: string; url: string; name: string | null; image_url: string | null; cutout: string | null; paid: number; bought_at: string;
   usual: number | null; lowest: number | null; highest: number | null; days: number;
   price: number | null; available: boolean | null; checked_at: string | null; /** Until then we say when it gets cheaper. */ follow_until: string | null;
 }
@@ -87,6 +89,7 @@ export function photoUrl(value: string | null): string | null {
     return url.href.replace(/\._[^/]*_(?=\.(?:jpg|jpeg|png|webp)$)/i, '._SL800_');
   } catch { return null; }
 }
+const cutoutUrl = (value: unknown): string | null => typeof value === 'string' && /^\/api\/tracker\/cutouts\/[0-9a-f]{22}\.webp$/.test(value) ? value : null;
 const shareCode = (value: unknown): string | null => typeof value === 'string' && /^[A-Za-z0-9]{22}$/.test(value) ? value : null;
 const chosen = (value: unknown): [string, string][] => listOf(value ?? [], row => { const pair = listOf(row, line); if (pair.length !== 2) throw unexpected(); return [pair[0], pair[1]]; });
 const known = (value: unknown): string => { if (typeof value !== 'string' || !code.test(value)) throw unexpected(); return value; };
@@ -104,10 +107,10 @@ export function product(value: unknown): Product {
   if (!record(value) || typeof value.id !== 'string' || !new RegExp(`^${id}$`, 'i').test(value.id) || typeof value.asin !== 'string' || !code.test(value.asin) ||
       value.available !== null && typeof value.available !== 'boolean' || typeof value.failed_checks !== 'number') throw unexpected();
   return {
-    id: value.id, asin: value.asin, url: address(value.asin), name: words(value.name), image_url: photoUrl(words(value.image_url)),
+    id: value.id, asin: value.asin, url: address(value.asin), name: words(value.name), image_url: photoUrl(words(value.image_url)), cutout: cutoutUrl(value.cutout),
     price: number(value.price), list_price: number(value.list_price), available: value.available, rating: number(value.rating),
     ratings_count: number(value.ratings_count), checked_at: value.checked_at === null ? null : time(value.checked_at), failed_checks: value.failed_checks,
-    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true, share: shareCode(value.share), shops: listOf(value.shops ?? [], atShop), stopped: value.stopped === true,
+    lowest: number(value.lowest), highest: number(value.highest), pin: words(value.pin), target: number(value.target), paused: value.paused === true, share: shareCode(value.share), shops: listOf(value.shops ?? [], atShop), stopped: value.stopped === true, wrong_link: value.wrong_link === true,
   };
 }
 function productList(value: unknown): ProductList {
@@ -154,7 +157,7 @@ function purchase(value: unknown): Purchase {
   if (!record(value) || typeof value.id !== 'string' || !new RegExp(`^${id}$`, 'i').test(value.id) || typeof value.asin !== 'string' || !code.test(value.asin) || value.available !== null && typeof value.available !== 'boolean') throw unexpected();
   const day = (when: unknown) => when === null ? null : time(when);
   return {
-    id: value.id, asin: value.asin, url: address(value.asin), name: words(value.name), image_url: photoUrl(words(value.image_url)), paid: amount(value.paid), bought_at: time(value.bought_at),
+    id: value.id, asin: value.asin, url: address(value.asin), name: words(value.name), image_url: photoUrl(words(value.image_url)), cutout: cutoutUrl(value.cutout), paid: amount(value.paid), bought_at: time(value.bought_at),
     usual: number(value.usual), lowest: number(value.lowest), highest: number(value.highest), days: amount(value.days),
     price: number(value.price), available: value.available, checked_at: day(value.checked_at), follow_until: day(value.follow_until),
   };
@@ -191,7 +194,7 @@ function choices(value: unknown): AlertChoices {
 /** Read without signing in. The product gets a made-up id and no settings, because it is nobody's in particular here. */
 export function shared(value: unknown): Shared {
   if (!record(value) || !record(value.product)) throw unexpected();
-  const nobody = { id: '00000000-0000-4000-8000-000000000000', failed_checks: 0, pin: null, target: null, paused: false, share: null, stopped: false };
+  const nobody = { id: '00000000-0000-4000-8000-000000000000', failed_checks: 0, pin: null, target: null, paused: false, share: null, stopped: false, wrong_link: false };
   return { product: product({ ...value.product, ...nobody }), points: points(value.points), details: details(value.details), lines: lines(value.lines) };
 }
 export function createTracker(send: TrackerSend) {

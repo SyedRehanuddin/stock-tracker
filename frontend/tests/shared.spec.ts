@@ -30,7 +30,7 @@ test('a stranger sees the price and can only leave for Amazon, the site or its m
   await expect(page.locator('.one-answer')).toHaveText('₹4,599');
   await expect(page.locator('.one-detail')).toHaveText('Less than it usually costs.');
   await expect(page.locator('.one')).toHaveAttribute('data-tone', 'buy');
-  await expect(page).toHaveTitle('OnePlus Nord Buds 4 Pro E518A: ₹4,599 | Stock Tracker');
+  await expect(page).toHaveTitle('OnePlus Nord Buds 4 Pro E518A: ₹4,599 | BuyYet');
   await expect(page.getByRole('slider')).toHaveCount(0);
   await expect(page.getByText(/target|PIN code|Check now/i)).toHaveCount(0);
   expect(state.asked.filter(call => !/^GET \/api\/(auth\/me|browser\/auth\/csrf|tracker\/shared\/)/.test(call))).toEqual([]);

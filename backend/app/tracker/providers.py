@@ -1,7 +1,10 @@
 """The price services. Each function returns one Reading or raises CheckFailed.
 
-Bright Data does the everyday checks. The others can look at one PIN code, so they only confirm
-a price before an alert: Scrape.do, Clair and Amazon Scraper API (ASA) for Amazon, SerpApi for Flipkart. Error messages never hold a key.
+Which one is asked, in this order (see Checker.read and Checker.confirm):
+  The first look at a new product, while somebody waits: Scrape.do (Amazon) or SerpApi (Flipkart), then Bright Data.
+  Every other check: Bright Data. When it has no answer: Scrape.do or SerpApi, and their price alone never starts an alert.
+  A PIN code before an alert: Scrape.do, then Clair, then Amazon Scraper API (ASA) for Amazon, SerpApi for Flipkart.
+Clair and ASA have credit that never comes back, so they are only used for alerts. Error messages never hold a key.
 """
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
@@ -18,17 +21,23 @@ import httpx2
 from . import details, shops
 
 KEY_NAMES = ('BRIGHTDATA_API_KEY', 'SCRAPEDO_API_KEY', 'SERPAPI_API_KEY', 'CLAIR_API_KEY', 'ASA_API_KEY', 'TELEGRAM_BOT_TOKEN',
-             'BREVO_API_KEY', 'MAIL_FROM', 'TELEGRAM_BOT')
+             'BREVO_API_KEY', 'MAIL_FROM', 'TELEGRAM_BOT', 'GITHUB_START_KEY')
 KEY_FILE = Path(__file__).resolve().parents[3] / '.local-operations' / 'price-watch' / 'settings.env'
 BRIGHTDATA = 'https://api.brightdata.com'
 BRIGHTDATA_DATASET = 'gd_lwhideng15g8jg63s7'  # "Products Global": every Amazon country
 BRIGHTDATA_FULLER = 'gd_l7q7dkf244hwjntr0'  # Adds buyers' topics and other prices, but has no star breakdown
 BRIGHTDATA_FLIPKART = 'gd_miclurf22isv1rslin'
-SNAPSHOT_TRIES, SNAPSHOT_WAIT_SECONDS = 12, 10
+ANY_PIN = '110001'  # For Scrape.do when nobody's PIN code is meant. Without one it takes a different place each time.
+QUICK_SECONDS = 12  # The quick services answer in 2 to 4. After this the next one is asked.
+SNAPSHOT_TRIES, SNAPSHOT_WAIT_SECONDS = 30, 10  # Most answers take 15 seconds, but some good ones took over four minutes.
 
 
 class CheckFailed(Exception):
     """A message that is safe to log and show."""
+
+
+class WrongLink(CheckFailed):
+    """The link itself is the problem, so the same try again does not help. The message says what does."""
 
 
 class Refused(CheckFailed):
@@ -129,10 +138,13 @@ def reading(service, asin, item, *, price, list_price, available, image, count):
         rating, count if type(count) is int and count >= 0 else None)
 
 
-def brightdata(client, key, asin, *, fuller=False, wait=sleep):
+def brightdata(client, key, asin, *, fuller=False, wait=sleep, again=None):
+    """again: whether a second request may be sent, asked only when the first one is slow. See scrape()."""
     if shops.is_flipkart(asin):
-        return flipkart(asin, scrape(client, key, BRIGHTDATA_FLIPKART, asin, wait))
-    item = scrape(client, key, BRIGHTDATA_FULLER if fuller else BRIGHTDATA_DATASET, asin, wait)
+        return flipkart(asin, scrape(client, key, BRIGHTDATA_FLIPKART, asin, wait, again))
+    item = scrape(client, key, BRIGHTDATA_FULLER if fuller else BRIGHTDATA_DATASET, asin, wait, again)
+    if item.get('asin') != asin and shops.CODE.fullmatch(str(item.get('asin'))):  # Amazon forwards some old links.
+        raise WrongLink('Amazon opens a different product for this link. Open it, choose the product you want, and add the link of that page')
     available = in_stock(item.get('availability'))
     if available is None and type(item.get('is_available')) is bool:
         available = item['is_available']
@@ -155,24 +167,45 @@ def flipkart(code, item):
     return replace(seen, details=found, code=f'{address}-{variant}' if known else None)
 
 
-def scrape(client, key, dataset, code, wait):
+def scrape(client, key, dataset, code, wait, again=None):
     headers = {'Authorization': f'Bearer {key}'}
-    status, body = request_json('Bright Data', client, 'POST', f'{BRIGHTDATA}/datasets/v3/scrape', headers=headers,
-        params={'dataset_id': dataset, 'format': 'json', 'include_errors': 'true'},
-        json=[{'url': shops.url(code)}])
-    if status == 202:
+
+    def ask():
+        """The answer and None, or None and the number to fetch it with later. That comes after a minute."""
+        status, body = request_json('Bright Data', client, 'POST', f'{BRIGHTDATA}/datasets/v3/scrape', headers=headers,
+            params={'dataset_id': dataset, 'format': 'json', 'include_errors': 'true'},
+            json=[{'url': shops.url(code)}])
+        if status != 202:
+            return body, None
         snapshot = body.get('snapshot_id') if type(body) is dict else None
         if not isinstance(snapshot, str) or not re.fullmatch(r'[A-Za-z0-9_]{1,80}', snapshot):
             raise CheckFailed('Bright Data sent an unreadable answer')
+        return None, snapshot
+
+    def fetch(snapshots):
         for _ in range(SNAPSHOT_TRIES):  # Slow products finish in the background. Reading the result is free.
             wait(SNAPSHOT_WAIT_SECONDS)
-            status, body = request_json('Bright Data', client, 'GET', f'{BRIGHTDATA}/datasets/v3/snapshot/{snapshot}',
-                                        headers=headers, params={'format': 'json'})
-            if status == 200:
-                break
-        else:
-            raise CheckFailed('Bright Data took too long')
+            for snapshot in snapshots:
+                status, body = request_json('Bright Data', client, 'GET', f'{BRIGHTDATA}/datasets/v3/snapshot/{snapshot}',
+                                            headers=headers, params={'format': 'json'})
+                if status == 200:
+                    return body
+        raise CheckFailed('Bright Data took too long')
+
+    body, snapshot = ask()
+    if snapshot:
+        slow = [snapshot]
+        if again is not None and again():  # It is chance which request is slow, so a second one is usually there first.
+            try:
+                body, second = ask()
+                slow = [snapshot, second] if second else []
+            except CheckFailed:
+                pass  # The first one is still on its way.
+        if slow:
+            body = fetch(slow)
     item = body[0] if type(body) is list and body else body
+    if type(item) is dict and item.get('error_code') == 'dead_page':
+        raise WrongLink('The shop has no page for this link. Look at the link again, and add the product with the right one')
     if type(item) is not dict or item.get('error') or item.get('error_code'):
         raise CheckFailed('Bright Data could not open the product page')
     return item
@@ -215,41 +248,53 @@ def asa(client, key, asin, pin):
                    count=body.get('reviews_count'))
 
 
-def scrapedo(client, key, asin, pin):
+def scrapedo(client, key, asin, pin=None):
+    """Without a PIN code it is a price for everybody, which needs proof of the product: for a link that Amazon forwards
+    to another product, this service repeats the code it was asked for. Only the page's own details name the real one."""
+    everybody, pin = pin is None, pin or ANY_PIN
     # The key goes in the address here too, so the address must never be logged.
     _, body = request_json('Scrape.do', client, 'GET', 'https://api.scrape.do/plugin/amazon/pdp',
-        params={'token': key, 'asin': asin, 'geocode': 'in', 'zipcode': pin})
+        params={'token': key, 'asin': asin, 'geocode': 'in', 'zipcode': pin}, **({'timeout': QUICK_SECONDS} if everybody else {}))
     lines = body.get('shipping_info') if type(body) is dict else None
     # The page's own words, such as "Deliver to Kolkata 700001".
     if type(lines) is not list or not any(re.match(rf'Deliver(?:ing)? to\b.*(?<!\d){pin}(?!\d)', str(line)) for line in lines):
         raise CheckFailed('Scrape.do did not check the requested PIN code')
+    shown = body['technical_details'].get('ASIN') if type(body.get('technical_details')) is dict else None
+    if shown != asin and (everybody or shown):
+        raise CheckFailed('Scrape.do did not show that this is the right product')
     if body.get('buybox_condition') not in (None, 'NEW'):
         raise CheckFailed('Scrape.do only found a used one')
     # It can send a price for something that is sold out, so only in_stock decides.
-    return reading('Scrape.do', asin, body | {'title': body.get('name')}, price=body.get('price'), list_price=body.get('list_price'),
+    found = details.read_scrapedo(body)
+    seen = reading('Scrape.do', asin, body | {'title': body.get('name')}, price=body.get('price'), list_price=body.get('list_price'),
                    available=body.get('in_stock') if type(body.get('in_stock')) is bool else None,
-                   image=body.get('thumbnail'), count=body.get('total_ratings'))
+                   image=next(iter(found.get('photos', ())), body.get('thumbnail')), count=body.get('total_ratings'))
+    return replace(seen, details=found)
 
 
-def serpapi(client, key, code, pin):
-    """Flipkart for one PIN code. "Not delivered there" counts as sold out, because this person cannot buy it."""
+def serpapi(client, key, code, pin=None):
+    """Flipkart for one PIN code. "Not delivered there" counts as sold out, because this person cannot buy it.
+    Without a PIN code only the stock counts."""
     chosen = code.partition('-')[2]
     if not chosen:
         raise CheckFailed('SerpApi needs the exact colour or size')
     _, body = request_json('SerpApi', client, 'GET', 'https://serpapi.com/search.json',
-        params={'engine': 'flipkart_product', 'product_id': chosen, 'delivery_zip': pin, 'api_key': key})
+        params={'engine': 'flipkart_product', 'product_id': chosen, 'api_key': key} | ({'delivery_zip': pin} if pin else {}),
+        **({} if pin else {'timeout': QUICK_SECONDS}))
     asked = body.get('search_information') if type(body) is dict else None
     item = body.get('product_results') if type(body) is dict else None
-    if type(asked) is not dict or str(asked.get('delivery_zip')) != pin:
+    if pin and (type(asked) is not dict or str(asked.get('delivery_zip')) != pin):
         raise CheckFailed('SerpApi did not check the requested PIN code')
     if type(item) is not dict or item.get('product_id') != chosen:
         raise CheckFailed('SerpApi answered about a different product')
-    stock, delivered = in_stock(item.get('stock')), item.get('deliverable')
+    stock, delivered = in_stock(item.get('stock')), item.get('deliverable') if pin else True
     available = False if stock is False or delivered is False else True if stock and delivered is True else None
     same = {'asin': code, 'title': item.get('title'), 'rating': item.get('rating'),
             'currency': '₹' if str(item.get('price') or '').startswith('₹') else None}
-    return reading('SerpApi', code, same, price=item.get('extracted_price'), list_price=item.get('extracted_old_price'),
-                   available=available, image=next(iter(item.get('thumbnails') or ()), None), count=item.get('ratings_count'))
+    found = details.read_serpapi(item)
+    seen = reading('SerpApi', code, same, price=item.get('extracted_price'), list_price=item.get('extracted_old_price'),
+                   available=available, image=next(iter(found.get('photos', ())), None), count=item.get('ratings_count'))
+    return replace(seen, details=found)
 
 
 def month(now=None):

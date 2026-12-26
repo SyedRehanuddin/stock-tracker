@@ -8,7 +8,7 @@ from sqlalchemy import delete, func, or_, select
 
 from ..database.models import (EmailTestAttempt, NotificationDeliveryAttempt, NotificationOutbox, TelegramBinding,
                                TelegramLinkChallenge, User, UserSettings, UserSubscription)
-from ..events.tracking_models import TrackingAlertDecision
+from ..database.old_tables.alerts import TrackingAlertDecision
 from ..tracker.models import TrackerUsage
 from .account import AccountSecurityService
 from .models import AuthRateLimit, AuthSession, PasswordCredential

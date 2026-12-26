@@ -1,4 +1,4 @@
-"""Day 4 relational declarations only: no engine, migrations, data or DDL."""
+"""The people, and the tables of the first version. Everything except User is unused now; see old_tables."""
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -10,13 +10,11 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 
-from ..providers.models import Availability, ErrorCode, OfferContext, ProductIdentity
 from .base import Base, CreatedMixin, IdentityMixin, UTCDateTime, UpdatedMixin, utc_now
-from ..events.types import EventType
 from .tracking_schema import ATTEMPT_CHECKS, STREAM_CHECKS
-from ..quotas.models import ProviderQuotaWindow, ProviderQuotaReservation
-from ..real_checks.models import RealCheckJob, RealCheckBeneficiary
-from ..events.tracking_models import TrackingAlertPreference, TrackingAlertDecision
+from .old_tables.quotas import ProviderQuotaWindow, ProviderQuotaReservation
+from .old_tables.jobs import RealCheckJob, RealCheckBeneficiary
+from .old_tables.alerts import TrackingAlertPreference, TrackingAlertDecision
 
 
 class AccountStatus(StrEnum):
@@ -27,6 +25,28 @@ class AccountStatus(StrEnum):
 class AccountRole(StrEnum):
     MEMBER = "MEMBER"
     ADMIN = "ADMIN"
+
+
+class Availability(StrEnum):
+    AVAILABLE = "AVAILABLE"
+    UNAVAILABLE = "UNAVAILABLE"
+    UNKNOWN = "UNKNOWN"
+
+
+class ErrorCode(StrEnum):
+    INVALID_IDENTIFIER = "INVALID_IDENTIFIER"
+    UNSUPPORTED_IDENTIFIER = "UNSUPPORTED_IDENTIFIER"
+    PRODUCT_NOT_FOUND = "PRODUCT_NOT_FOUND"
+    TIMEOUT = "TIMEOUT"
+    TEMPORARY_FAILURE = "TEMPORARY_FAILURE"
+    INVALID_DATA = "INVALID_DATA"
+    IDENTITY_MISMATCH = "IDENTITY_MISMATCH"
+    UNKNOWN_AVAILABILITY = "UNKNOWN_AVAILABILITY"
+    STALE_OBSERVATION = "STALE_OBSERVATION"
+
+
+class EventType(StrEnum):
+    RESTOCK = "RESTOCK"
 
 
 class SubscriptionStatus(StrEnum):
@@ -121,12 +141,6 @@ class Product(IdentityMixin, CreatedMixin, Base):
     simulated: Mapped[bool] = mapped_column(Boolean,nullable=False)  # Must be explicit.
     subscriptions: Mapped[list["UserSubscription"]] = relationship(back_populates="product",passive_deletes="all")
     attempts: Mapped[list["StockCheckAttempt"]] = relationship(back_populates="product",passive_deletes="all")
-
-    @validates("namespace","external_id","seller_id","delivery_region","condition")
-    def normalize_identity(self,key,value):
-        if key=="namespace": return ProductIdentity(value,"SIM-VALIDATION").namespace
-        if key=="external_id": return ProductIdentity("validation",value).product_id
-        return getattr(OfferContext(**{key:value}),key)
 
 
 class ObservationStream(IdentityMixin, CreatedMixin, Base):
@@ -428,5 +442,5 @@ class NotificationDeliveryAttempt(IdentityMixin, Base):
 
 
 # Extend only the existing outbox/ledger; preserve literal legacy checks for history.
-from ..notification_delivery.tracking_schema import extend as _extend_tracking_notifications
+from .old_tables.outbox import extend as _extend_tracking_notifications
 _extend_tracking_notifications(NotificationOutbox,NotificationDeliveryAttempt,UserSettings,TrackingAlertDecision)

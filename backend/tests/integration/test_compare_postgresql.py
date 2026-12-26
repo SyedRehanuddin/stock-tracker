@@ -146,21 +146,33 @@ def test_a_price_that_does_not_count_for_the_pin_leaves_the_other_shop(world):  
 
 def test_each_shop_remembers_its_own_refusal(world):  # noqa: F811
     world.link()
-    path = start(world, target='950', pin=PIN, flipkart=1000)
+    path = start(world, target='950', pin=PIN, flipkart=1000)  # SerpApi gives the first look, and later looks at the PIN code.
     world.internet.prices[AT_FLIPKART], world.internet.delivered = 920, False
     world.run(); world.run()
-    assert world.internet.messages == [] and world.internet.count('serpapi.com') == 1
+    assert world.internet.messages == [] and world.internet.count('serpapi.com') == 2
     world.internet.prices[ASIN] = world.internet.pin_price = 940  # More than Flipkart asks, but Flipkart does not deliver here.
     world.run()
     (_, text), = world.internet.messages
     assert shops.url(ASIN) in text and 'On Flipkart: ₹920.00, but not for your PIN code' in text and f'Confirmed for PIN {PIN}' in text
     world.internet.prices[ASIN], world.internet.pin_price = 930, 990  # Now Amazon asks more here as well.
     world.run(); world.run()
-    assert len(world.internet.messages) == 1 and (world.internet.count('serpapi.com'), world.internet.count('api.clair.im')) == (1, 2)
+    assert len(world.internet.messages) == 1 and (world.internet.count('serpapi.com'), world.internet.count('api.clair.im')) == (2, 2)
     assert world.call('PATCH', path, json={'pin': PIN}).status_code == 200  # A change by the person starts afresh.
     world.internet.delivered = True
     world.run()
-    assert len(world.internet.messages) == 2 and shops.url(PINK) in world.internet.messages[1][1] and world.internet.count('serpapi.com') == 2
+    assert len(world.internet.messages) == 2 and shops.url(PINK) in world.internet.messages[1][1] and world.internet.count('serpapi.com') == 3
+
+
+def test_the_first_real_check_of_a_second_shop_is_no_drop(world):  # noqa: F811
+    """Its price came from the quick service and was on the page already."""
+    world.link()
+    start(world, amazon=1000, flipkart=900)
+    assert world.internet.count('serpapi.com') == 1
+    world.run()
+    assert world.internet.messages == []
+    world.internet.prices[AT_FLIPKART] = 850
+    world.run()
+    assert len(world.internet.messages) == 1 and '₹850.00' in world.internet.messages[0][1]
 
 
 def test_an_old_price_is_not_called_the_cheaper_one(world):  # noqa: F811
@@ -242,6 +254,7 @@ def at_once(monkeypatch):
 def test_both_shops_dropping_at_the_same_moment_is_told_once(world, monkeypatch, target, amazon, flipkart, most):  # noqa: F811
     world.link()
     start(world, amazon=1000, flipkart=1000, target=target)
+    world.run()  # Before this, Bright Data has never read the second one.
     at_once(monkeypatch)
     world.internet.prices |= {ASIN: amazon, AT_FLIPKART: flipkart}
     assert world.run()['checked'] == 2

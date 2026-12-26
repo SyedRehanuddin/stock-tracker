@@ -1,5 +1,4 @@
 """Configuration boundaries: no credentials or PostgreSQL required."""
-from pathlib import Path
 import os
 import traceback
 

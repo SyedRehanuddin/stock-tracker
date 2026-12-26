@@ -7,7 +7,7 @@ import { Choices } from './Choices';
 import { Email } from './Email';
 import { PlainPage } from './Frame';
 import { Notice } from './parts';
-import { message } from './source';
+import { message, useStore } from './source';
 import { Telegram } from './Telegram';
 
 function Sessions() {
@@ -44,15 +44,15 @@ function Confirmed({ title, warning, button, kind }: { title: string; warning: s
 }
 const Row = ({ title, children }: { title: string; children: ReactNode }) => <section className="setting"><h2>{title}</h2><div>{children}</div></section>;
 export function Settings() {
-  const auth = useAuth(), { preference, setPreference } = useTheme();
+  const auth = useAuth(), { preference, setPreference } = useTheme(), { list } = useStore();
   const looks: [ThemePreference, string][] = [['light', 'Light'], ['dark', 'Dark'], ['system', 'Same as this device']];
-  return <PlainPage current="settings"><h1 tabIndex={-1} className="headline">Settings.</h1>
+  return <PlainPage current="settings"><div className="plain-head"><h1 tabIndex={-1} className="headline">Settings</h1>
+      <div className="signed"><p>Signed in as <strong className="email">{auth.account?.email}</strong></p><button className="button button-line" disabled={auth.busy} onClick={() => void auth.logout()}>Sign out</button></div></div>
     <Row title="Telegram"><Telegram /></Row>
     <Row title="Email"><Email /></Row>
     <Row title="Extra alerts"><Choices /></Row>
     <Row title="Appearance"><div className="choices" role="group" aria-label="Appearance">{looks.map(([value, name]) => <button key={value} type="button" aria-pressed={preference === value} onClick={() => setPreference(value)}>{name}</button>)}</div></Row>
-    <Row title="Account"><p>Signed in as <strong className="email">{auth.account?.email}</strong></p><button className="button" disabled={auth.busy} onClick={() => void auth.logout()}>Sign out</button></Row>
-    <Row title="Where you are signed in"><Sessions /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning="This signs you out in every browser, this one too, and disconnects Telegram. You can connect it again after you sign in." /></Row>
+    <Row title="Where you are signed in"><Sessions /><Confirmed kind="logout-all" title="Sign out everywhere" button="Sign out everywhere" warning={'This signs you out in every browser, this one too, and disconnects Telegram. You can connect it again after you sign in.' + (list?.telegram_linked && !list.email_alerts ? ' You have no email alerts, so until then products you added more than 7 days ago aren’t checked.' : '')} /></Row>
     <Row title="Security"><Confirmed kind="change-password" title="Change password" button="Change password" warning="This signs you out in every browser, this one too. Then sign in with the new password." /><Confirmed kind="delete-account" title="Delete my account" button="Delete my account" warning="This deletes your email address, password, products, targets, PIN codes, purchases, messages and Telegram connection. Links you shared stop working. You can’t undo this." /></Row>
   </PlainPage>;
 }

@@ -4,9 +4,10 @@ import { shared, shopOf, type GoodPrice, type Product, type Shared } from '../li
 import { Compare } from './Compare';
 import { verdict as compared } from './two-shops';
 import { ago, inr, shortName, type Tone } from './answer';
+import { homeProducts } from './demo-data';
 import { FullDetails, GoodPriceSection } from './Details';
 import { Account, Footer, Mark, Scene, useMember, Waiting } from './Frame';
-import { Field, Ground, Photo } from './parts';
+import { Field, Ground, lean, Photo } from './parts';
 import { PriceGraph } from './PriceGraph';
 import { Trace } from './Stage';
 import './shared.css';
@@ -45,8 +46,8 @@ function Open({ found: { product, points, details, lines } }: { found: Shared })
       <Top />
       <main id="main" className="one-main">
         <div className="one-title"><h1 tabIndex={-1}>{name}</h1></div>
-        <p className="one-answer"><span className="answer" style={{ '--wide': '100%', '--letters': big.length } as CSSProperties}>{big}</span></p>
-        <div className="one-photo"><Photo product={product} morph={false} /></div>
+        <p className="one-answer"><span className="answer" style={{ '--letters': big.length } as CSSProperties}>{big}</span></p>
+        <div className="one-photo" {...lean}><Photo product={product} morph={false} whole cut={product.cutout} /></div>
         <p className="one-detail">{words}{product.shops.length > 0 && ' ' + compared(product.shops).short}</p>
         <div className="one-stage"><Trace points={points} /></div>
         <div className="one-tools"><p>{product.checked_at === null ? 'Not checked yet.' : `Read from ${shopOf(product.asin) === 'Amazon' ? 'Amazon.in' : 'Flipkart'} ${ago(product.checked_at)}.`}</p><a className="button" href={product.url} target="_blank" rel="noreferrer">Open on {shopOf(product.asin)}</a></div>
@@ -54,10 +55,10 @@ function Open({ found: { product, points, details, lines } }: { found: Shared })
       {!traced && <Ground line={product.checked_at === null ? 'draw' : 'cut'} />}
     </Field>
     {product.shops.length > 0 && <Compare product={product} lines={lines} fixed />}
-    {points.length > 1 && <section className="past wrap"><h2>What it cost before.</h2><PriceGraph points={points} lines={lines} target={null} name={name} /></section>}
+    {points.length > 1 && <section className="past wrap"><h2>Price history</h2><PriceGraph points={points} lines={lines} target={null} name={name} /></section>}
     {product.checked_at !== null && <div className="shared-worth"><GoodPriceSection product={product} found={details} /></div>}
     {details.checked_at && <FullDetails product={product} found={details} />}
-    <section className="last field" data-tone="buy"><h2>Name<br />your price.</h2><Photo product={product} morph={false} /><p>Stock Tracker checks the price two to four times a day, and messages you when it reaches the amount you want to pay.</p><div className="actions">{member ? <a className="button" href="/#/products">Open my products</a> : <><a className="button" href="/#/register">Create a free account</a><a className="button button-line" href="/#/demo">Try the demo</a></>}</div></section>
+    <section className="last field" data-tone="buy"><h2>Name<br />your price.</h2><Photo product={homeProducts[0]} morph={false} /><p>BuyYet checks the price two to four times a day, and messages you when it reaches the amount you want to pay.</p><div className="actions">{member ? <a className="button" href="/#/products">Open my products</a> : <><a className="button" href="/#/register">Create a free account</a><a className="button button-line" href="/#/demo">Try the demo</a></>}</div></section>
     <Footer />
   </>;
 }
@@ -69,9 +70,9 @@ export function SharedPage({ code }: { code: string }) {
     readShared(code, controller.signal).then(setFound).catch((failure: unknown) => { if (!controller.signal.aborted) setProblem(failure instanceof AuthError ? failure : offline()); });
     return () => controller.abort();
   }, [code, round]);
-  useEffect(() => { document.title = (found ? `${shortName(found.product)}: ${bigWords(found.product).replace(/\.$/, '')}` : problem?.kind === 'not-found' ? 'Link not working' : 'Price') + ' | Stock Tracker'; }, [found, problem]);
+  useEffect(() => { document.title = (found ? `${shortName(found.product)}: ${bigWords(found.product).replace(/\.$/, '')}` : problem?.kind === 'not-found' ? 'Link not working' : 'Price') + ' | BuyYet'; }, [found, problem]);
   if (found) return <Open found={found} />;
   if (!problem) return <Waiting words="Loading the price." head={<Top />} />;
-  if (problem.kind === 'not-found') return <Scene title="This link no longer works." words="Its owner stopped sharing it, or a part of the address is missing." tone="none" line="cut" head={<Top />}><div className="actions"><a className="button" href="/#/">See what Stock Tracker does</a>{!member && <a className="button button-line" href="/#/demo">Try the demo</a>}</div></Scene>;
+  if (problem.kind === 'not-found') return <Scene title="This link no longer works." words="Its owner stopped sharing it, or a part of the address is missing." tone="none" line="cut" head={<Top />}><div className="actions"><a className="button" href="/#/">See what BuyYet does</a>{!member && <a className="button button-line" href="/#/demo">Try the demo</a>}</div></Scene>;
   return <Scene title="No answer." words={<span role="alert">{problem.message}</span>} tone="none" line="cut" head={<Top />}><div className="actions"><button className="button" onClick={again}>Try again</button></div></Scene>;
 }

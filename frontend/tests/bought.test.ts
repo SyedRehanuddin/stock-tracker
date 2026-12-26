@@ -14,6 +14,8 @@ describe('what was bought', () => {
     const calls: unknown[] = [], tracker = createTracker(async (...call) => { calls.push(call.slice(0, 3)); return call[0] === 'GET' ? [row, { ...row, asin: flipkart }] : row; });
     expect((await tracker.bought()).map(item => item.url)).toEqual(['https://www.amazon.in/dp/B0GQTSHLLR', 'https://www.flipkart.com/product/p/' + flipkart]);
     expect((await createTracker(async () => [{ ...row, asin: flipkart + '-MOBH2Z9ZNJKYDE4D' }]).bought())[0].url).toBe('https://www.flipkart.com/product/p/' + flipkart + '?pid=MOBH2Z9ZNJKYDE4D');
+    const cutout = '/api/tracker/cutouts/0123456789abcdef012345.webp';
+    expect((await createTracker(async () => [{ ...row, cutout }, { ...row, cutout: 'https://evil.example' + cutout }, row]).bought()).map(item => item.cutout)).toEqual([cutout, null, null]);
     expect(await tracker.buy(id, '4099')).toMatchObject({ paid: 4099, usual: 4599 });
     expect(calls[1]).toEqual(['POST', `/api/tracker/products/${id}/bought`, { paid: '4099' }]);
   });

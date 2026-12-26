@@ -22,7 +22,7 @@ def client():
 def test_application_imports():
     module = importlib.import_module("backend.app.main")
     assert isinstance(module.app, FastAPI)
-    assert module.app.title == "StockTracker V2"
+    assert module.app.title == "BuyYet"
 
 
 def test_health_returns_success(client):
@@ -32,7 +32,7 @@ def test_health_returns_success(client):
 def test_health_returns_expected_json(client):
     response = client.get("/health")
     assert response.headers["content-type"] == "application/json"
-    assert response.json() == {"status": "ok", "app": "StockTracker V2"}
+    assert response.json() == {"status": "ok", "app": "BuyYet"}
 
 
 def test_unknown_route_returns_404(client):
@@ -79,7 +79,7 @@ def test_startup_and_health_without_credentials_or_external_services():
             with TestClient(app) as client:
                 response = client.get("/health")
                 assert response.status_code == 200
-                assert response.json() == {"status": "ok", "app": "StockTracker V2"}
+                assert response.json() == {"status": "ok", "app": "BuyYet"}
 
         assert not {"redis", "psycopg", "psycopg2", "telegram", "requests"} & sys.modules.keys()
         print("Startup and health succeeded without service configuration")
@@ -117,6 +117,6 @@ def test_missing_runtime_dependency_has_actionable_error():
         timeout=20,
     )
     assert result.returncode != 0
-    assert "StockTracker V2 dependencies are missing" in result.stderr
+    assert "BuyYet dependencies are missing" in result.stderr
     assert "python -m pip install -r backend/requirements.txt" in result.stderr
     assert "fastapi" in result.stderr

@@ -82,7 +82,15 @@ export function AccountStore({ children }: { children: ReactNode }) {
     add: async (link, settings) => { const next = await guard(tracker.add(link, settings)); setList(old => old && { ...old, items: [...old.items, next] }); return next; },
     change: async (id, settings) => { const next = await guard(tracker.change(id, settings)); setList(old => swap(old, next)); return next; },
     remove: async id => { await guard(tracker.remove(id)); setList(old => old && { ...old, items: old.items.filter(item => item.id !== id) }); },
-    check: async id => { const next = await guard(tracker.check(id)); setList(old => swap(old, next)); return next; },
+    check: async id => {
+      try { const next = await guard(tracker.check(id)); setList(old => swap(old, next)); return next; }
+      // Without this a product that has no price yet would go on saying "Checking."
+      catch (failure) {
+        const wrong = failure instanceof AuthError && failure.kind === 'validation';
+        setList(old => old && { ...old, items: old.items.map(item => item.id === id && item.checked_at === null ? { ...item, failed_checks: item.failed_checks + 1, wrong_link: wrong } : item) });
+        throw failure;
+      }
+    },
     share: async (id, on) => { const next = await guard(on ? tracker.share(id) : tracker.unshare(id)); setList(old => swap(old, next)); return next; },
     match: (id, link) => guard(tracker.match(id, link)),
     // If the other one was on the list by itself, the two rows become one.

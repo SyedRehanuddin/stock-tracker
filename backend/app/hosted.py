@@ -8,6 +8,7 @@ import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 from ipaddress import ip_address, ip_network
+import mimetypes
 import os
 from pathlib import Path
 import re
@@ -60,9 +61,12 @@ ALLOWED = [(set(methods.split()), re.compile(path)) for methods, path in (
     ('POST DELETE', r'/api/tracker/email'),
     ('GET PATCH', r'/api/tracker/alerts'),
     ('GET POST', r'/api/tracker/run'),
+    ('GET', r'/api/tracker/cutouts/[0-9a-f]{22}\.webp'),
+    ('POST', rf'/api/tracker/cutouts/(?:next|{ID})'),
 )]
 LARGEST_BODY = 16 * 1024
 LARGEST_UPDATE = 256 * 1024  # Telegram repeats a refused message for hours, so even its longest must fit.
+LARGEST_CUTOUT = 360 * 1024  # A picture of 260 KB, written as text
 RUN_AT_MOST_EVERY = 600  # Seconds
 VISIT_EVERY = 600  # Seconds. Render puts a free site to sleep after 15 minutes without a visit.
 INDIA = timezone(timedelta(hours=5, minutes=30))
@@ -125,7 +129,8 @@ class FrontDoor:
         if scope['method'] in {'GET', 'HEAD'}:
             return await self.app(scope, receive, send_safely)
         body, more = b'', True
-        largest = LARGEST_UPDATE if scope['path'] == '/api/tracker/telegram/webhook' else LARGEST_BODY
+        largest = (LARGEST_UPDATE if scope['path'] == '/api/tracker/telegram/webhook'
+                   else LARGEST_CUTOUT if scope['path'].startswith('/api/tracker/cutouts/') else LARGEST_BODY)
         while more:  # Read it here, so an endless upload cannot fill the small server's memory.
             message = await receive()
             if message['type'] == 'http.disconnect':
@@ -277,7 +282,7 @@ class StayAwake:
             self.visit()
 
 
-def switch_bot(environ, origin, key, client=http_client, wait=sleep):
+def switch_bot(environ, origin, key, client=http_client, wait=sleep, chats=tuple):
     """TELEGRAM_BOT=on makes Telegram bring messages to this site, and off stops that. Without the setting
     nothing is changed, so a copy started for a test never takes the bot away from the real site."""
     token, wanted = environ.get('TELEGRAM_BOT_TOKEN', '').strip(), environ.get('TELEGRAM_BOT')
@@ -298,7 +303,7 @@ def switch_bot(environ, origin, key, client=http_client, wait=sleep):
     if wanted == 'on':
         try:
             with client() as http:
-                telegram.introduce(http, token)
+                telegram.introduce(http, token, chats)
         except Exception as error:  # Only its looks: the bot itself works.
             print(f'The bot kept its old picture and description ({type(error).__name__}).', flush=True)
     return True
@@ -306,16 +311,45 @@ def switch_bot(environ, origin, key, client=http_client, wait=sleep):
 
 def with_preview(index, origin):
     """The start page with what LinkedIn, WhatsApp and others show for it. They need full addresses."""
-    title, words = 'Stock Tracker: name your price', 'Pick a product and a target. A message on Telegram or by email comes when the price gets there.'
-    pairs = (('og:type', 'website'), ('og:site_name', 'Stock Tracker'), ('og:title', title), ('og:description', words),
+    title, words = 'BuyYet: name your price', 'Pick a product and a target. A message on Telegram or by email comes when the price gets there.'
+    pairs = (('og:type', 'website'), ('og:site_name', 'BuyYet'), ('og:title', title), ('og:description', words),
              ('og:url', f'{origin}/'), ('og:image', f'{origin}/cover.png'), ('og:image:width', '1200'), ('og:image:height', '630'),
              ('og:image:alt', 'Name your price. A price line falls to its target.'))
     tags = ''.join(f'<meta property="{key}" content="{value}">' for key, value in pairs)
     return index.replace('</head>', tags + '<meta name="twitter:card" content="summary_large_image"></head>', 1)
 
 
+class Moved:
+    """The old address. MOVED_TO=https://... sends every visitor to the same page there, so links in old messages
+    keep working. This copy then does nothing else: no database, no price checks, no bot. Without it all is as before."""
+    def __init__(self, new):
+        if not re.fullmatch(r'https://[a-z0-9.-]+', new):
+            raise ValueError('MOVED_TO must look like https://example.com')
+        self.new = new.encode()
+
+    async def __call__(self, scope, receive, send):
+        if scope['type'] == 'lifespan':
+            while True:
+                kind = (await receive())['type']
+                await send({'type': kind + '.complete'})
+                if kind == 'lifespan.shutdown':
+                    return
+        if scope['type'] != 'http':
+            return
+        if scope['path'] == '/health':  # Render asks this before it trusts a new version.
+            return await JSONResponse({'status': 'moved'})(scope, receive, send)
+        query = scope.get('query_string', b'')
+        to = self.new + (scope.get('raw_path') or b'/') + (b'?' + query if query else b'')
+        # no-store: a browser that remembers the move would still follow it after going back.
+        headers = [(b'location', to), (b'cache-control', b'no-store'), (b'content-length', b'0')]
+        await send({'type': 'http.response.start', 'status': 308, 'headers': headers})
+        await send({'type': 'http.response.body', 'body': b''})
+
+
 def create(environ=None, pages=PAGES):
     environ = os.environ if environ is None else environ
+    if environ.get('MOVED_TO'):
+        return Moved(environ['MOVED_TO'].rstrip('/'))
     key = environ.get('BROWSER_CSRF_KEY', '').encode()
     if environ.get('DATABASE_URL') or key:
         settings = hosted_database(DatabaseSettings.from_url(environ.get('DATABASE_URL')), 'stocktracker_app')
@@ -332,7 +366,7 @@ def create(environ=None, pages=PAGES):
     if environ.get('STAY_AWAKE') == 'on' and origin.startswith('https://'):
         StayAwake(origin).start()
     if environ.get('TELEGRAM_BOT') in ('on', 'off') and environ.get('TELEGRAM_BOT_TOKEN') and origin.startswith('https://'):
-        Thread(target=switch_bot, args=(environ, origin, key), daemon=True).start()
+        Thread(target=switch_bot, args=(environ, origin, key), kwargs={'chats': lambda: telegram.connected(engine())}, daemon=True).start()
     router = APIRouter()
     router.add_api_route('/api/tracker/run', runs.start, methods=['POST'], status_code=202)
     router.add_api_route('/api/tracker/run', lambda: runs.last, methods=['GET'])
@@ -341,6 +375,7 @@ def create(environ=None, pages=PAGES):
     router.add_api_route('/', lambda: Response(home, media_type='text/html'), methods=['GET', 'HEAD'])
     application.include_router(router)
     application.include_router(sharing.pages(index, engine, origin.rstrip('/')))
+    mimetypes.add_type('image/webp', '.webp')  # Python 3.12 does not know it, and browsers refuse a picture sent as text.
     application.mount('/', StaticFiles(directory=pages))
     application.state.stop_runs = Event()
     if runs.on:

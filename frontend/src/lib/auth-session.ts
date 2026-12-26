@@ -1,5 +1,4 @@
-import { AuthError, type createBrowserAuthClient, type Credentials } from './browser-auth';
-import type { AccountResponse } from './contracts';
+import { AuthError, type AccountResponse, type createBrowserAuthClient, type Credentials } from './browser-auth';
 import type { AccountSecurityAction } from './account-security';
 
 export interface AuthSnapshot {

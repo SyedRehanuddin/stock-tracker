@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { shopOf, type Product } from '../lib/tracker';
 import { answer, type Tone } from './answer';
-import { cleanPhoto } from './cutout';
+import { cutout, paperOf } from './cutouts';
 import { drawings } from './drawings';
 
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -39,47 +40,53 @@ export function Field({ tone, children, className = '', as: Tag = 'section', ...
 }
 
 export function AnswerWords({ product, className = '' }: { product: Product; className?: string }) {
-  const { words, width } = answer(product);
-  return <span key={words} className={'answer ' + className} style={{ '--wide': width + '%' } as CSSProperties}>{words}</span>;
+  const { words } = answer(product);
+  return <span key={words} className={'answer ' + className}>{words}</span>;
 }
 
-/** Amazon's own photo without its white background, or a drawing when it cannot be loaded. */
-export function Photo({ product, className = '', morph = true }: { product: Pick<Product, 'id' | 'asin' | 'name' | 'image_url'>; className?: string; morph?: boolean }) {
-  const holder = useRef<HTMLSpanElement>(null), [state, setState] = useState<{ url: string | null; kind: 'clean' | 'plain' | 'failed' } | null>(null), [bare, setBare] = useState(false), [ratio, setRatio] = useState(1);
-  const url = product.image_url, kind = !url ? 'failed' : state?.url === url ? state.kind : 'waiting';
+/** The shop's own photo, whole and never cut, on a place in the colour of its background (`photo-paper`). The demo products have a picture
+    without a background. With `whole` they do not use it, so that every product of an account looks the same. `cut` is the same photo without
+    its background, which the server has made. A drawing when no photo can be loaded. */
+export function Photo({ product, className = '', morph = true, whole = false, cut = null }: { whole?: boolean; cut?: string | null; product: Pick<Product, 'id' | 'asin' | 'name' | 'image_url'>; className?: string; morph?: boolean }) {
+  const [state, setState] = useState<{ url: string; width: number; height: number; paper: string | null } | null>(null), [closed, setClosed] = useState<string | null>(null), [gone, setGone] = useState<string | null>(null), [shown, setShown] = useState(cut), [just, setJust] = useState(false);
+  // A cut-out that is finished while the page is open takes the card's place in one soft change, once it has loaded.
   useEffect(() => {
-    if (!url) return;
-    let current = true;
-    cleanPhoto(url).then(source => {
-      if (!current) return;
-      setState({ url, kind: source?.clean ? 'clean' : 'plain' });
-      setBare(!source);
-      if (source) setRatio(source.canvas.width / source.canvas.height);
-      if (!source || !holder.current) return;
-      const { canvas: { width, height } } = source, canvas = document.createElement('canvas');
-      canvas.width = width; canvas.height = height;
-      canvas.getContext('2d')?.drawImage(source.canvas, 0, 0);
-      // A very small photo is not blown up into a blur.
-      canvas.style.maxWidth = `min(100%, ${width * 3}px)`; canvas.style.maxHeight = `min(100%, ${height * 3}px)`;
-      holder.current.replaceChildren(canvas);
-    }, () => { if (current) setState({ url, kind: 'failed' }); });
-    return () => { current = false; };
-  }, [url]);
-  const Drawing = drawings[product.asin] ?? drawings.parcel;
-  return <span className={`photo photo-${kind} ${className}`} style={morph ? { viewTransitionName: 'photo-' + product.id } as CSSProperties : undefined} role="img" aria-label={product.name ?? `${shopOf(product.asin)} product ${product.asin}`}>
-    {kind === 'failed' ? <Drawing /> : kind === 'plain' && bare ? <img src={url!} alt="" decoding="async" referrerPolicy="no-referrer" crossOrigin="anonymous" /> : <span ref={holder} className="photo-holder" style={{ '--wide': Math.sqrt(ratio).toFixed(3), '--tall': Math.sqrt(1 / ratio).toFixed(3) } as CSSProperties} />}
+    if (cut === shown) return;
+    if (!cut) { setShown(null); return; }
+    const next = new Image(); let later = 0;
+    const change = () => {
+      // A change of the page would let go of the target handle, so it waits for the hand.
+      if (document.querySelector(':active')) { later = window.setTimeout(change, 400); return; }
+      const show = () => flushSync(() => { setState({ url: cut, width: next.naturalWidth, height: next.naturalHeight || 1, paper: null }); setShown(cut); setJust(true); });
+      if (!document.startViewTransition || calm() || document.hidden) show(); else document.startViewTransition(show).ready.catch(() => { /* Another change took over. */ });
+    };
+    next.onload = change; next.src = cut;
+    return () => { next.onload = null; window.clearTimeout(later); };
+  }, [cut, shown]);
+  // Without a width the photo did not load.
+  const made = shown === gone ? null : shown, ready = made ?? (whole ? null : cutout(product.image_url)), url = ready ?? product.image_url, now = state?.url === url ? state : null, kind = !url || now?.width === 0 ? 'failed' : now ? 'ready' : 'waiting';
+  const paper = whole && !made || !ready && (kind === 'waiting' || kind === 'ready' && now!.paper !== null), Drawing = drawings[product.asin] ?? drawings.none;
+  // A photo with a place around it travels together with that place. A cut-out that takes the place of the card appears by itself.
+  const name = morph && !(made && just) && { viewTransitionName: 'photo-' + product.id };
+  return <span className={`photo photo-${kind} ${paper ? 'photo-paper' : 'photo-free'}${made && just ? ' photo-just' : ''} ${className}`} style={paper ? { ...name, ...(now?.paper && { '--paper': now.paper }) } as CSSProperties : undefined} role="img" aria-label={product.name ?? `${shopOf(product.asin)} product ${product.asin}`}>
+    <span className="photo-holder" style={{ ...(!paper && name), ...(kind === 'ready' && { '--ratio': now!.width / now!.height, '--pixels': now!.width + 'px' }) } as CSSProperties}>
+      {kind === 'failed' ? <Drawing /> : <img key={url + String(closed === url)} src={url!} alt="" decoding="async" referrerPolicy="no-referrer" crossOrigin={closed === url ? undefined : 'anonymous'}
+        onLoad={({ currentTarget }) => setState({ url: url!, width: currentTarget.naturalWidth, height: currentTarget.naturalHeight || 1, paper: ready ? null : paperOf(currentTarget) })}
+        onError={() => { if (made) setGone(made); else if (closed === url) setState({ url: url!, width: 0, height: 1, paper: null }); else setClosed(url); }} />}
+    </span>
   </span>;
 }
 
+const leaning = '.photo-paper, .photo-free .photo-holder';
 /** The photo leans a little towards the pointer, as if it stood there. Only with a mouse: a finger covers it. */
 export const lean = {
   onPointerMove(event: PointerEvent<HTMLElement>) {
     if (event.pointerType !== 'mouse' || calm()) return;
     const box = event.currentTarget.getBoundingClientRect(), x = (event.clientX - box.left) / box.width * 2 - 1, y = (event.clientY - box.top) / box.height * 2 - 1;
-    const holder = event.currentTarget.querySelector<HTMLElement>('.photo-holder');
+    const holder = event.currentTarget.querySelector<HTMLElement>(leaning);
     if (holder) holder.style.rotate = `${(-y).toFixed(2)} ${x.toFixed(2)} 0 ${(Math.min(1, Math.hypot(x, y)) * 16).toFixed(1)}deg`;
   },
-  onPointerLeave(event: PointerEvent<HTMLElement>) { event.currentTarget.querySelector<HTMLElement>('.photo-holder')?.style.removeProperty('rotate'); },
+  onPointerLeave(event: PointerEvent<HTMLElement>) { event.currentTarget.querySelector<HTMLElement>(leaning)?.style.removeProperty('rotate'); },
 };
 
 /** The line from the logo as the ground of a page without prices. It goes on, reaches its target, or breaks off. */

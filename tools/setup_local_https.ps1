@@ -36,7 +36,7 @@ if ($present.Count -eq 0) {
     try {
         $hash = [Security.Cryptography.HashAlgorithmName]::SHA256
         $padding = [Security.Cryptography.RSASignaturePadding]::Pkcs1
-        $caRequest = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=StockTracker V2 local development CA', $caKey, $hash, $padding)
+        $caRequest = [Security.Cryptography.X509Certificates.CertificateRequest]::new('CN=BuyYet local development CA', $caKey, $hash, $padding)
         $caRequest.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true,$false,0,$true))
         $caUsage = [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::KeyCertSign -bor [Security.Cryptography.X509Certificates.X509KeyUsageFlags]::CrlSign
         $caRequest.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509KeyUsageExtension]::new($caUsage,$true))

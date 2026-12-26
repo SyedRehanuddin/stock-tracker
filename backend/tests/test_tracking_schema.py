@@ -10,7 +10,7 @@ from backend.app.database import migrations as m, models
 
 def test_tracking_revision_is_additive_and_keeps_previous_head_frozen():
     scripts = ScriptDirectory.from_config(m.alembic_config())
-    assert scripts.get_heads() == ['20261225_0036']
+    assert scripts.get_heads() == ['20261226_0037']
     assert scripts.get_revision('20261020_0011').down_revision == '20261017_0010'
     from backend.app.database.tracking_schema import STREAM_CHECKS, ATTEMPT_CHECKS
     frozen = scripts.get_revision('20261020_0011').module
@@ -38,7 +38,7 @@ def test_all_previous_revisions_keep_original_product_and_attempt_columns():
             str(item.name) for item in old.tables['stocktracker.products'].constraints}
     before = m.metadata_for_revision('20261017_0010')
     assert len(before.tables) == 14
-    assert len(m.metadata_for_revision(m.REVISION).tables) ==40
+    assert len(m.metadata_for_revision(m.REVISION).tables) ==41
     assert 'email_verified_at' in before.tables['stocktracker.users'].c
     assert 'claim_digest' in before.tables['stocktracker.notification_outbox'].c
 

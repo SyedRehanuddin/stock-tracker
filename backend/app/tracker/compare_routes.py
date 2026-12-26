@@ -14,7 +14,7 @@ from . import compare, limits, shops
 from .checker import Checker
 from .models import TrackerDetail, TrackerItem, TrackerShare, TrackerWatch
 from .routes import (
-    ADD_LOCK, Body, PricePoint, ProductView, Service, as_points, both, look, my_codes, named, new_item, owned, product_code, room_for,
+    ADD_LOCK, Body, PricePoint, ProductView, Service, as_points, both, log, look, my_codes, named, new_item, owned, product_code, room_for,
     saved_prices, service, views,
 )
 
@@ -85,13 +85,13 @@ def find(watch_id: UUID, data: Link, token: str = Depends(require_token), tracke
         other = session.scalar(select(TrackerItem).where(TrackerItem.asin == asin))
         unread = other is None or other.checked_at is None or other.checked_at < utc_now() - READ_LATELY
         if unread and not limits.take(session, f'compare:{user_id}:{today}', limits.COMPARE_PER_DAY):
-            raise AuthFailure(429, f'You can look up {limits.COMPARE_PER_DAY} products to compare each day.')
+            raise AuthFailure(429, f'You can look up {limits.COMPARE_PER_DAY} products to compare each day. Try again tomorrow.')
         if unread and not limits.take(session, f'check-now:all:{today}', limits.CHECK_NOW_PER_DAY_ALL):
             raise AuthFailure(429, 'Everyone together has used up today’s free lookups. Try again tomorrow.')
         other_id = (other or new_item(session, asin, user_id)).id
     if unread:
         with tracker.client() as client:
-            checker = Checker(tracker.auth.engine, client, tracker.keys(), site=tracker.site())
+            checker = Checker(tracker.auth.engine, client, tracker.keys(), site=tracker.site(), out=log)
             failed = look(checker, other_id)
             checker.deliver()  # Someone else may have been waiting for this price.
             checker.deliver_mail()
@@ -140,7 +140,7 @@ def leave(watch_id: UUID, asin: str, token: str = Depends(require_token), tracke
         items = both(session, watch, item)
         kept = next((one for one in items if one.asin != asin), None)
         if len(items) < 2 or asin not in [one.asin for one in items]:
-            raise AuthFailure(404, 'It is not followed at that shop.')
+            raise AuthFailure(404, 'It isn’t followed at that shop any more. Reload the page.')
         watch.item_id, watch.other_id = kept.id, None
         watch.forget_alerts()
         session.flush()

@@ -27,7 +27,7 @@ export function SignIn({ register }: { register: boolean }) {
     if (await (register ? auth.register(credentials) : auth.login(credentials)) && window.location.hash === here) window.location.hash = register ? '#/login' : '#/products';
   }
   const error = problem || (!insecure && auth.error?.message);
-  return <Scene tone={register ? 'buy' : 'wait'} title={register ? 'Name your price.' : 'Welcome back.'} words={register ? 'Create an account, paste a product link and set a target. It\u00a0is\u00a0free.' : 'Sign in to see what to buy today.'}
+  return <Scene tone={register ? 'buy' : 'wait'} title={register ? 'Name your price.' : 'Sign in'} words={register ? 'Create an account, paste a product link and set a target. It\u00a0is\u00a0free.' : 'Then you see what to buy today.'}
     beside={<form className="door-form" onSubmit={event => void submit(event)} aria-busy={auth.busy} aria-label={register ? 'Create account' : 'Sign in'}>
         {insecure ? <Notice>Accounts need the secure address, which starts with https. The demo works here.</Notice> : auth.notice ? <Notice>{auth.notice}</Notice> : null}
         <label>Email<input type="email" required autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} value={email} onChange={event => setEmail(event.target.value)} /></label>

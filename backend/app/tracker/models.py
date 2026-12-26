@@ -4,7 +4,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import (
-    BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, Uuid,
+    BigInteger, Boolean, CheckConstraint, ForeignKey, Index, Integer, LargeBinary, Numeric, String, Text, UniqueConstraint, Uuid,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -55,6 +55,24 @@ class TrackerDetail(Base):
     item_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey(ITEM, ondelete='CASCADE'), primary_key=True)
     data: Mapped[dict] = mapped_column(JSONB(), nullable=False)
     checked_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+
+
+class TrackerCutout(Base):
+    """A product without its background, made once from the shop's photo. See cutouts.py. Not about any person."""
+    __tablename__ = 'tracker_cutouts'
+    __table_args__ = (
+        CheckConstraint('(code IS NULL) = (picture IS NULL)', name='code'),
+        CheckConstraint('picture IS NULL OR refused IS NULL', name='answer'),
+        CheckConstraint('tries > 0', name='tries'),
+        Index('ix_tracker_cutouts_code', 'code'),
+    )
+    item_id: Mapped[UUID] = mapped_column(Uuid(), ForeignKey(ITEM, ondelete='CASCADE'), primary_key=True)
+    photo: Mapped[str] = mapped_column(String(2048), nullable=False)  # The photo it was made from. With a new photo it no longer counts.
+    tries: Mapped[int] = mapped_column(Integer, nullable=False)
+    asked_at: Mapped[datetime] = mapped_column(UTCDateTime(), nullable=False)
+    code: Mapped[str | None] = mapped_column(String(22))  # In its address, made from the picture itself
+    picture: Mapped[bytes | None] = mapped_column(LargeBinary(), deferred=True)  # WebP, up to 260 KB. Read only to show it.
+    refused: Mapped[str | None] = mapped_column(String(40))  # Why the result was not good enough
 
 
 class TrackerFact(IdentityMixin, Base):

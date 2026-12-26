@@ -64,6 +64,12 @@ describe('tracker client', () => {
     const paths: [string, string, boolean][] = [['GET', '/api/tracker/products', true], ['GET', `/api/tracker/products/${id}/details`, true], ['POST', `/api/tracker/products/${id}/details`, false], ['GET', '/api/tracker/updates', true], ['DELETE', '/api/tracker/updates', false], ['POST', '/api/tracker/email', true], ['DELETE', '/api/tracker/email', true], ['GET', '/api/tracker/email', false], ['POST', `/api/tracker/products/${id}/check`, true], ['PUT', '/api/tracker/products', false], ['GET', '/api/tracker/products?user=1', false], ['DELETE', '/api/tracker/telegram', true], ['GET', `/api/tracker/products/${id}/../x`, false]];
     for (const [method, path, allowed] of paths) { expect(trackerPathAllowed(method, path)).toBe(allowed); if (allowed) expect(path).toMatch(new RegExp(trackerProxyPattern)); }
   });
+  it('takes a cut-out only from its own address', async () => {
+    const made = '/api/tracker/cutouts/0123456789abcdef012345.webp', read = (cutout: unknown) => client(() => json({ items: [{ ...row, cutout }], capacity: 5, telegram_linked: true })).tracker.list().then(list => list.items[0].cutout);
+    expect(await read(made)).toBe(made);
+    for (const wrong of [undefined, null, 5, 'https://evil.example' + made, made + '?x', '//evil.example/a.webp', made.replace('webp', 'svg')]) expect(await read(wrong)).toBeNull();
+    expect(trackerPathAllowed('GET', made)).toBe(true); expect(made).toMatch(new RegExp(trackerProxyPattern));
+  });
   it('shows pictures only from Amazon', () => {
     expect(photoUrl(row.image_url)).toBe('https://m.media-amazon.com/images/I/51LRQwB1VhL._SL800_.jpg');
     expect(photoUrl('https://m.media-amazon.com.evil.example/a.jpg')).toBeNull();

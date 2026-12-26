@@ -4,7 +4,8 @@ No database transaction stays open while a price service is answering.
 """
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy import func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
@@ -13,12 +14,12 @@ from .. import mail
 from ..database.base import utc_now
 from ..database.models import AccountStatus, User
 from ..database.session import build_session_factory, session_scope
-from . import cards, choices, compare, details, emails, insight, limits, providers, shops, showcase, telegram
+from . import cards, choices, compare, cutouts, details, emails, insight, limits, providers, shops, showcase, telegram
 from .models import (
     TrackerAlert, TrackerChoices, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerPurchase, TrackerTelegram,
     TrackerWatch,
 )
-from .providers import CheckFailed
+from .providers import CheckFailed, WrongLink
 
 RUN_LOCK = 8382745127
 SEND_ATTEMPTS = 5
@@ -26,6 +27,7 @@ AT_ONCE = 5
 KEEP_TRYING = timedelta(hours=24)  # An older price alert is no longer useful.
 LATE = timedelta(hours=1)
 EARLY = timedelta(minutes=30)  # Scheduled runs never start at exactly the same minute.
+NEVER = datetime(9999, 1, 1, tzinfo=UTC)  # The next check of a product whose link does not work. "Check now" still tries.
 
 
 def reached():
@@ -54,6 +56,15 @@ class LimitReached(CheckFailed):
     """A free allowance is used up. Nothing was requested."""
 
 
+class Answered(Exception):
+    """The backup had a price while Bright Data was still busy."""
+    def __init__(self, seen):
+        self.seen = seen
+
+
+ON_TARGET = 'At or below your target price'
+
+
 @dataclass(frozen=True)
 class Decision:
     reason: str | None       # Why to alert, or None
@@ -65,7 +76,7 @@ def decide(*, was_available, old_price, alerted_price, target, seen):
     price = seen.price if seen.available else None
     if target is not None and price is not None and price <= target:
         if alerted_price is None or price < alerted_price or was_available is False:
-            return Decision('At or below your target price', price)
+            return Decision(ON_TARGET, price)
         return Decision(None, alerted_price)
     # Above the target again: the next time it is reached is news. Out of stock: keep what we knew.
     remembered = None if price is not None else alerted_price
@@ -133,13 +144,54 @@ class Checker:
             session.rollback()
             return False
 
-    def fetch(self, asin, *, limit=limits.BRIGHTDATA_PER_MONTH, fuller=False):
+    def quick(self, asin, *, first=False):
+        """The price from Scrape.do or SerpApi, or None. Both answer in seconds, but have few free checks.
+        "Sold out" does not count: it can mean only that place, or a page that did not load well."""
+        month, today = providers.month(), f'{utc_now():%Y-%m-%d}'
+        if shops.is_flipkart(asin):
+            name, key, ask, everyone = 'serpapi', self.keys.get('SERPAPI_API_KEY'), providers.serpapi, limits.SERPAPI_PER_MONTH
+            own = limits.SERPAPI_FIRST_PER_MONTH, limits.SERPAPI_BACKUP_PER_MONTH, limits.SERPAPI_BACKUP_PER_DAY
+            if '-' not in asin:
+                return None  # It needs the colour or size.
+        else:
+            name, key, ask, everyone = 'scrapedo', self.keys.get('SCRAPEDO_API_KEY'), providers.scrapedo, limits.SCRAPEDO_PER_MONTH
+            own = limits.SCRAPEDO_FIRST_PER_MONTH, limits.SCRAPEDO_BACKUP_PER_MONTH, limits.SCRAPEDO_BACKUP_PER_DAY
+        uses = [(f'{name}:first:{month}', own[0])] if first else [(f'{name}:backup:{month}', own[1]), (f'{name}:backup:{today}', own[2])]
+        if key is None or not self._take((f'{name}:{month}', everyone), *uses):
+            return None
+        try:
+            seen = ask(self.client, key, asin)
+        except CheckFailed as error:
+            self.out(f'{asin}: no {"first look" if first else "backup price"}, {error}.')
+            return None
+        return seen if seen.available else None
+
+    def read(self, asin, *, limit, fuller, waiting, first, last):
+        """One reading, and whether it is Bright Data's. The order is at the top of providers.py.
+        last: when this product last had a price."""
+        if first and waiting and (seen := self.quick(asin, first=True)):
+            return seen, False
+        try:
+            return self.fetch(asin, limit=limit, fuller=fuller, waiting=waiting), True
+        except Answered as other:
+            return other.seen, False
+        except WrongLink:
+            raise
+        except CheckFailed as error:
+            if waiting or last is None or last < utc_now() - timedelta(hours=limits.BACKUP_AFTER_HOURS):
+                if seen := self.quick(asin):
+                    self.out(f'{asin}: {error}. The backup has a price.')
+                    return seen, False
+            raise
+
+    def fetch(self, asin, *, limit=limits.BRIGHTDATA_PER_MONTH, fuller=False, waiting=False):
+        """From Bright Data."""
         key = self.keys.get('BRIGHTDATA_API_KEY')
         if key is None:
-            raise LimitReached('No key for the everyday price service')
+            raise LimitReached('Prices can’t be read right now. Try again later')
         left = providers.brightdata_credits_left(self.client, key)
         if left is not None and left <= limits.BRIGHTDATA_KEEP_FREE:
-            raise LimitReached('The free price checks for this month are used up')
+            raise LimitReached('The free price checks for this month are used up. They start again next month')
         today = f'{utc_now():%Y-%m-%d}'
         uses = (f'brightdata:{providers.month()}', limit), (f'brightdata:{today}', limits.BRIGHTDATA_PER_DAY)
         if fuller and self._take(*uses, (f'fuller:{today}', limits.FULLER_PER_DAY)):
@@ -148,12 +200,21 @@ class Checker:
             except CheckFailed as error:
                 self.out(f'{asin}: fuller reply failed, {error}. Asking for the everyday one.')
         if not self._take(*uses):
-            raise LimitReached('The free price checks for now are used up')
-        return providers.brightdata(self.client, key, asin)
+            raise LimitReached('The free price checks for now are used up. The next automatic check tries again')
+        if not waiting:
+            return providers.brightdata(self.client, key, asin)
 
-    def confirm(self, asin, pin, user_id):
+        def again():
+            """Somebody waits, and this one is slow. The backup is quicker than a second request."""
+            if seen := self.quick(asin):
+                raise Answered(seen)
+            return self._take(*uses, (f'second:{today}', limits.SECOND_ASKS_PER_DAY))
+        return providers.brightdata(self.client, key, asin, again=again)
+
+    def confirm(self, asin, pin, user_id, *, other=False):
         """Look again at one PIN code. The service whose free checks come back every month is first, then the two with
-        one-time credit. Flipkart has only one service. None when nobody could answer."""
+        one-time credit. Flipkart has only one service. None when nobody could answer.
+        other: leave out the one that gives backup prices, because it would only agree with itself."""
         month = providers.month()
         if shops.is_flipkart(asin):
             services = (('SERPAPI_API_KEY', providers.serpapi, (f'serpapi:{month}', limits.SERPAPI_PER_MONTH),
@@ -164,7 +225,7 @@ class Checker:
                  (f'scrapedo:user:{user_id}:{month}', limits.SCRAPEDO_PER_USER)),
                 ('CLAIR_API_KEY', providers.clair, ('clair:all', limits.CLAIR_IN_TOTAL), (f'clair:user:{user_id}', limits.CLAIR_PER_USER)),
                 ('ASA_API_KEY', providers.asa, ('asa:all', limits.ASA_IN_TOTAL), (f'asa:user:{user_id}', limits.ASA_PER_USER)))
-        for key_name, ask, everyone, own in services:
+        for key_name, ask, everyone, own in services[other:]:
             key = self.keys.get(key_name)
             if key is None or not self._take(everyone, own):
                 continue
@@ -202,7 +263,8 @@ class Checker:
 
     def _person(self, session, item, watch, seen):
         """Compare what was seen with what this person knew."""
-        old = {'was_available': item.available, 'old_price': item.price, 'alerted_price': watch.alerted_price, 'target': watch.target_price}
+        available, price = self._before(session, item, seen)
+        old = {'was_available': available, 'old_price': price, 'alerted_price': watch.alerted_price, 'target': watch.target_price}
         known = watch.id, watch.user_id, watch.pin, watch.target_price, watch.rejected(item.asin), watch.alerted_price
         other = watch.other_id and session.get(TrackerItem, watch.item_id if watch.other_id == item.id else watch.other_id)
         if not other:
@@ -223,6 +285,16 @@ class Checker:
                 .order_by(TrackerPrice.checked_at)).all() for one in (item, other))))
 
     @staticmethod
+    def _before(session, item, seen):
+        """What Bright Data said last. After a backup price that is not what the product shows now, and comparing two
+        services with each other could make a change out of nothing. Its first price is a start and no change either."""
+        saved = session.get(TrackerDetail, item.id)
+        kept = saved and saved.data.get('before')
+        if kept is None:
+            return item.available, item.price
+        return (seen.available, seen.price) if kept['available'] is None else (kept['available'], kept['price'] and Decimal(kept['price']))
+
+    @staticmethod
     def _told_there(session, watch, item, person):
         """The other shop was checked at the same moment and is at least as cheap now, so its own message said it."""
         other = session.get(TrackerItem, watch.item_id if watch.other_id == item.id else watch.other_id)
@@ -237,17 +309,20 @@ class Checker:
             item = session.get(TrackerItem, item_id)
             if item is None:
                 raise CheckFailed('The product is no longer tracked')
-            asin, first = item.asin, item.checked_at is None
+            asin, last, first = item.asin, item.checked_at, item.checked_at is None
             amazon = not shops.is_flipkart(asin)  # Only Amazon has a fuller reply.
             fuller = amazon and scheduled and not first and self._fuller_due(session, item_id)
         try:
-            seen = self.fetch(asin, limit=limit, fuller=fuller)
+            seen, main = self.read(asin, limit=limit, fuller=fuller, waiting=not scheduled, first=first, last=last)
         except LimitReached:
             raise
-        except CheckFailed:
+        except CheckFailed as error:
+            if not scheduled:  # A scheduled run says it itself.
+                self.out(f'{asin}: FAILED while somebody waited, {error}.')
             with self._scope() as session:
+                # One that had a price before may come back, so only a product that never had one is given up.
                 session.execute(update(TrackerItem).where(TrackerItem.id == item_id).values(
-                    failures=TrackerItem.failures + 1, next_check_at=self._next(session)))
+                    failures=TrackerItem.failures + 1, next_check_at=NEVER if first and isinstance(error, WrongLink) else self._next(session)))
             raise
         # Ask about PIN codes before saving, using the same people and prices the decision is based on.
         with self._scope() as session:
@@ -256,14 +331,27 @@ class Checker:
                 raise CheckFailed('The product is no longer tracked')
             asin = self._pin_down(session, item, seen)
             before = item.checked_at
-            people = [self._person(session, item, watch, seen) for watch in self._watchers(session, item_id)]
-            extras = self._extras(session, item_id, people, seen)
+            # At the first look the person has the price in front of them. Bright Data's own check follows within the hour.
+            people = [self._person(session, item, watch, seen) for watch in self._watchers(session, item_id)] if main or not first else []
+            extras = self._extras(session, item_id, people, seen) if main else {}
         results, answers = [], {}
         for person in people:
             pin, target, rejected, two = person.pin, person.target, person.rejected, bool(person.elsewhere)
             more = ()
             price, confirmed, new_rejected = seen.price, False, None
             alert, remember = person.decision.reason, person.decision.alerted_price
+            if not main:
+                # Only a reached target is worth a message now, and only when a second service agrees. The rest waits for Bright Data.
+                local, place = None, pin or providers.ANY_PIN
+                if alert == ON_TARGET and not two and (rejected is None or seen.price < rejected):
+                    if place not in answers:
+                        answers[place] = self.confirm(asin, place, person.user_id, other=True)
+                    local = answers[place]
+                if local is None or not local.available or local.price > target:
+                    results.append((person, None, person.alerted, rejected))
+                else:
+                    results.append((person, alert_text(alert, asin, seen.name, local.price, target, pin, pin is not None), remember, None))
+                continue
             if two and rejected is not None and not (seen.available and seen.price < rejected):
                 new_rejected = rejected  # Still true, whatever the other shop asks.
             if alert in (None, 'Price dropped') and person.user_id in extras:
@@ -297,17 +385,18 @@ class Checker:
             if item.checked_at != before:
                 return seen  # Another check finished first and already handled the alerts.
             now = utc_now()
+            self._keep_before(session, item, now, main)
             item.name, item.available, item.checked_at = seen.name, seen.available, now
-            # A new product is checked again in the next run, for what only the fuller reply has.
-            item.next_check_at, item.failures = now if first and amazon else self._next(session, now), 0
+            # A new product is checked again in the next run, for what only the fuller reply or Bright Data has.
+            item.next_check_at, item.failures = now if first and (amazon or not main) else self._next(session, now), 0
             if seen.available:  # Keep the last known price while out of stock.
                 item.price, item.list_price = seen.price, seen.list_price
             item.image_url = seen.image_url or item.image_url
             item.rating = seen.rating if seen.rating is not None else item.rating
             item.ratings_count = seen.ratings_count if seen.ratings_count is not None else item.ratings_count
             session.add(TrackerPrice(item_id=item_id, checked_at=now, price=seen.price, available=seen.available))
-            if seen.details:
-                self._keep_details(session, item_id, now, seen.details)
+            if seen.details and (main or first):
+                self._keep_details(session, item_id, now, seen.details, main)
             for person, message, remember, new_rejected in results:
                 watch = session.scalar(select(TrackerWatch).where(TrackerWatch.id == person.watch_id).with_for_update())
                 if (watch is None or watch.target_price != person.target or watch.pin != person.pin
@@ -323,7 +412,7 @@ class Checker:
                 watch.reject(asin, new_rejected)
                 if message:
                     session.add(TrackerAlert(user_id=watch.user_id, message=message))
-            if seen.available:
+            if seen.available and main:
                 self._tell_buyers(session, item, now)
         return seen
 
@@ -365,14 +454,32 @@ class Checker:
         return not last or datetime.fromisoformat(last['at']) < utc_now() - timedelta(days=limits.FULLER_EVERY_DAYS)
 
     @staticmethod
-    def _keep_details(session, item_id, now, found):
+    def _keep_before(session, item, now, main):
+        """Before a backup price is saved, remember what Bright Data said last. See _before()."""
+        saved = session.get(TrackerDetail, item.id)
+        known = saved is not None and 'before' in saved.data
+        if main and known:
+            saved.data = {name: value for name, value in saved.data.items() if name != 'before'}
+        elif not main and not known:
+            before = {'before': {'available': item.available, 'price': None if item.price is None else str(item.price)}}
+            if saved is None:
+                session.add(TrackerDetail(item_id=item.id, data=before, checked_at=now))
+                session.flush()
+            else:
+                saved.data = saved.data | before
+
+    @staticmethod
+    def _keep_details(session, item_id, now, found, main):
         if 'more' in found:
             found = found | {'more': found['more'] | {'at': now.isoformat()}}
         saved = session.get(TrackerDetail, item_id)
         if saved is None:
             session.add(TrackerDetail(item_id=item_id, data=found, checked_at=now))
         else:
-            saved.data, saved.checked_at = details.merge(saved.data, found), now
+            kept = {} if main else {'before': saved.data['before']}
+            saved.data, saved.checked_at = details.merge(saved.data, found) | kept, now
+        if not main:
+            return  # What changes over time is only compared within one service.
         rank = found.get('rank', {})
         session.add(TrackerFact(item_id=item_id, checked_at=now, rank=rank.get('place'), rank_in=rank.get('name'),
                                 seller=found.get('seller'), sellers=found.get('sellers'), bought=found.get('bought')))
@@ -484,7 +591,7 @@ class Checker:
                 subject, content = emails.alert(alert.message, watch, item, lowest, seller, self.site,
                     emails.make_code(self.site.csrf_key, 'stop', alert.user_id, email), late=self._late(alert))
                 try:
-                    mail.post(self._scope, self.client, self.keys, email, subject, content, emails.uses(alert.user_id))
+                    mail.post(self._scope, self.client, self.keys, email, subject, content, emails.uses(alert.user_id), self.site.origin)
                     alert.mailed_at = utc_now()
                     sent += 1
                 except mail.NoneLeft:
@@ -521,6 +628,7 @@ class Checker:
         self.summaries()
         sent, unsent = self.deliver()
         mailed, unmailed = self.deliver_mail()
+        cutouts.start(self._scope, self.client, self.keys, self.out)
         return {'due': len(due), 'checked': checked, 'failed': len(due) - checked,
                 'alerts_sent': sent, 'alerts_waiting': unsent, 'emails_sent': mailed, 'emails_waiting': unmailed}
 

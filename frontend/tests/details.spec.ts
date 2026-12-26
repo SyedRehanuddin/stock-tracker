@@ -79,7 +79,7 @@ test('a product without details yet, and a server that cannot send them', async 
   await expect(page.locator('.worth-words')).toHaveText('No price right now.');
   await page.unrouteAll(); await member(page, baseURL!, { status: 500 });
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Every price so far.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Price history' })).toBeVisible();
   await expect(page.locator('.full .notice')).toBeVisible();
   await expect(page.getByRole('slider').first()).toBeVisible();
 });

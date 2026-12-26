@@ -9,16 +9,26 @@ from sqlalchemy.orm import Session
 from backend.app.auth.models import AuthSession, PasswordCredential
 from backend.app.auth.security import verify_password
 from backend.app.database.models import User
-from backend.tests.integration.test_account_security_postgresql import account, watch, PASSWORD, NEW_PASSWORD
+from backend.tests.integration.accounts import NEW_PASSWORD, PASSWORD, account  # noqa: F401
 from backend.tests.integration.test_auth_http import local_server, request
-from backend.tests.integration.test_email_processes_http import GUARD
 
 pytestmark = pytest.mark.db_integration
+GUARD = """
+import socket,smtplib,urllib.request,http.client
+def denied(*args,**kwargs):raise AssertionError('Forbidden outbound I/O')
+socket.getaddrinfo=denied
+socket.create_connection=denied
+socket.socket.connect=denied
+smtplib.SMTP=denied
+smtplib.SMTP_SSL=denied
+urllib.request.urlopen=denied
+http.client.HTTPConnection.connect=denied
+"""
 
 
-def test_actual_http_sessions_password_logout_all_deactivation_survive_server_restarts(account):
+def test_actual_http_sessions_password_logout_all_and_deletion_survive_server_restarts(account):
     w = account
-    email = f'fictional-watch-{w.users[0].hex}@example.com'
+    email = w.email()
     with local_server(w.databases.app_target.settings) as base:
         status, page, headers = request(base, '/api/auth/sessions', token=w.tokens[0])
         assert status == 200 and len(page['items']) == 1 and headers['Cache-Control'] == 'no-store'
@@ -45,14 +55,14 @@ def test_actual_http_sessions_password_logout_all_deactivation_survive_server_re
         token = issued['access_token']
     with local_server(w.databases.app_target.settings) as base:
         assert request(base, '/api/auth/sessions', token=token)[0] == 200
-        assert request(base, '/api/auth/deactivate', method='POST', token=token,
-                       payload={'current_password': NEW_PASSWORD, 'confirmation': 'DEACTIVATE'})[0] == 204
+        assert request(base, '/api/auth/delete-account', method='POST', token=token,
+                       payload={'current_password': NEW_PASSWORD, 'confirmation': 'DELETE'})[0] == 204
         assert request(base, '/api/auth/me', token=token)[0] == 401
         assert request(base, '/api/auth/me', token=w.tokens[1])[0] == 200
         assert request(base, '/health')[0] == 200
 
 
-@pytest.mark.parametrize('action', ['change-password', 'logout-all', 'deactivate'])
+@pytest.mark.parametrize('action', ['change-password', 'logout-all'])
 def test_killed_process_before_security_commit_has_no_partial_invalidation(account, tmp_path, action):
     w = account
     ready = tmp_path/'fictional-account-uncommitted'
@@ -66,13 +76,13 @@ from backend.app.database.session import build_engine
 from backend.app.auth.service import AuthService
 from backend.app.auth.config import AuthSettings
 from backend.app.auth.account import AccountSecurityService
-from backend.app.auth.schemas import ReauthenticateInput,PasswordChangeInput,DeactivateInput
+from backend.app.auth.schemas import ReauthenticateInput,PasswordChangeInput
 target=m.load_target('test','application',env_file=m.ROOT/'.env')
 engine=build_engine(target.settings)
 with engine.connect() as c:m.assert_permissions(c,target)
 auth=AuthService(lambda:engine,lambda:AuthSettings())
 def pause(c,cursor,sql,params,context,many):
-    table={'logout-all':'auth_sessions','change-password':'password_credentials','deactivate':'users'}[os.environ['FICTIONAL_ACCOUNT_ACTION']]
+    table={'logout-all':'auth_sessions','change-password':'password_credentials'}[os.environ['FICTIONAL_ACCOUNT_ACTION']]
     if sql.startswith('UPDATE stocktracker.'+table):
         Path(os.environ['FICTIONAL_ACCOUNT_READY']).write_text('uncommitted',encoding='utf-8')
         time.sleep(60)
@@ -81,8 +91,6 @@ action=os.environ['FICTIONAL_ACCOUNT_ACTION']
 data={'current_password':os.environ['FICTIONAL_ACCOUNT_PASSWORD']}
 if action=='change-password':
     data['new_password']=os.environ['FICTIONAL_ACCOUNT_NEW_PASSWORD'];payload=PasswordChangeInput(**data)
-elif action=='deactivate':
-    data['confirmation']='DEACTIVATE';payload=DeactivateInput(**data)
 else:payload=ReauthenticateInput(**data)
 getattr(AccountSecurityService(auth),action.replace('-','_'))(os.environ['FICTIONAL_ACCOUNT_TOKEN'],payload,'testclient')
 '''

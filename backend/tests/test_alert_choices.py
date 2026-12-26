@@ -5,6 +5,7 @@ from types import SimpleNamespace as N
 
 import pytest
 
+from backend.app import mail
 from backend.app.tracker import cards, choices, emails
 
 NOW = datetime(2026, 12, 27, 5, 0, tzinfo=UTC)  # Sunday, 10:30 in the morning in India
@@ -100,3 +101,27 @@ def test_the_summary_is_dressed_up_for_the_chat_and_for_email():
     subject, content = emails.alert(message, None, None, None, None, N(origin='https://x.example'), 'code')
     assert subject == 'Your week: 2 products' and 'Tom &amp; Jerry' in content and '/#/email/stop/code' in content
     assert cards.alert(message, None, None, None, None).buttons  # Also without the public address.
+
+
+def mailed(first, *lines, watch=True):
+    watched = N(id='1') if watch else None
+    return emails.alert('\n'.join([first, 'Buds', 'Price: ₹1,000.00', *lines, 'https://www.amazon.in/dp/B0TESTAAA1']), watched, None, None, None, N(origin='https://x.example'), 'code')[1]
+
+
+def test_an_email_has_the_colour_of_the_answer():
+    colour = lambda html: next(name for name, value in mail.TONES.items() if f'bgcolor="{value}"' in html)
+    assert colour(mailed('At or below your target price', 'Your target: ₹1,000.00')) == 'buy'
+    assert colour(mailed('Back in stock', 'Your target: ₹960.00')) == 'near' and colour(mailed('Back in stock', 'Your target: ₹900.00')) == 'wait'
+    assert colour(mailed('Price dropped')) == colour(mailed(cards.CHEAPER, 'You paid: ₹1,200.00', watch=False)) == 'buy'
+    assert colour(mailed('New seller', 'Now sold by B, before by A')) == 'none'
+
+
+def test_the_last_line_of_an_email_is_a_whole_sentence():
+    assert '>Stop all alert emails</a>.' in mailed(cards.CHEAPER, watch=False) and ', or <a href="https://x.example/#/email/stop/code"' in mailed('Price dropped')
+
+
+def test_an_email_needs_no_style_sheet_and_loads_only_the_logo():
+    page = mail.page(mail.card('buy', '<b>', 'x & y', [mail.button('Go', 'https://x.example/?a="')]), 'https://x.example')
+    assert '&lt;b&gt;' in page and 'x &amp; y' in page and 'a=&quot;' in page and '<style' not in page and '<link' not in page and '<script' not in page
+    assert page.count('<img') == 1 and 'src="https://x.example/touch-icon.png"' in page and '<img' not in mail.page('')
+    assert all(page.count(f'<{tag}') == page.count(f'</{tag}>') for tag in ('table', 'tr', 'td', 'div', 'a', 'p', 'span'))

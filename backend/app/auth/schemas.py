@@ -73,10 +73,6 @@ class PasswordChangeInput(ReauthenticateInput):
     _strong_new = field_validator('new_password')(RegisterInput.password_strength.__func__)
 
 
-class DeactivateInput(ReauthenticateInput):
-    confirmation: Literal['DEACTIVATE']
-
-
 class DeleteAccountInput(ReauthenticateInput):
     confirmation: Literal['DELETE']
 
