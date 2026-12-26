@@ -6,14 +6,16 @@ import re
 
 import httpx2
 import pytest
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.orm import Session
 
 from backend.app.auth.models import AuthRateLimit
 from backend.app.browser.config import BrowserSettings
 from backend.app.database.base import utc_now
-from backend.app.tracker import bot, cards, limits, telegram
+from backend.app.database.models import User
+from backend.app.tracker import audience, bot, cards, limits, telegram
 from backend.app.tracker.checker import Checker
-from backend.app.tracker.models import TrackerAlert, TrackerBotUpdate, TrackerItem, TrackerTelegram
+from backend.app.tracker.models import TrackerAlert, TrackerBotUpdate, TrackerItem, TrackerTelegram, TrackerUsage
 from backend.tests.integration.test_tracker_postgresql import ASIN, KEYS, MORE, OTHER, PIN, Internet, world  # noqa: F401
 
 pytestmark = pytest.mark.db_integration
@@ -513,3 +515,40 @@ def test_an_unexpected_failure_says_sorry_and_is_not_repeated(chat, monkeypatch)
     connect(chat)
     monkeypatch.setattr(cards, 'help_card', lambda *_: 1 / 0)
     assert chat.write('/help')['text'] == bot.SORRY
+
+
+def test_only_the_owner_gets_the_numbers(chat):
+    unknown = chat.write('/stats')['text']
+    assert unknown == chat.write('/nothing')['text']  # Without an account
+    with chat.world.databases.application.begin() as c:
+        c.execute(delete(TrackerUsage).where(TrackerUsage.name.like('active:%')))  # From people of other tests
+    connect(chat); chat.write(ASIN)
+    assert chat.write('/stats')['text'] == chat.write('/nothing')['text'].replace('nothing', 'stats')
+    assert 'stats' not in dict(telegram.COMMANDS)
+    owner, counting = chat.world.users[0], audience.Audience()
+    app = chat.world.databases.application
+    with app.begin() as c:
+        c.execute(update(User).where(User.id == owner).values(role='ADMIN'))
+        c.execute(delete(TrackerUsage).where(TrackerUsage.name.like('visits:%')))
+        c.execute(insert(TrackerUsage).values([{'name': f'visits:{audience.today() - timedelta(days=ago)}:{kind}', 'used': used}
+                                               for ago, kind, used in ((8, 'people', 1000), (6, 'people', 20), (6, 'shared', 7))]))
+    for address in ('203.0.113.7', '203.0.113.7', '203.0.113.8'):
+        counting.note('home', address)
+    chat.world.client.app.state.audience = counting
+    try:
+        for _ in range(2):  # Asking twice adds nothing twice.
+            text = re.sub('<[^>]+>', '', chat.write('/stats')['text'])
+            for line in ('Today: 2', 'Last 7 days: 22', ': 1,022', 'Home: 3', 'Demo: 0', 'Public product pages: 7', 'Used in the last 7 days: 1',
+                         'With Telegram: 1', 'With email alerts: 0', 'Products watched now: 1'):
+                assert line + '\n' in text, line
+        assert not counting.waiting
+        with Session(app) as session:
+            limits.forget(session); session.commit()
+            assert audience.numbers(session)['people'] == 1022
+            session.execute(update(TrackerUsage).where(TrackerUsage.name == f'active:{owner}').values(used=TrackerUsage.used - 7))
+            assert audience.numbers(session)['active'] == 0
+    finally:
+        del chat.world.client.app.state.audience
+        with app.begin() as c:
+            c.execute(update(User).where(User.id == owner).values(role='MEMBER'))
+            c.execute(delete(TrackerUsage).where(TrackerUsage.name.like('visits:%')))

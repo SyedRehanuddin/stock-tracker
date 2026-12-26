@@ -5,14 +5,16 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => <s
 /** What the code really does (backend/app/tracker and backend/app/auth). Change this page together with it. */
 export function Privacy() {
   return <PlainPage><h1 tabIndex={-1} className="headline">Privacy and terms</h1>
-    <p className="lead">BuyYet is a free project made by one person. It has no ads and doesn’t track visitors on the site, and your details aren’t sold. This page says what it saves and what you can expect from it.</p>
+    <p className="lead">BuyYet is a free project made by one person. It has no ads, visits are only counted, and your details aren’t sold. This page says what it saves and what you can expect from it.</p>
     <Part title="What is saved"><ul className="dots">
       <li>Your email address, and your password in a scrambled form that nobody can read back.</li>
       <li>The products you watch or bought, your target prices, what you paid, your message choices, and your PIN code if you add one.</li>
       <li>Your Telegram chat number if you connect Telegram, and the messages sent to you.</li>
       <li>When you signed in, and scrambled forms of your email and internet address. They slow down anyone who guesses passwords or uses up the free limits, and are deleted after two to three days.</li>
       <li>How often the price services were used for you, so the free limits are shared fairly.</li>
+      <li>The last day you opened your list. It only shows how many people use BuyYet.</li>
     </ul><p>It never asks for your name, phone number, street address or payment details.</p></Part>
+    <Part title="Counting visits"><p>The site counts how many people come each day, and how often the home page, the demo, the sign-up page and public product pages are opened. It uses no cookie and no other company for that.</p><p>To count a person only once a day, it keeps a scrambled form of the internet address in its working memory until the day is over. That is never saved. Only the totals are.</p></Part>
     <Part title="Who else sees some of it"><ul className="dots">
       <li><b>Bright Data</b> looks up the prices. It gets the product, and nothing about you.</li>
       <li><b>Scrape.do</b>, <b>Clair</b>, <b>Amazon Scraper API</b> and <b>SerpApi</b> check a price for your area. They get the product and the PIN code, but not who asked. Scrape.do and SerpApi also read the first price of a new product, and step in when Bright Data doesn’t answer.</li>

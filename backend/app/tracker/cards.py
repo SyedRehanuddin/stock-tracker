@@ -315,6 +315,37 @@ def full(items, capacity):
                 [*numbered(items, 'r'), [button(MINE, 'l')]])
 
 
+def numbers(n):
+    """What /stats shows to the owner."""
+    pages = n['pages']
+    return Card(f"""<b>BuyYet in numbers</b>
+
+<b>Visitors</b>
+Today: {n['today']:,}
+Last 7 days: {n['week']:,}
+Since {n['since'].day} {n['since']:%b %Y}: {n['people']:,}
+
+<b>Pages they opened</b>
+Home: {pages['home']:,}
+Demo: {pages['demo']:,}
+Create account: {pages['register']:,}
+Public product pages: {pages['shared']:,}
+
+<b>Accounts</b>
+In total: {n['accounts']:,}
+New in the last 7 days: {n['new']:,}
+Used in the last 7 days: {n['active']:,}
+With Telegram: {n['telegram']:,}
+With email alerts: {n['email']:,}
+
+<b>What BuyYet does</b>
+Products watched now: {n['watched']:,}
+Prices looked up: {n['read']:,}
+Messages sent: {n['sent']:,}
+
+<i>A visitor counts once a day. Visits while signed in are left out. Your own account is in the numbers about accounts.</i>""", [[button(MINE, 'l')]])
+
+
 def unknown(words, link=False):
     """link: what went wrong was about a product's link."""
     return Card(escape(words), [*([[button('How do I get the link?', 'a')]] if link else []), [button(MINE, 'l'), button('Help', 'i')]])

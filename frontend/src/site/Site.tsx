@@ -15,6 +15,7 @@ import { SharedPage } from './SharedPage';
 import { SignIn } from './SignIn';
 import { AccountStore, DemoStore } from './source';
 import { Updates } from './Updates';
+import { useVisit } from './visit';
 
 const titles: Record<SiteRoute['page'], string> = { home: 'Is it a good price today?', welcome: 'Is it a good price today?', products: 'My products', product: 'Product', updates: 'What changed', bought: 'What you bought', settings: 'Settings', login: 'Sign in', register: 'Create account', forgot: 'Forgot password', reset: 'New password', email: 'Price alerts by email', demo: 'Demo', 'demo-updates': 'What changed in the demo', 'demo-product': 'Demo product', privacy: 'Privacy and terms', missing: 'Page not found' };
 function useHash() {
@@ -69,11 +70,13 @@ function Page({ route }: { route: SiteRoute }) {
 export function Site() {
   // A public page has a real address, because LinkedIn and WhatsApp cannot read what comes after a #.
   const place = /^\/p\/([^/]+)$/.exec(window.location.pathname);
+  useVisit(place ? 'shared' : null);
   return place ? <SharedPage code={place[1]} /> : <Pages />;
 }
 function Pages() {
   const auth = useAuth(), asked = siteRoute(useHash()), own = useMember() && asked.page === 'home', route: SiteRoute = own ? { page: 'products' } : asked, key = JSON.stringify(route), shown = useRef(key);
   const member = auth.status === 'authenticated' && auth.account ? auth.account.id : null;
+  useVisit(route.page === 'home' || route.page === 'welcome' ? 'home' : route.page.startsWith('demo') ? 'demo' : route.page === 'register' ? 'register' : null);
   useEffect(() => {
     // The sample products are for visitors.
     if (own) window.location.replace('#/products');

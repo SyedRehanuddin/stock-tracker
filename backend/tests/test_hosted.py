@@ -1,7 +1,7 @@
 """The public front door, tested without a database or the internet."""
 from concurrent.futures import ThreadPoolExecutor
 import hashlib, base64, re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import sleep
 import pytest
 from starlette.testclient import TestClient
@@ -9,6 +9,7 @@ from starlette.testclient import TestClient
 from backend.app import hosted
 from backend.app.database.config import DatabaseSettings
 from backend.app.database.safety import DatabaseSafetyError, hosted_database
+from backend.app.tracker import audience
 
 SITE = 'https://example.onrender.com'
 DATABASE = 'postgresql+psycopg://stocktracker_app:not-real@ep-example.ap-southeast-1.aws.neon.tech/stocktracker_v2?sslmode=verify-full'
@@ -307,3 +308,56 @@ def test_a_copy_without_the_setting_leaves_the_bot_alone(pages, monkeypatch):
     assert not switched
     client(pages, TELEGRAM_BOT_TOKEN='t', TELEGRAM_BOT='on')
     assert wait_for(lambda: switched == ['on'])
+
+
+PERSON = {'user-agent': 'Mozilla/5.0 (Windows NT 10.0) Chrome/143.0'}
+
+
+def test_visits_are_added_up_without_the_address(pages):
+    app, web = client(pages)
+    counting = app.app.state.audience
+    def open_page(page, address='203.0.113.7', **headers):
+        return web.post('/api/tracker/visit', json={'page': page}, headers=PERSON | {'cf-connecting-ip': address} | headers).status_code
+    assert [open_page('home'), open_page('home'), open_page('demo'), open_page('home', '203.0.113.8')] == [204] * 4
+    day = counting.day
+    wanted = {f'visits:{day}:people': 2, f'visits:{day}:home': 3, f'visits:{day}:demo': 1}
+    assert counting.waiting == wanted and '203.0.113' not in repr(vars(counting))
+    # Search engines, other websites and unknown pages add nothing.
+    assert open_page('home', **{'user-agent': 'Googlebot/2.1'}) == open_page('home', **{'sec-fetch-site': 'cross-site'}) == 204
+    assert open_page('secret') == 422 and web.get('/api/tracker/visit').status_code == 404
+    for _ in range(100):
+        open_page('home', '203.0.113.9')
+    assert counting.waiting[f'visits:{day}:home'] == 3 + audience.PAGES_PER_PERSON and counting.waiting[f'visits:{day}:people'] == 3
+
+
+def test_a_new_day_forgets_who_came_and_a_failed_save_loses_nothing(monkeypatch):
+    counting, asked = audience.Audience(), []
+    counting.save(lambda: asked.append(1))
+    assert not asked  # Nobody came, so the database can sleep.
+    counting.note('home', '203.0.113.7')
+    key, waiting = counting.key, dict(counting.waiting)
+    counting.save(lambda: 1 / 0)
+    assert counting.waiting == waiting
+    monkeypatch.setattr(audience, 'today', lambda: counting.day + timedelta(days=1))
+    counting.note('home', '203.0.113.7')
+    assert counting.key != key and len(counting.people) == 1 and len(counting.waiting) == 4
+
+
+def test_nobody_can_fill_the_memory(monkeypatch):
+    monkeypatch.setattr(audience, 'PEOPLE_PER_DAY', 3)
+    monkeypatch.setattr(audience, 'PAGES_PER_DAY', 6)
+    counting = audience.Audience()
+    for n in range(20):
+        counting.note('home', f'203.0.113.{n}')
+    assert len(counting.people) == 3 and sorted(counting.waiting.values()) == [3, 6]
+
+
+def test_visits_are_saved_when_the_server_stops_and_after_a_price_check(pages, monkeypatch):
+    saved = []
+    monkeypatch.setattr(audience.Audience, 'save', lambda self, engine: saved.append(1))
+    app, _ = client(pages)
+    with TestClient(app):
+        assert not saved
+    assert saved == [1]
+    app.app.state.runs._run()  # Without a database the check itself fails.
+    assert saved == [1, 1]

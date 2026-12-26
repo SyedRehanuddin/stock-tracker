@@ -668,3 +668,23 @@ test('the header stays on one line on a phone', async ({ page }) => {
     for (const hash of ['#/home', '#/demo', '#/demo/updates', '#/demo/keyboard', '#/login']) { await page.goto('/' + hash); await expect(page.locator('h1').first()).toBeVisible(); await expect.poll(async () => (await page.locator('.top').first().boundingBox())?.height ?? 999, { message: `${width} ${hash}` }).toBeLessThan(64); }
   }
 });
+
+test('a visit is counted once for each kind of page, and never for an account', async ({ page, baseURL, browser }) => {
+  const told: unknown[] = [];
+  const count = async (one: Page) => {
+    await one.addInitScript(() => Object.defineProperty(navigator, 'webdriver', { get: () => false }));
+    await one.route('**/api/tracker/visit', route => { told.push(route.request().postDataJSON()); return route.fulfill({ status: 204 }); });
+  };
+  await account(page, baseURL!, { signedIn: false }); await count(page);
+  await page.goto(secure + '/'); await expect.poll(() => told).toEqual([{ page: 'home' }]);
+  await page.goto(secure + '/#/demo'); await expect(page.locator('.strip').first()).toBeVisible();
+  await page.goto(secure + '/#/register'); await expect(page.locator('h1')).toBeVisible();
+  await page.goto(secure + '/#/'); await page.goto(secure + '/#/privacy');
+  await expect(page.locator('h1')).toHaveText('Privacy and terms');
+  expect(told).toEqual([{ page: 'home' }, { page: 'demo' }, { page: 'register' }]);
+  const own = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+  await account(own, baseURL!); await count(own);
+  await own.goto(secure + '/#/home'); await expect(own.locator('h1')).toBeVisible(); await own.waitForTimeout(500);
+  expect(told).toHaveLength(3);
+  await own.context().close();
+});

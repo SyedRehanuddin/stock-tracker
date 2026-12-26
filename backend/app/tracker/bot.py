@@ -21,7 +21,7 @@ from ..auth.dependencies import get_runtime
 from ..auth.service import AuthFailure
 from ..database.base import utc_now
 from ..database.models import AccountStatus, User
-from . import bought, cards, chart, choice_routes, compare_routes, limits, routes, telegram
+from . import audience, bought, cards, chart, choice_routes, compare_routes, limits, routes, telegram
 from .models import TrackerBotUpdate, TrackerTelegram
 from .providers import CheckFailed
 from .routes import Changes, NewProduct, Service
@@ -236,6 +236,8 @@ class Bot:
         if name in ('users', 'removeuser', 'rename'):  # The first bot had these.
             return self.say(cards.unknown('Names come from the shop now, so there is nothing to rename.' if name == 'rename'
                                           else 'That was for the old bot. Now everyone has their own account, so it isn’t needed.'))
+        if name == 'stats' and self.is_owner():
+            return self.numbers()
         verb = {'check': 'c', 'target': 't', 'chart': 'g', 'pause': 'm', 'resume': 'm', 'remove': 'r'}.get(name)
         items = self.list().items
         if verb is None:
@@ -328,6 +330,18 @@ class Bot:
         elif verb == 'r':
             self.say(cards.remove(self.product(id)), old)
         return None
+
+    def is_owner(self):
+        with self.service.scope() as session:
+            return audience.is_owner(session, self.service.user(session, self.chat))
+
+    def numbers(self):
+        counting = getattr(self.service.state, 'audience', None)
+        if counting is not None:
+            counting.save(lambda: self.service.auth.engine)
+        with self.service.scope() as session:
+            found = audience.numbers(session)
+        self.say(cards.numbers(found))
 
     def help(self, old=None):
         self.list()  # Someone without an account, or who deleted it, is shown how to connect one.

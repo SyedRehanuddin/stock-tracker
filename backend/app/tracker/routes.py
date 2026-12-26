@@ -18,7 +18,7 @@ from ..database.base import utc_now
 from ..database.models import User
 from ..database.session import build_session_factory, session_scope
 from .. import mail
-from . import compare, cutouts, insight, limits, shops, telegram
+from . import audience, compare, cutouts, insight, limits, shops, telegram
 from .checker import KEEP_TRYING, NEVER, SEND_ATTEMPTS, Checker, LimitReached, followed, is_reached
 from .models import TrackerAlert, TrackerDetail, TrackerEmail, TrackerFact, TrackerItem, TrackerPrice, TrackerShare, TrackerTelegram, TrackerWatch
 from .providers import CheckFailed, WrongLink, http_client, load_keys
@@ -347,6 +347,7 @@ def products(token: str = Depends(require_token), tracker: Service = Depends(ser
         user_id = tracker.user(session, token)
         rows = session.execute(select(TrackerWatch, TrackerItem).join(TrackerItem, TrackerItem.id == TrackerWatch.item_id)
             .where(TrackerWatch.user_id == user_id).order_by(TrackerWatch.created_at, TrackerWatch.id)).all()
+        audience.was_here(session, user_id)
         linked, emailed = session.get(TrackerTelegram, user_id), session.get(TrackerEmail, user_id)
         return ProductList(items=views(session, rows), capacity=limits.PRODUCTS_PER_USER,
                            telegram_linked=linked is not None and linked.chat_id is not None,

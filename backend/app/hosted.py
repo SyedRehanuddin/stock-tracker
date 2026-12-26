@@ -17,6 +17,7 @@ from threading import Event, Lock, Thread
 from time import monotonic, sleep
 
 from fastapi import APIRouter, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -26,7 +27,7 @@ from .database.config import DatabaseSettings
 from .database.safety import Target, assert_permissions, hosted_database
 from .database.session import build_engine
 from .main import create_app
-from .tracker import sharing, telegram
+from .tracker import audience, sharing, telegram
 from .tracker.checker import Checker
 from .tracker.providers import http_client, load_keys
 
@@ -60,6 +61,7 @@ ALLOWED = [(set(methods.split()), re.compile(path)) for methods, path in (
     ('POST', r'/api/tracker/telegram/webhook'),
     ('POST DELETE', r'/api/tracker/email'),
     ('GET PATCH', r'/api/tracker/alerts'),
+    ('POST', r'/api/tracker/visit'),
     ('GET POST', r'/api/tracker/run'),
     ('GET', r'/api/tracker/cutouts/[0-9a-f]{22}\.webp'),
     ('POST', rf'/api/tracker/cutouts/(?:next|{ID})'),
@@ -83,8 +85,8 @@ class FrontDoor:
     this and Render does not promise it, so without the header a visitor has no address, instead of the
     one of Render's own server that everybody would share. The log says once which of the two is true.
     """
-    def __init__(self, app, page_headers):
-        self.app, self.page_headers, self.first, self.told = app, page_headers, None, set()
+    def __init__(self, app, page_headers, at_the_end=lambda: None):
+        self.app, self.page_headers, self.first, self.told, self.at_the_end = app, page_headers, None, set(), at_the_end
 
     def note(self, visitor):
         """Says it without any address. Two different visitors prove that they are told apart."""
@@ -97,7 +99,12 @@ class FrontDoor:
 
     async def __call__(self, scope, receive, send):
         if scope['type'] == 'lifespan':
-            return await self.app(scope, receive, send)
+            async def receive_end():
+                message = await receive()
+                if message['type'] == 'lifespan.shutdown':
+                    await run_in_threadpool(self.at_the_end)
+                return message
+            return await self.app(scope, receive_end, send)
         if scope['type'] != 'http':
             return  # No websockets here.
         headers = {}
@@ -208,8 +215,8 @@ class Runs:
     The address needs no key: it only checks products that are due, so asking more often changes
     nothing and spends nothing. TRACKER_RUNS=on turns it on. Keep it off while another copy sends alerts.
     """
-    def __init__(self, engine, on, site=None):
-        self.engine, self.on, self.site = engine, on, site
+    def __init__(self, engine, on, site=None, also=lambda: None):
+        self.engine, self.on, self.site, self.also = engine, on, site, also
         self.lock, self.started, self.last = Lock(), None, {'status': 'off'}
         if on:
             self.last = {'status': 'waiting'}
@@ -233,6 +240,7 @@ class Runs:
         except Exception as error:
             print(f'The run stopped early ({type(error).__name__}).', flush=True)
             last = {'status': 'failed'}
+        self.also()
         with self.lock:
             self.last = last
 
@@ -361,8 +369,11 @@ def create(environ=None, pages=PAGES):
     application = create_app(database_settings=settings, auth_settings=AuthSettings.from_environment(environ),
         browser_settings=BrowserSettings(origin, key))
     application.state.engine_source = engine
+    counting = application.state.audience = audience.Audience()
+    def save_visits():
+        counting.save(engine)
     runs = application.state.runs = Runs(engine, environ.get('TRACKER_RUNS') == 'on',
-                                         application.state.browser_settings)
+                                         application.state.browser_settings, save_visits)
     if environ.get('STAY_AWAKE') == 'on' and origin.startswith('https://'):
         StayAwake(origin).start()
     if environ.get('TELEGRAM_BOT') in ('on', 'off') and environ.get('TELEGRAM_BOT_TOKEN') and origin.startswith('https://'):
@@ -374,10 +385,11 @@ def create(environ=None, pages=PAGES):
     home = with_preview(index, origin.rstrip('/')) if origin else index
     router.add_api_route('/', lambda: Response(home, media_type='text/html'), methods=['GET', 'HEAD'])
     application.include_router(router)
+    application.include_router(audience.router)
     application.include_router(sharing.pages(index, engine, origin.rstrip('/')))
     mimetypes.add_type('image/webp', '.webp')  # Python 3.12 does not know it, and browsers refuse a picture sent as text.
     application.mount('/', StaticFiles(directory=pages))
     application.state.stop_runs = Event()
     if runs.on:
         Thread(target=run_by_itself, args=(runs, application.state.stop_runs), daemon=True).start()
-    return FrontDoor(application, page_headers(index))
+    return FrontDoor(application, page_headers(index), save_visits)
